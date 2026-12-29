@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use proptest::strategy::{Strategy, ValueTree};
 use proptest::test_runner::TestRunner;
-use sql_gen::{AvoidedGaps, Dialect, Full, KnownGap, Policy, SqlGen, StmtKind, WindowFramePolicy};
+use sql_gen::{AvoidedGaps, Full, KnownGap, Policy, SqlGen, StmtKind, WindowFramePolicy};
 
 /// Output of SQL generation with metadata needed by the oracle.
 #[derive(Debug, Clone)]
@@ -219,8 +219,7 @@ impl WeightProfile {
             // INSERT OR REPLACE deletes the rows that a new row conflicts
             // with, which runs their ON DELETE actions; INSERT OR IGNORE
             // skips the new row instead. Rows are applied in VALUES order, so
-            // both results are deterministic. The PostgreSQL dialect has no
-            // OR clause and turns both off.
+            // both results are deterministic.
             policy.insert_config.or_replace_probability = 0.1;
             policy.insert_config.or_ignore_probability = 0.1;
             // This profile tests what foreign keys do to rows. Keep queries
@@ -236,43 +235,8 @@ impl WeightProfile {
             select.group_by_probability = 0.0;
             select.distinct_probability = 0.0;
             select.join_config.join_probability = 0.0;
-            if policy.dialect == Dialect::Postgres {
-                keep_to_what_tursopg_handles(policy);
-            }
         }
     }
-}
-
-/// Narrow the foreign-keys profile in PostgreSQL mode to what tursopg
-/// handles like PostgreSQL: writes, upserts, transactions, savepoints and
-/// DDL, with only literals and column references as operands and simple
-/// SELECTs. tursopg still differs from PostgreSQL in many functions,
-/// casts, arithmetic and compound SELECTs, and each of these would stop a
-/// run after only a few foreign key writes.
-fn keep_to_what_tursopg_handles(policy: &mut Policy) {
-    // A condition is a predicate over column references and literals.
-    policy.max_expr_depth = 1;
-    policy.max_subquery_depth = 0;
-    let weights = &mut policy.expr_weights;
-    weights.unary_op = 0;
-    weights.function_call = 0;
-    weights.case_expr = 0;
-    weights.cast = 0;
-    let categories = &mut policy.expr_config.binop_category_weights;
-    categories.arithmetic = 0;
-    categories.bitwise = 0;
-    let binops = &mut policy.binop_weights;
-    binops.add = 0;
-    binops.sub = 0;
-    binops.mul = 0;
-    binops.div = 0;
-    binops.modulo = 0;
-    let select = &mut policy.select_config;
-    select.expression_list_weight = 0;
-    select.order_by_expr_weight = 0;
-    select.compound_probability = 0.0;
-    select.having_probability = 0.0;
-    select.subquery_where_probability = 0.0;
 }
 
 /// Trait abstracting SQL generation backends.
@@ -317,8 +281,6 @@ pub(crate) struct SqlGenOptions {
     pub(crate) ivm: bool,
     /// Generate foreign keys, upserts and values that hit parent keys.
     pub(crate) foreign_keys: bool,
-    /// The SQL dialect to generate.
-    pub(crate) dialect: Dialect,
     /// The known gaps that generation steers around.
     pub(crate) avoided_gaps: AvoidedGaps,
     /// Turso runs in MVCC mode, where some known gaps show.
@@ -332,7 +294,6 @@ impl Default for SqlGenOptions {
             profile: WeightProfile::default(),
             ivm: false,
             foreign_keys: false,
-            dialect: Dialect::Sqlite,
             avoided_gaps: AvoidedGaps::all(),
             mvcc: false,
         }
@@ -365,12 +326,6 @@ fn schema_has_a_shadowed_table_name(schema: &sql_gen::Schema) -> bool {
 }
 
 impl SqlGenBackend {
-    /// Record the declared type name of `column` of the table with
-    /// qualified name `table`, which limits the values generated for it.
-    pub(crate) fn set_column_type_name(&mut self, table: &str, column: &str, type_name: &str) {
-        self.ctx.set_column_type_name(table, column, type_name);
-    }
-
     pub fn new(seed: u64) -> Self {
         Self::new_with_window_weight(seed, 0.0, WeightProfile::default())
     }
@@ -399,7 +354,6 @@ impl SqlGenBackend {
             profile,
             ivm,
             foreign_keys,
-            dialect,
             avoided_gaps,
             mvcc,
         } = options;
@@ -415,7 +369,6 @@ impl SqlGenBackend {
         }
         tracing::info!("Statement weight profile {profile:?}: {stmt_weights:?}");
         let mut policy = Policy::default()
-            .with_dialect(dialect)
             .with_stmt_weights(stmt_weights)
             .with_function_config(
                 sql_gen::FunctionConfig::deterministic()
@@ -443,14 +396,8 @@ impl SqlGenBackend {
         // in a different order. Both results are allowed, but the final tables
         // do not match.
         policy.update_config.or_ignore_probability = 0.0;
-        // Generate UPDATE ... FROM often in SQLite. In PostgreSQL, when
-        // several source rows match a target row, PostgreSQL updates the row
-        // from any one of them, and it has no NOT INDEXED to fix which one
-        // (see below), so the engines may differ without a bug.
-        policy.update_config.from_probability = match dialect {
-            Dialect::Sqlite => 0.4,
-            Dialect::Postgres => 0.0,
-        };
+        // Generate UPDATE ... FROM often.
+        policy.update_config.from_probability = 0.4;
         policy.update_config.returning_probability = 0.2;
         // An UPDATE ... FROM whose source matches a target row several times
         // uses one of them, chosen by scan order. For a single source table the
@@ -482,10 +429,7 @@ impl SqlGenerator for SqlGenBackend {
 
     fn generate(&mut self, schema: &sql_gen::Schema) -> Result<GeneratedStatement> {
         let mut policy = self.policy.clone();
-        // The reasons below are SQLite's; PostgreSQL resolves a table name
-        // through its schema, and the PostgreSQL dialect has no triggers.
-        let revalidates = self.policy.dialect == Dialect::Sqlite
-            && (!schema.triggers.is_empty() || schema_has_a_shadowed_table_name(schema));
+        let revalidates = !schema.triggers.is_empty() || schema_has_a_shadowed_table_name(schema);
         if revalidates {
             // SQLite re-resolves every stored index and trigger during a table
             // rename, column rename, or column drop. Turso does not, so it may
@@ -687,9 +631,6 @@ fn to_prop_schema(schema: &sql_gen::Schema) -> sql_gen_prop::Schema {
                     sql_gen::DataType::Text => sql_gen_prop::DataType::Text,
                     sql_gen::DataType::Blob => sql_gen_prop::DataType::Blob,
                     sql_gen::DataType::Null => sql_gen_prop::DataType::Null,
-                    // SQLite introspection never reports Boolean; PostgreSQL mode
-                    // does not use the prop generator.
-                    sql_gen::DataType::Boolean => sql_gen_prop::DataType::Integer,
                     sql_gen::DataType::Numeric => sql_gen_prop::DataType::Real,
                     sql_gen::DataType::Any => sql_gen_prop::DataType::Blob,
                 };
@@ -909,18 +850,16 @@ mod tests {
     }
 
     #[test]
-    fn only_the_sqlite_foreign_keys_profile_inserts_or_replace_and_or_ignore() {
-        let foreign_keys = |dialect| SqlGenOptions {
+    fn only_the_foreign_keys_profile_inserts_or_replace_and_or_ignore() {
+        let foreign_keys = SqlGenOptions {
             profile: WeightProfile::ForeignKeys,
             foreign_keys: true,
-            dialect,
             ..SqlGenOptions::default()
         };
         assert_eq!(
-            insert_conflict_clauses(foreign_keys(Dialect::Sqlite)),
+            insert_conflict_clauses(foreign_keys),
             ["OR IGNORE", "OR REPLACE"].map(str::to_string).into()
         );
-        assert!(insert_conflict_clauses(foreign_keys(Dialect::Postgres)).is_empty());
         for profile in [WeightProfile::Writes, WeightProfile::Balanced] {
             let options = SqlGenOptions {
                 profile,
@@ -959,51 +898,6 @@ mod tests {
         // the tables after it.
         assert!(drop_table(true).mutates_data);
         assert!(!drop_table(false).mutates_data);
-    }
-
-    #[test]
-    fn postgres_updates_have_no_from_clause() {
-        use sql_gen::ast::Stmt;
-        use sql_gen::generate::stmt::generate_update;
-        use sql_gen::{ColumnDef, Context, DataType, Full, Schema, SqlGen, Table};
-        let table = |name: &str| {
-            Table::new(
-                name,
-                vec![
-                    ColumnDef::new("id", DataType::Integer).primary_key(),
-                    ColumnDef::new("v", DataType::Integer),
-                ],
-            )
-        };
-        let schema = Schema {
-            tables: vec![table("s"), table("t")],
-            ..Default::default()
-        };
-        for profile in [
-            WeightProfile::Balanced,
-            WeightProfile::Writes,
-            WeightProfile::ForeignKeys,
-        ] {
-            let options = SqlGenOptions {
-                profile,
-                foreign_keys: profile.requires_foreign_keys(),
-                dialect: Dialect::Postgres,
-                ..SqlGenOptions::default()
-            };
-            let policy = SqlGenBackend::new_with_options(1, options).policy;
-            let generator: SqlGen<Full> = SqlGen::new(schema.clone(), policy);
-            let mut updates = 0;
-            for seed in 0..200 {
-                let mut ctx = Context::new_with_seed(seed);
-                // When several rows of a FROM clause match a target row,
-                // PostgreSQL updates it from any one of them.
-                if let Ok(Stmt::Update(update)) = generate_update(&generator, &mut ctx) {
-                    assert!(update.from.is_none(), "{profile:?}: {update}");
-                    updates += 1;
-                }
-            }
-            assert!(updates > 150, "{profile:?}: only {updates} UPDATEs");
-        }
     }
 
     #[test]

@@ -8,7 +8,6 @@ mod input;
 mod manual;
 mod mcp_server;
 mod opcodes_dictionary;
-mod sync_server;
 
 #[cfg(feature = "mvcc_repl")]
 mod mvcc_repl;
@@ -20,8 +19,6 @@ use std::{
     path::PathBuf,
     sync::{atomic::Ordering, LazyLock},
 };
-
-use crate::sync_server::{OpenConfig, TursoSyncServer};
 
 #[cfg(all(feature = "mimalloc", not(target_family = "wasm"), not(miri)))]
 #[global_allocator]
@@ -54,37 +51,6 @@ fn run_mcp_server(app: app::Limbo) -> anyhow::Result<()> {
     mcp_server.run()
 }
 
-fn run_sync_server(app: app::Limbo) -> anyhow::Result<()> {
-    let address = app.opts.sync_server_address.clone().unwrap();
-    let interrupt_count = app.get_interrupt_count();
-
-    let sync_server = match app.opts.sync_dir.clone() {
-        Some(dir) => TursoSyncServer::new_dir(
-            address,
-            dir,
-            interrupt_count,
-            OpenConfig {
-                vfs: app.opts.vfs.clone(),
-                flags: app.opts.flags,
-                db_opts: app.db_opts,
-                max_open: app.opts.sync_max_databases,
-                encryption: app.sync_encryption.clone(),
-            },
-            app.opts.sync_workers,
-        )?,
-        None => TursoSyncServer::new(
-            address,
-            app.opts.db_file.clone(),
-            app.get_connection(),
-            interrupt_count,
-            app.opts.sync_workers,
-            app.sync_encryption.clone(),
-        )?,
-    };
-
-    sync_server.run()
-}
-
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "mvcc_repl")]
     {
@@ -105,9 +71,6 @@ fn main() -> anyhow::Result<()> {
 
     if app.is_mcp_mode() {
         return run_mcp_server(app);
-    }
-    if app.is_sync_server_mode() {
-        return run_sync_server(app);
     }
 
     let interactive_stdin = std::io::IsTerminal::is_terminal(&std::io::stdin());

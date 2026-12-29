@@ -7,7 +7,6 @@
 
 use strum::IntoEnumIterator;
 
-use crate::policy::{Dialect, Policy};
 use crate::schema::{FkAction, ForeignKey, Schema, Table};
 
 /// A foreign key situation in a schema. `FkShape::iter()` lists every
@@ -29,30 +28,21 @@ pub enum FkShape {
     RestrictCascadeSiblings,
     /// A table with a foreign key that references the table itself.
     SelfReference,
-    /// Two tables whose foreign keys reference each other. SQLite only:
-    /// PostgreSQL needs ALTER TABLE ADD CONSTRAINT for it, and the
-    /// PostgreSQL dialect of the generator does not write that statement.
+    /// Two tables whose foreign keys reference each other.
     MutualReference,
     /// A foreign key with ON DELETE SET DEFAULT or ON UPDATE SET DEFAULT.
     SetDefaultChild,
-    /// A child column whose type differs from its parent column's type. In
-    /// SQLite the type affinities differ, such as TEXT referencing INTEGER,
-    /// and the parent's affinity converts the child value before the
-    /// comparison. In PostgreSQL the key types must be comparable, so the
-    /// declared types differ within one family, such as smallint
-    /// referencing bigint or text referencing varchar(8).
+    /// A child column whose type differs from its parent column's type, such as
+    /// TEXT referencing INTEGER. The parent's affinity converts the child value
+    /// before the comparison.
     CrossType,
-    /// A DEFERRABLE INITIALLY DEFERRED foreign key. SQLite only: tursopg
-    /// rejects DEFERRABLE.
+    /// A DEFERRABLE INITIALLY DEFERRED foreign key.
     DeferredChild,
-    /// A foreign key whose parent is in another schema. PostgreSQL only:
-    /// SQLite requires the parent in the child's database.
-    CrossSchema,
     /// A trigger on the parent or the child of a foreign key, such as one
     /// that deletes the children of a parent row before the parent's
     /// delete, or inserts the parent of a new child row. Its writes run
     /// inside the statement that fires it, before that statement's foreign
-    /// key checks. SQLite only: the PostgreSQL dialect has no triggers.
+    /// key checks.
     TriggerOnKeyTable,
 }
 
@@ -64,23 +54,6 @@ pub(crate) enum ShapeBuilder {
 }
 
 impl FkShape {
-    /// Whether the shape can exist in `dialect`.
-    pub(crate) fn applies_to(self, dialect: Dialect) -> bool {
-        match self {
-            FkShape::CompositeKey
-            | FkShape::CompositePrimaryKeyParent
-            | FkShape::CascadeChain
-            | FkShape::RestrictCascadeSiblings
-            | FkShape::SelfReference
-            | FkShape::SetDefaultChild
-            | FkShape::CrossType => true,
-            FkShape::MutualReference | FkShape::DeferredChild | FkShape::TriggerOnKeyTable => {
-                dialect == Dialect::Sqlite
-            }
-            FkShape::CrossSchema => dialect == Dialect::Postgres,
-        }
-    }
-
     /// The statement that builds the shape when the schema lacks it.
     pub(crate) fn builder(self) -> ShapeBuilder {
         match self {
@@ -92,28 +65,25 @@ impl FkShape {
             | FkShape::MutualReference
             | FkShape::SetDefaultChild
             | FkShape::CrossType
-            | FkShape::DeferredChild
-            | FkShape::CrossSchema => ShapeBuilder::CreateTable,
+            | FkShape::DeferredChild => ShapeBuilder::CreateTable,
             FkShape::TriggerOnKeyTable => ShapeBuilder::CreateTrigger,
         }
     }
-    /// Every shape that applies to `dialect`, in declaration order.
-    pub fn applying_to(dialect: Dialect) -> Vec<FkShape> {
-        FkShape::iter()
-            .filter(|shape| shape.applies_to(dialect))
-            .collect()
+    /// Every shape, in declaration order.
+    pub fn all() -> Vec<FkShape> {
+        FkShape::iter().collect()
     }
 
-    /// Whether `schema`, in `dialect`, has the shape.
-    pub fn is_present(self, schema: &Schema, dialect: Dialect) -> bool {
-        !self.tables(schema, dialect).is_empty()
+    /// Whether `schema` has the shape.
+    pub fn is_present(self, schema: &Schema) -> bool {
+        !self.tables(schema).is_empty()
     }
 
     /// The tables of `schema` that take part in the shape, each once: the
     /// child and parent tables of the foreign keys that make it up. Empty
     /// when the schema lacks the shape. A foreign key whose parent table does
     /// not exist takes part in no shape.
-    pub fn tables<'a>(self, schema: &'a Schema, dialect: Dialect) -> Vec<&'a Table> {
+    pub fn tables<'a>(self, schema: &'a Schema) -> Vec<&'a Table> {
         let links = links(schema);
         let mut tables: Vec<&Table> = Vec::new();
         let mut add = |table: &'a Table| {
@@ -185,23 +155,12 @@ impl FkShape {
                 }
             }
             FkShape::CrossType => {
-                for link in links
-                    .iter()
-                    .filter(|l| has_cross_type_column(schema, l, dialect))
-                {
+                for link in links.iter().filter(|l| has_cross_type_column(schema, l)) {
                     link.add_to(&mut add);
                 }
             }
             FkShape::DeferredChild => {
                 for link in links.iter().filter(|l| l.fk.deferred) {
-                    link.add_to(&mut add);
-                }
-            }
-            FkShape::CrossSchema => {
-                for link in links
-                    .iter()
-                    .filter(|l| l.child.database != l.parent.database)
-                {
                     link.add_to(&mut add);
                 }
             }
@@ -218,13 +177,11 @@ impl FkShape {
     }
 }
 
-/// Every shape that applies to the policy's dialect and that `schema`
-/// lacks, in declaration order. A run must reach every shape that applies.
-pub(crate) fn missing_shapes(policy: &Policy, schema: &Schema) -> Vec<FkShape> {
+/// Every shape that `schema` lacks, in declaration order. A run must reach
+/// every shape.
+pub(crate) fn missing_shapes(schema: &Schema) -> Vec<FkShape> {
     FkShape::iter()
-        .filter(|shape| {
-            shape.applies_to(policy.dialect) && !shape.is_present(schema, policy.dialect)
-        })
+        .filter(|shape| !shape.is_present(schema))
         .collect()
 }
 
@@ -278,7 +235,7 @@ fn cascades_to_other_table(link: &Link) -> bool {
 
 /// Whether a child column of the foreign key has another type than the
 /// parent column it references, in the sense of `FkShape::CrossType`.
-fn has_cross_type_column(schema: &Schema, link: &Link, dialect: Dialect) -> bool {
+fn has_cross_type_column(schema: &Schema, link: &Link) -> bool {
     let Some(referenced) = schema.referenced_columns(link.fk) else {
         return false;
     };
@@ -292,14 +249,7 @@ fn has_cross_type_column(schema: &Schema, link: &Link, dialect: Dialect) -> bool
             let (Some(child), Some(parent)) = (child, parent) else {
                 return false;
             };
-            match dialect {
-                Dialect::Sqlite => child.data_type != parent.data_type,
-                Dialect::Postgres => {
-                    child.data_type == parent.data_type
-                        && child.declared_type.is_some()
-                        && child.declared_type != parent.declared_type
-                }
-            }
+            child.data_type != parent.data_type
         })
 }
 
@@ -344,12 +294,12 @@ mod tests {
     }
 
     fn present(shape: FkShape, schema: &Schema) -> bool {
-        shape.is_present(schema, Dialect::Sqlite)
+        shape.is_present(schema)
     }
 
     fn table_names(shape: FkShape, schema: &Schema) -> Vec<&str> {
         let mut names: Vec<&str> = shape
-            .tables(schema, Dialect::Sqlite)
+            .tables(schema)
             .iter()
             .map(|t| t.name.as_str())
             .collect();
@@ -519,31 +469,6 @@ mod tests {
     }
 
     #[test]
-    fn cross_type_in_postgres_needs_another_declared_type_of_the_family() {
-        let pair = |child_type: &str, parent_type: &str| {
-            let parent = Table::new(
-                "p",
-                vec![
-                    ColumnDef::new("id", DataType::Integer)
-                        .primary_key()
-                        .declared_type(parent_type),
-                ],
-            );
-            let child = Table::new(
-                "c",
-                vec![ColumnDef::new("x", DataType::Integer).declared_type(child_type)],
-            )
-            .with_foreign_key(fk(&["x"], "p", &["id"]));
-            schema(vec![parent, child])
-        };
-        let narrower = pair("smallint", "bigint");
-        assert!(FkShape::CrossType.is_present(&narrower, Dialect::Postgres));
-        // SQLite does not count declared types of one affinity.
-        assert!(!FkShape::CrossType.is_present(&narrower, Dialect::Sqlite));
-        assert!(!FkShape::CrossType.is_present(&pair("bigint", "bigint"), Dialect::Postgres));
-    }
-
-    #[test]
     fn deferred_child_needs_a_deferred_foreign_key() {
         let deferred = ForeignKey {
             deferred: true,
@@ -557,23 +482,6 @@ mod tests {
             FkShape::DeferredChild,
             &parent_and_child(&[("x", DataType::Integer)], fk(&["x"], "p", &["id"]))
         ));
-    }
-
-    #[test]
-    fn cross_schema_needs_a_parent_in_another_schema() {
-        let child = |parent_schema: Option<&str>| {
-            table("c", &[("x", DataType::Integer)]).with_foreign_key(ForeignKey {
-                parent_database: parent_schema.map(str::to_string),
-                ..fk(&["x"], "p", &["id"])
-            })
-        };
-        let other_schema = schema(vec![
-            table("p", &[]).in_database("auth"),
-            child(Some("auth")),
-        ]);
-        assert!(FkShape::CrossSchema.is_present(&other_schema, Dialect::Postgres));
-        let same_schema = schema(vec![table("p", &[]), child(None)]);
-        assert!(!FkShape::CrossSchema.is_present(&same_schema, Dialect::Postgres));
     }
 
     #[test]
@@ -608,21 +516,5 @@ mod tests {
         let unrelated = with_trigger(Trigger::new("trg", "u"));
         assert!(!present(FkShape::TriggerOnKeyTable, &unrelated));
         assert!(!present(FkShape::TriggerOnKeyTable, &schema(tables())));
-    }
-
-    #[test]
-    fn the_dialect_decides_the_shapes_that_apply() {
-        let sqlite = FkShape::applying_to(Dialect::Sqlite);
-        assert!(sqlite.contains(&FkShape::MutualReference));
-        assert!(sqlite.contains(&FkShape::DeferredChild));
-        assert!(!sqlite.contains(&FkShape::CrossSchema));
-        assert!(sqlite.contains(&FkShape::TriggerOnKeyTable));
-
-        let postgres = FkShape::applying_to(Dialect::Postgres);
-        assert!(postgres.contains(&FkShape::CrossSchema));
-        assert!(postgres.contains(&FkShape::CrossType));
-        assert!(!postgres.contains(&FkShape::MutualReference));
-        assert!(!postgres.contains(&FkShape::DeferredChild));
-        assert!(!postgres.contains(&FkShape::TriggerOnKeyTable));
     }
 }

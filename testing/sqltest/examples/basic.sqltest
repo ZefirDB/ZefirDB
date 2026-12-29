@@ -3,7 +3,6 @@
 
 @database :memory:
 
-# Gap tests (`@compat-gap`) are for the PostgreSQL frontend suites; see gap.sqltest.
 
 # Setup block for creating test data
 setup users {

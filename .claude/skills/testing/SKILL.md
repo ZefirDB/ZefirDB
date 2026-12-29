@@ -9,8 +9,7 @@ description: How to write tests, when to use each type of test, and how to run t
 | Type | Location | Use Case |
 |------|----------|----------|
 | `.sqltest` | `sqlite/conformance/sqlite-sqltests/` | SQL compatibility. Preferred for new tests |
-| `.sqltest` | `testing/shared-sqltests/` | SQL that both the SQLite and PostgreSQL frontends run |
-| `.sqltest` | `postgres/conformance/pg-sqltests/` | PostgreSQL frontend |
+| `.sqltest` | `testing/shared-sqltests/` | SQL that runs on every sqltest backend |
 | Rust integration | `tests/integration/` | Regression tests, multi-connection and storage scenarios |
 | Fuzz | `tests/fuzz/` | Edge cases found by fuzzing |
 | TCL `.test` | `testing/system/` | Legacy. Write new tests as `.sqltest` |

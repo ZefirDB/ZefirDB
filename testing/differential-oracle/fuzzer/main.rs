@@ -1,19 +1,17 @@
 //! Diferential Fuzzer for Turso.
 //!
 //! This binary runs a differential testing fuzzer that compares Turso
-//! results against SQLite for generated SQL statements, or, with
-//! `--dialect postgres`, Turso's PostgreSQL frontend against PostgreSQL.
+//! results against SQLite for generated SQL statements.
 
 use std::io::{IsTerminal, stdin};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use differential_fuzzer::pg::PgSimConfig;
 use differential_fuzzer::{Fuzzer, GeneratorKind, SimConfig, TreeMode, WeightProfile};
 use rand::RngCore;
 use serde::Serialize;
-use sql_gen::{AvoidedGaps, Dialect, KnownGap};
+use sql_gen::{AvoidedGaps, KnownGap};
 
 /// SQLancer-style differential testing fuzzer for Turso.
 #[derive(Parser, Debug)]
@@ -103,22 +101,10 @@ struct Args {
     foreign_keys: bool,
 
     /// After a run that completes, fail when no statement wrote to a table
-    /// of a foreign key shape that applies to the dialect. Needs foreign key
+    /// of a foreign key shape. Needs foreign key
     /// mode and `--generator sql-gen`, which builds the shapes.
     #[arg(long)]
     require_fk_shapes: bool,
-
-    /// The frontend to test. `sqlite` compares Turso with SQLite.
-    /// `postgres` compares Turso's PostgreSQL frontend with a PostgreSQL
-    /// server (see --pg-dsn); it has no shrinker.
-    #[arg(long, default_value = "sqlite", value_enum)]
-    dialect: DialectArg,
-
-    /// The PostgreSQL server for `--dialect postgres`, as a postgres:// URL.
-    /// The default is the PG_DSN environment variable. Each run creates and
-    /// drops its own database on it.
-    #[arg(long)]
-    pg_dsn: Option<String>,
 
     /// Avoid no known gap: generate what each known gap needs, and let the
     /// comparison report its differences, to see which known gaps still
@@ -128,31 +114,15 @@ struct Args {
 
     /// Stop avoiding one known gap, by its name in `--list-known-gaps`. The
     /// gap must be able to show in the run, as `--list-known-gaps` with the
-    /// same `--dialect` and `--mvcc` lists. Repeat the flag for more gaps.
+    /// same `--mvcc` setting lists. Repeat the flag for more gaps.
     #[arg(long, value_name = "GAP")]
     no_avoid_known_gap: Vec<KnownGap>,
 
     /// Print the known gaps that can show in the run, one name per line,
-    /// and exit: those of the dialect, and those that need MVCC only with
+    /// and exit: those that need MVCC only with
     /// `--mvcc`, because without it they change nothing.
     #[arg(long)]
     list_known_gaps: bool,
-}
-
-/// The frontend that the fuzzer tests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum DialectArg {
-    Sqlite,
-    Postgres,
-}
-
-impl From<DialectArg> for Dialect {
-    fn from(dialect: DialectArg) -> Self {
-        match dialect {
-            DialectArg::Sqlite => Dialect::Sqlite,
-            DialectArg::Postgres => Dialect::Postgres,
-        }
-    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -192,7 +162,6 @@ struct ConfigRecord {
     recursive_cte_focus: bool,
     profile: String,
     ivm: bool,
-    dialect: String,
     foreign_keys: bool,
     avoided_gaps: Vec<KnownGap>,
 }
@@ -216,7 +185,6 @@ impl ConfigRecord {
             recursive_cte_focus: args.recursive_cte_focus,
             profile: format!("{:?}", args.profile),
             ivm: args.ivm,
-            dialect: format!("{:?}", args.dialect),
             foreign_keys: foreign_keys_enabled(args),
             avoided_gaps: avoided_gaps(args).iter().collect(),
         }
@@ -252,10 +220,9 @@ fn fuzzer_main() -> Result<()> {
 
     let mut args = Args::parse();
     if args.list_known_gaps {
-        let dialect = Dialect::from(args.dialect);
         for gap in AvoidedGaps::all()
             .iter()
-            .filter(|gap| gap.can_show(dialect, args.mvcc))
+            .filter(|gap| gap.can_show(args.mvcc))
         {
             println!("{gap:?}");
         }
@@ -359,11 +326,10 @@ fn fuzzer_main() -> Result<()> {
 fn run_single_inner(args: &Args) -> Result<differential_fuzzer::SimStats> {
     // Not avoiding a gap that cannot show in the run changes nothing, so the
     // run would look like a check of the gap without being one.
-    let dialect = Dialect::from(args.dialect);
     if let Some(gap) = args
         .no_avoid_known_gap
         .iter()
-        .find(|gap| !gap.can_show(dialect, args.mvcc))
+        .find(|gap| !gap.can_show(args.mvcc))
     {
         bail!(
             "--no-avoid-known-gap {gap:?} cannot show in this run; \
@@ -377,14 +343,6 @@ fn run_single_inner(args: &Args) -> Result<differential_fuzzer::SimStats> {
         if matches!(args.generator, GeneratorKind::SqlGenProp) {
             bail!("--require-fk-shapes requires --generator sql-gen, which builds the shapes");
         }
-    }
-    match args.dialect {
-        DialectArg::Sqlite => {
-            if args.pg_dsn.is_some() {
-                bail!("--pg-dsn requires --dialect postgres");
-            }
-        }
-        DialectArg::Postgres => return run_postgres(args),
     }
     if args.recursive_cte_focus && !matches!(args.generator, GeneratorKind::SqlGenProp) {
         anyhow::bail!("--recursive-cte-focus requires --generator sql-gen-prop");
@@ -439,61 +397,6 @@ fn run_single_inner(args: &Args) -> Result<differential_fuzzer::SimStats> {
     }
 
     Ok(stats)
-}
-
-/// Run one PostgreSQL mode iteration.
-fn run_postgres(args: &Args) -> Result<differential_fuzzer::SimStats> {
-    reject_flags_without_postgres_mode(args)?;
-    let dsn = match &args.pg_dsn {
-        Some(dsn) => dsn.clone(),
-        None => std::env::var("PG_DSN").map_err(|_| {
-            anyhow::anyhow!(
-                "--dialect postgres needs a PostgreSQL server: set PG_DSN or pass --pg-dsn. \
-                 postgres/conformance/with-postgres.sh starts one in Docker and sets PG_DSN."
-            )
-        })?,
-    };
-    let config = PgSimConfig {
-        verbose: args.verbose,
-        weight_profile: args.profile,
-        foreign_keys: foreign_keys_enabled(args),
-        require_fk_shapes: args.require_fk_shapes,
-        avoided_gaps: avoided_gaps(args),
-        ..PgSimConfig::new(args.seed, args.num_statements, dsn)
-    };
-    differential_fuzzer::pg::runner::run(&config, Path::new("simulator-output"))
-}
-
-/// Refuse the flags that have no meaning in PostgreSQL mode, instead of
-/// ignoring them.
-fn reject_flags_without_postgres_mode(args: &Args) -> Result<()> {
-    let flags = [
-        (
-            args.ivm,
-            "--ivm (materialized views are tested through SQLite)",
-        ),
-        (args.mvcc, "--mvcc (tursopg always uses MVCC)"),
-        (
-            args.window_function_probability != 0.0,
-            "--window-function-probability (the PostgreSQL dialect generates no window functions)",
-        ),
-        (
-            matches!(args.generator, GeneratorKind::SqlGenProp),
-            "--generator sql-gen-prop (only sql-gen has a PostgreSQL dialect)",
-        ),
-        (args.recursive_cte_focus, "--recursive-cte-focus"),
-        (args.keep_files, "--keep-files (tursopg runs in memory)"),
-        (args.coverage, "--coverage"),
-        (args.full_tree, "--full-tree"),
-        (args.no_reexecution_check, "--no-reexecution-check"),
-        (args.no_integrity_check, "--no-integrity-check"),
-    ];
-    for (set, flag) in flags {
-        if set {
-            bail!("{flag} does not apply to --dialect postgres");
-        }
-    }
-    Ok(())
 }
 
 fn run_single(args: &Args) -> Result<()> {

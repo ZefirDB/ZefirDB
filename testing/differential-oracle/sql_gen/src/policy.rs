@@ -15,47 +15,9 @@ use crate::functions::{
 use crate::known_gap::{AvoidedGaps, KnownGap};
 use crate::trace::StmtKind;
 
-/// The SQL dialect the generator writes. The dialect decides which statements,
-/// types, operators and functions the generator may produce, and how the AST
-/// prints.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub enum Dialect {
-    /// SQLite, run against Turso's SQLite frontend.
-    #[default]
-    Sqlite,
-    /// PostgreSQL, run against Turso's PostgreSQL frontend. Every generated
-    /// statement must be valid and type-correct PostgreSQL.
-    Postgres,
-}
-
-/// Configuration that only the PostgreSQL dialect uses.
-#[derive(Debug, Clone)]
-pub struct PostgresConfig {
-    /// Probability [0.0, 1.0] that CREATE TABLE uses the name of a table in
-    /// another schema, so that two schemas have a table of the same name.
-    pub same_name_table_probability: f64,
-    /// Probability [0.0, 1.0] that a column gets a type with a range or length
-    /// limit (smallint, integer, varchar(n), numeric(p,s)) instead of bigint,
-    /// text or numeric.
-    pub limited_type_probability: f64,
-}
-
-impl Default for PostgresConfig {
-    fn default() -> Self {
-        Self {
-            same_name_table_probability: 0.3,
-            limited_type_probability: 0.5,
-        }
-    }
-}
-
 /// Runtime policy controlling generation weights and limits.
 #[derive(Debug, Clone)]
 pub struct Policy {
-    /// The SQL dialect to generate.
-    pub dialect: Dialect,
-
     /// Weights for statement types (0 = disabled).
     pub stmt_weights: StmtWeights,
 
@@ -112,9 +74,6 @@ pub struct Policy {
     /// Configuration for function call generation.
     pub function_config: FunctionConfig,
 
-    /// Configuration that only the PostgreSQL dialect uses.
-    pub postgres_config: PostgresConfig,
-
     /// The known engine gaps that the generator steers around. By default
     /// it avoids all of them.
     pub avoided_gaps: AvoidedGaps,
@@ -151,8 +110,6 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            dialect: Dialect::default(),
-            postgres_config: PostgresConfig::default(),
             avoided_gaps: AvoidedGaps::default(),
             mvcc: false,
             stmt_weights: StmtWeights::default(),
@@ -195,57 +152,6 @@ impl Policy {
     // =========================================================================
     // Builder methods
     // =========================================================================
-
-    /// Builder method to set the SQL dialect.
-    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
-        self.dialect = dialect;
-        self
-    }
-
-    /// Turn off the features that have no type-correct form in the dialect.
-    /// `SqlGen::new` calls this, so no weight that a caller sets can bring
-    /// them back. It does nothing for SQLite.
-    ///
-    /// For PostgreSQL, these are off:
-    /// - window functions, CTEs and subqueries in FROM: the generator does not
-    ///   know the type of an expression result column, so the outer query
-    ///   cannot use it with the right type;
-    /// - COLLATE and RAISE: SQLite or Turso forms;
-    /// - GLOB, the comma join (a later `JOIN ... ON` cannot see the tables
-    ///   before the comma), `OR <conflict>` clauses and STRICT tables:
-    ///   PostgreSQL has no such syntax;
-    /// - generated columns: PostgreSQL requires an immutable expression that
-    ///   does not read another generated column.
-    pub(crate) fn restrict_to_dialect(mut self) -> Self {
-        match self.dialect {
-            Dialect::Sqlite => {}
-            Dialect::Postgres => {
-                let expr_weights = &mut self.expr_weights;
-                expr_weights.window_function = 0;
-                expr_weights.collate = 0;
-                expr_weights.raise = 0;
-                self.binop_weights.glob = 0;
-                let select_config = &mut self.select_config;
-                select_config.window_function_probability = 0.0;
-                select_config.cte_probability = 0.0;
-                select_config.derived_table_probability = 0.0;
-                select_config.join_config.join_type_weights.comma = 0;
-                let insert_config = &mut self.insert_config;
-                insert_config.or_replace_probability = 0.0;
-                insert_config.or_ignore_probability = 0.0;
-                insert_config.cte_probability = 0.0;
-                let update_config = &mut self.update_config;
-                update_config.or_replace_probability = 0.0;
-                update_config.or_ignore_probability = 0.0;
-                update_config.cte_probability = 0.0;
-                self.delete_config.cte_probability = 0.0;
-                let create_table_config = &mut self.create_table_config;
-                create_table_config.strict_probability = 0.0;
-                create_table_config.generated_column_probability = 0.0;
-            }
-        }
-        self
-    }
 
     /// Builder method to set statement weights.
     pub fn with_stmt_weights(mut self, weights: StmtWeights) -> Self {
@@ -393,7 +299,7 @@ impl Policy {
     /// Whether the generator steers around `gap`: the policy avoids it and
     /// it can show in a run of the policy.
     pub fn avoids(&self, gap: KnownGap) -> bool {
-        gap.can_show(self.dialect, self.mvcc) && self.avoided_gaps.contains(gap)
+        gap.can_show(self.mvcc) && self.avoided_gaps.contains(gap)
     }
 
     // =========================================================================
@@ -414,7 +320,7 @@ impl Policy {
         }
         let fk_config = &self.foreign_key_config;
         if fk_config.build_missing_shapes {
-            let missing = missing_shapes(self, schema);
+            let missing = missing_shapes(schema);
             let builds = |builder| missing.iter().any(|shape| shape.builder() == builder);
             let factor = fk_config.missing_shape_weight_factor;
             if builds(ShapeBuilder::CreateTable) {
@@ -813,10 +719,6 @@ pub struct BinOpWeights {
     pub gt: u32,
     pub ge: u32,
 
-    // Logical
-    pub(crate) and: u32,
-    pub(crate) or: u32,
-
     // Arithmetic
     pub add: u32,
     pub sub: u32,
@@ -846,9 +748,6 @@ impl Default for BinOpWeights {
             le: 8,
             gt: 10,
             ge: 8,
-            // Logical
-            and: 15,
-            or: 10,
             // Arithmetic
             add: 8,
             sub: 6,
@@ -878,8 +777,6 @@ impl BinOpWeights {
             le: 10,
             gt: 15,
             ge: 10,
-            and: 0,
-            or: 0,
             add: 0,
             sub: 0,
             mul: 0,
@@ -914,20 +811,13 @@ impl BinOpWeights {
 /// Weights for unary operators.
 #[derive(Debug, Clone)]
 pub struct UnaryOpWeights {
-    pub(crate) neg: u32,
     pub not: u32,
-    pub(crate) bit_not: u32,
     pub plus: u32,
 }
 
 impl Default for UnaryOpWeights {
     fn default() -> Self {
-        Self {
-            neg: 30,
-            not: 40,
-            bit_not: 10,
-            plus: 20,
-        }
+        Self { not: 40, plus: 20 }
     }
 }
 
@@ -1906,14 +1796,11 @@ pub struct ForeignKeyConfig {
     /// parent test the order in which the engines apply them.
     pub restrict_cascade_pair_probability: f64,
 
-    /// Probability of `DEFERRABLE INITIALLY DEFERRED`. Only the SQLite
-    /// dialect uses it, because the PostgreSQL frontend rejects it.
+    /// Probability of `DEFERRABLE INITIALLY DEFERRED`.
     pub deferred_probability: f64,
 
     /// Probability that a child column has another type than its parent
-    /// column (TEXT or REAL against INTEGER, and the reverse). Only the
-    /// SQLite dialect uses it: in PostgreSQL a child column keeps the type
-    /// family of its parent column.
+    /// column (TEXT or REAL against INTEGER, and the reverse).
     pub(crate) cross_type_probability: f64,
 
     /// Probability that a SET DEFAULT child column gets a DEFAULT that the
@@ -1942,7 +1829,7 @@ pub struct ForeignKeyConfig {
     /// Probability that a key value is written in another form of the same
     /// number, such as '01', ' 1', '+1', '1.0' or 1.0 for 1, or 1 for '1' in
     /// a TEXT column, so that the affinity conversions of foreign key
-    /// checks run. Only the SQLite dialect uses it.
+    /// checks run.
     pub(crate) number_like_key_probability: f64,
 
     /// Probability that the WHERE clause of a DELETE or UPDATE compares a
@@ -1951,8 +1838,7 @@ pub struct ForeignKeyConfig {
 
     /// Probability that a CREATE TRIGGER targets the parent or the child
     /// of a foreign key and its body writes to the other table of it (see
-    /// `FkShape::TriggerOnKeyTable`). Only the SQLite dialect generates
-    /// triggers.
+    /// `FkShape::TriggerOnKeyTable`).
     pub key_table_trigger_probability: f64,
 
     /// Whether CREATE TABLE and CREATE TRIGGER build a foreign key shape

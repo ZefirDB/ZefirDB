@@ -35,8 +35,7 @@ This document is a quick helper to get you going.
 
 ## Getting Started
 
-Turso is an embedded in-process relational database. Initially conceived solely as a rewrite of SQLite in Rust, we eventually leveraged SQLite's bytecode-based architecture
-to implement other database frontends, including Postgres.
+Turso is an embedded in-process relational database. Initially conceived solely as a rewrite of SQLite in Rust. It compiles SQL to bytecode for a virtual machine, as SQLite does.
 
 If you are new to SQLite, the following articles and books are a good starting point:
 
@@ -336,7 +335,6 @@ When working on a new feature, please consider adding a test case for it.
 
 The `sqltest` crate provides a dedicated test runner with a custom DSL for writing SQL tests.
 Tests should be added to `sqlite/conformance/sqlite-sqltests/` using the `.sqltest` format.
-Tests for SQL that the PostgreSQL frontend also runs go in `testing/shared-sqltests/`.
 
 To run tests:
 

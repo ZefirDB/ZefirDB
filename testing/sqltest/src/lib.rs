@@ -2,8 +2,6 @@ pub mod backends;
 pub mod cli;
 mod comparison;
 pub mod format_real;
-mod gap;
-mod gap_removals;
 mod matrix_oracle;
 pub mod output;
 pub mod parser;

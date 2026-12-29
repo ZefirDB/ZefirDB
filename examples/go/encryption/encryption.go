@@ -4,7 +4,7 @@
 // with the Turso Go SDK.
 //
 // Prerequisites: Build the native library first:
-//   cargo build -p turso_sync_sdk_kit --release
+//   cargo build -p turso_sdk_kit --release
 //
 // Run with (macOS):
 //   DYLD_LIBRARY_PATH=../../target/release go run encryption.go

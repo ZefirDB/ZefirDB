@@ -10,10 +10,7 @@
     "packages/common",
     "packages/wasm-common",
     "packages/native",
-    "packages/wasm",
-    "sync/packages/common",
-    "sync/packages/native",
-    "sync/packages/wasm"
+    "packages/wasm"
   ],
   "resolutions": {
     "playwright": "1.61.0",

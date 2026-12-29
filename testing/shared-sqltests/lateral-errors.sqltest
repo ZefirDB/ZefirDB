@@ -1,12 +1,8 @@
 @database :memory:
 @skip-file-if sqlite "SQLite does not support LATERAL"
 
-# LATERAL statements that PostgreSQL 16 also rejects, and a few edge
-# cases that it accepts. The default expect block of an error test has
-# the message of the SQLite frontend. The @tursopg and @postgres blocks
-# also have the SQLSTATE, which only these two backends report.
-# The statements run through both frontends.
-# PostgreSQL 16 gave every expected result.
+# LATERAL statements that are rejected, and a few edge cases that are
+# accepted.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);
@@ -24,14 +20,6 @@ test lateral-first-cannot-read-a-table-on-its-right {
 expect error {
     no such column: t1\.a
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t1"
-}
 
 @setup data
 test lateral-cannot-read-a-table-after-it-in-a-comma-list {
@@ -39,14 +27,6 @@ test lateral-cannot-read-a-table-after-it-in-a-comma-list {
 }
 expect error {
     no such column: t2\.c
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t2"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t2"
 }
 
 @setup data
@@ -56,14 +36,6 @@ test lateral-cannot-read-a-table-joined-after-it {
 expect error {
     no such column: t2\.c
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t2"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t2"
-}
 
 @setup data
 test lateral-cannot-read-a-later-lateral {
@@ -71,14 +43,6 @@ test lateral-cannot-read-a-later-lateral {
 }
 expect error {
     no such column: u\.v
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "u"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "u"
 }
 
 @setup data
@@ -88,14 +52,6 @@ test lateral-cannot-read-its-own-alias {
 expect error {
     no such column: s\.x
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "s"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "s"
-}
 
 @setup data
 test lateral-in-a-where-subquery-cannot-read-a-later-table {
@@ -103,14 +59,6 @@ test lateral-in-a-where-subquery-cannot-read-a-later-table {
 }
 expect error {
     no such column: t3\.c
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t3"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t3"
 }
 
 @setup data
@@ -120,14 +68,6 @@ test nested-lateral-cannot-read-a-table-on-the-right-of-the-outer-lateral {
 expect error {
     no such column: t3\.c
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t3"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t3"
-}
 
 @setup data
 test lateral-cannot-read-a-table-name-hidden-by-an-alias {
@@ -135,14 +75,6 @@ test lateral-cannot-read-a-table-name-hidden-by-an-alias {
 }
 expect error {
     no such column: t1\.a
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
 }
 
 @setup data
@@ -152,14 +84,6 @@ test lateral-cannot-read-an-unknown-column-of-the-left-table {
 expect error {
     no such column: t1\.z
 }
-@sqlstate 42703
-expect @tursopg error {
-    column t1\.z does not exist
-}
-@sqlstate 42703
-expect @postgres error {
-    column t1\.z does not exist
-}
 
 @setup data
 test lateral-cannot-read-an-unknown-table {
@@ -167,14 +91,6 @@ test lateral-cannot-read-an-unknown-table {
 }
 expect error {
     no such column: t9\.a
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t9"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "t9"
 }
 
 @setup data
@@ -184,14 +100,6 @@ test lateral-ambiguous-unqualified-column {
 expect error {
     ambiguous column name: a
 }
-@sqlstate 42702
-expect @tursopg error {
-    column reference "a" is ambiguous
-}
-@sqlstate 42702
-expect @postgres error {
-    column reference "a" is ambiguous
-}
 
 @setup data
 test right-join-lateral-cannot-read-the-left-table {
@@ -199,14 +107,6 @@ test right-join-lateral-cannot-read-the-left-table {
 }
 expect error {
     invalid reference to FROM-clause entry for table "t1": the combining JOIN type must be INNER or LEFT for a LATERAL reference
-}
-@sqlstate 42P10
-expect @tursopg error {
-    invalid reference to FROM-clause entry for table "t1"
-}
-@sqlstate 42P10
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
 }
 
 @setup data
@@ -216,14 +116,6 @@ test right-outer-join-lateral-cannot-read-the-left-table {
 expect error {
     invalid reference to FROM-clause entry for table "t1": the combining JOIN type must be INNER or LEFT for a LATERAL reference
 }
-@sqlstate 42P10
-expect @tursopg error {
-    invalid reference to FROM-clause entry for table "t1"
-}
-@sqlstate 42P10
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test full-join-lateral-cannot-read-the-left-table {
@@ -231,14 +123,6 @@ test full-join-lateral-cannot-read-the-left-table {
 }
 expect error {
     invalid reference to FROM-clause entry for table "t1": the combining JOIN type must be INNER or LEFT for a LATERAL reference
-}
-@sqlstate 42P10
-expect @tursopg error {
-    invalid reference to FROM-clause entry for table "t1"
-}
-@sqlstate 42P10
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
 }
 
 @setup data
@@ -248,14 +132,6 @@ test full-outer-join-lateral-cannot-read-the-left-table {
 expect error {
     invalid reference to FROM-clause entry for table "t1": the combining JOIN type must be INNER or LEFT for a LATERAL reference
 }
-@sqlstate 42P10
-expect @tursopg error {
-    invalid reference to FROM-clause entry for table "t1"
-}
-@sqlstate 42P10
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test right-join-lateral-cannot-read-the-left-table-in-a-nested-subquery {
@@ -264,28 +140,12 @@ test right-join-lateral-cannot-read-the-left-table-in-a-nested-subquery {
 expect error {
     invalid reference to FROM-clause entry for table "t1": the combining JOIN type must be INNER or LEFT for a LATERAL reference
 }
-@sqlstate 42P10
-expect @tursopg error {
-    invalid reference to FROM-clause entry for table "t1"
-}
-@sqlstate 42P10
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test sum-of-only-left-columns-is-not-allowed {
     SELECT * FROM t1, LATERAL (SELECT sum(t1.a) AS v) AS s;
 }
 expect error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @tursopg error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @postgres error {
     aggregate functions are not allowed in FROM clause of their own query level
 }
 
@@ -296,28 +156,12 @@ test count-of-only-left-columns-is-not-allowed {
 expect error {
     aggregate functions are not allowed in FROM clause of their own query level
 }
-@sqlstate 42803
-expect @tursopg error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @postgres error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
 
 @setup data
 test max-of-only-left-columns-is-not-allowed {
     SELECT * FROM t1, LATERAL (SELECT max(t1.b) AS v FROM t2 WHERE t2.a = t1.a) AS s;
 }
 expect error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @tursopg error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @postgres error {
     aggregate functions are not allowed in FROM clause of their own query level
 }
 
@@ -328,14 +172,6 @@ test aggregate-of-left-columns-in-left-join-lateral-is-not-allowed {
 expect error {
     aggregate functions are not allowed in FROM clause of their own query level
 }
-@sqlstate 42803
-expect @tursopg error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
-@sqlstate 42803
-expect @postgres error {
-    aggregate functions are not allowed in FROM clause of their own query level
-}
 
 @setup data
 test aggregate-in-where-of-lateral-is-not-allowed {
@@ -343,14 +179,6 @@ test aggregate-in-where-of-lateral-is-not-allowed {
 }
 expect error {
     misuse of aggregate function count\(\)
-}
-@sqlstate 42803
-expect @tursopg error {
-    aggregate functions are not allowed in WHERE
-}
-@sqlstate 42803
-expect @postgres error {
-    aggregate functions are not allowed in WHERE
 }
 
 @setup data
@@ -360,14 +188,6 @@ test subquery-without-lateral-cannot-read-the-left-table {
 expect error {
     no such column: t1\.a
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test joined-subquery-without-lateral-cannot-read-the-left-table {
@@ -375,14 +195,6 @@ test joined-subquery-without-lateral-cannot-read-the-left-table {
 }
 expect error {
     no such column: t1\.a
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
 }
 
 @setup data
@@ -392,14 +204,6 @@ test left-joined-subquery-without-lateral-cannot-read-the-left-table {
 expect error {
     no such column: t1\.a
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test subquery-without-lateral-cannot-read-an-earlier-lateral {
@@ -407,14 +211,6 @@ test subquery-without-lateral-cannot-read-an-earlier-lateral {
 }
 expect error {
     no such column: x\.v
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "x"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "x"
 }
 
 @setup data
@@ -424,14 +220,6 @@ test values-without-lateral-cannot-read-the-left-table {
 expect error {
     no such column: t1\.a
 }
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "t1"
-}
-@sqlstate 42P01
-expect @postgres error {
-    invalid reference to FROM-clause entry for table "t1"
-}
 
 @setup data
 test lateral-before-a-table-name-is-a-syntax-error {
@@ -439,14 +227,6 @@ test lateral-before-a-table-name-is-a-syntax-error {
 }
 expect error {
     no such table: LATERAL
-}
-@sqlstate 42601
-expect @tursopg error {
-    syntax error at or near ";"
-}
-@sqlstate 42601
-expect @postgres error {
-    syntax error at or near ";"
 }
 
 @setup data
@@ -456,14 +236,6 @@ test lateral-without-a-subquery-is-a-syntax-error {
 expect error {
     no such table: LATERAL
 }
-@sqlstate 42601
-expect @tursopg error {
-    syntax error at or near ";"
-}
-@sqlstate 42601
-expect @postgres error {
-    syntax error at or near ";"
-}
 
 @setup data
 test lateral-before-a-select-without-parentheses-is-a-syntax-error {
@@ -472,14 +244,6 @@ test lateral-before-a-select-without-parentheses-is-a-syntax-error {
 expect error {
     near "SELECT": syntax error
 }
-@sqlstate 42601
-expect @tursopg error {
-    syntax error at or near "SELECT"
-}
-@sqlstate 42601
-expect @postgres error {
-    syntax error at or near "SELECT"
-}
 
 @setup data
 test on-clause-cannot-read-a-later-lateral {
@@ -487,14 +251,6 @@ test on-clause-cannot-read-a-later-lateral {
 }
 expect error {
     no such column: s\.v
-}
-@sqlstate 42P01
-expect @tursopg error {
-    missing FROM-clause entry for table "s"
-}
-@sqlstate 42P01
-expect @postgres error {
-    missing FROM-clause entry for table "s"
 }
 
 @setup data
@@ -552,12 +308,4 @@ test lateral-cannot-read-columns-of-a-cte-it-does-not-select-from {
 }
 expect error {
     no such column: x
-}
-@sqlstate 42703
-expect @tursopg error {
-    column "x" does not exist
-}
-@sqlstate 42703
-expect @postgres error {
-    column "x" does not exist
 }

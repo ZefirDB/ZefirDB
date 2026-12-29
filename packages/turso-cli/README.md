@@ -103,22 +103,6 @@ const select = db.prepare("SELECT * FROM users");
 console.log(await select.all());
 ```
 
-### Local Sync Server
-
-Start a local HTTP server that implements the Turso sync protocol. The `@tursodatabase/sync` SDK can sync against it:
-
-```bash
-npx turso myapp.db --sync-server "0.0.0.0:8080"
-```
-
-To serve a directory of databases instead of a single file, pass `--sync-dir`. Each database is addressed by name at `/db/{name}` and created on first request:
-
-```bash
-npx turso --sync-server "127.0.0.1:8080" --sync-dir ./dbs
-```
-
-A client syncing against `http://localhost:8080/db/db1` reads and writes `./dbs/db1/data`. Names must match `^[a-z0-9_-]+$`. This mode has no authentication and is meant for local development; see the [CLI documentation](https://docs.turso.tech) for the full details and limits.
-
 ### MCP Server
 
 Start an [MCP](https://modelcontextprotocol.io/) server so AI assistants can query your databases:

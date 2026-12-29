@@ -12,8 +12,6 @@
 *.ipynb
 *.o
 *.sqlite
-!bindings/dotnet/src/Turso.Data.Sqlite/
-!bindings/dotnet/src/Turso.Data.Sqlite/**
 # Python
 *.egg-info/
 .hypothesis/
@@ -49,7 +47,6 @@ perf/mobibench/plot/uv.lock
 **/node_modules/
 
 # .NET build outputs
-examples/dotnet/obj/
 
 # testing
 testing/stress/git.diff
@@ -109,8 +106,6 @@ dhat-heap.json
 .aristo/archive/
 
 # pgregress actual output and diffs
-postgres/regress/results/
-postgres/conformance/pgdump/results/
 
 # Amp orb runtime files
 .amp/portals/*

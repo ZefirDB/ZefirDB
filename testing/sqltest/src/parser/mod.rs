@@ -10,9 +10,6 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
-const SQLSTATE_PLACEMENT_ERROR: &str =
-    "@sqlstate must come directly before an `expect error` block";
-
 /// Helper enum for parsing test, snapshot or matrix blocks with decorators
 enum TestOrSnapshot {
     Test(TestCase),
@@ -21,45 +18,11 @@ enum TestOrSnapshot {
     Setup(String, Setup),
 }
 
-/// A check that a caller of [`parse_with_lint`] runs on each test of a parsed
-/// file. It returns the message of a broken rule.
-pub(crate) type TestLint<'a> = &'a (dyn Fn(&TestFile, &TestCase) -> Result<(), String> + Sync);
-
-/// Parse a `.sqltest` file from source. A test with `@compat-gap` is an error:
-/// gap tests need the gap lints, which [`parse_with_lint`] runs.
+/// Parse a `.sqltest` file from source.
 pub fn parse(input: &str) -> Result<TestFile, ParseError> {
-    parse_with_lint(input, &reject_compat_gap)
-}
-
-/// Parse a `.sqltest` file from source and run `lint` on each test. A lint
-/// error points at the name of the test.
-pub(crate) fn parse_with_lint(input: &str, lint: TestLint<'_>) -> Result<TestFile, ParseError> {
     let tokens = tokenize(input)?;
     let mut parser = Parser::new(tokens);
-    let file = parser.parse()?;
-    for test in &file.tests {
-        if let Err(message) = lint(&file, test) {
-            return Err(ParseError::ValidationError {
-                message: format!("test '{}': {message}", test.name),
-                span: Some(SourceSpan::new(
-                    test.name_span.start.into(),
-                    test.name_span.len(),
-                )),
-                help: None,
-            });
-        }
-    }
-    Ok(file)
-}
-
-/// The lint of [`parse`]: a `@compat-gap` test is an error.
-pub(crate) fn reject_compat_gap(_file: &TestFile, test: &TestCase) -> Result<(), String> {
-    match test.gap {
-        Some(_) => Err(
-            "a @compat-gap test needs the gap lints: run sqltest with --compat-gaps".to_string(),
-        ),
-        None => Ok(()),
-    }
+    parser.parse()
 }
 
 fn eval_block_macro_count(expr: &str) -> Result<usize, String> {
@@ -186,7 +149,6 @@ impl Parser {
                     | Token::AtBackend
                     | Token::AtCrossCheckIntegrity
                     | Token::AtSqliteReference
-                    | Token::AtGap
                     | Token::AtVar
                     | Token::Test
                     | Token::Snapshot
@@ -203,9 +165,6 @@ impl Parser {
                             self.add_setup(&mut setups, name, setup)?
                         }
                     }
-                }
-                Some(Token::AtSqlstate) => {
-                    return Err(self.error(SQLSTATE_PLACEMENT_ERROR.to_string()));
                 }
                 Some(token) => {
                     return Err(self.error(format!("unexpected token: {token}")));
@@ -341,7 +300,6 @@ impl Parser {
         let mut cross_check_integrity = false;
         let mut sqlite_reference = false;
         let mut matrix_vars: Vec<MatrixVar> = Vec::new();
-        let mut gap: Option<String> = None;
 
         // Parse decorators
         loop {
@@ -414,21 +372,10 @@ impl Parser {
                     sqlite_reference = true;
                     self.skip_newlines_and_comments();
                 }
-                Some(Token::AtGap) => {
-                    self.advance();
-                    if gap.is_some() {
-                        return Err(self.error("a test takes one @compat-gap label".to_string()));
-                    }
-                    gap = Some(self.expect_string()?);
-                    self.skip_newlines_and_comments();
-                }
                 _ => break,
             }
         }
 
-        if gap.is_some() && !matches!(self.peek(), Some(Token::Test)) {
-            return Err(self.error("@compat-gap is only valid before a test".to_string()));
-        }
         // Now check if it's a test, snapshot or matrix
         if !matrix_vars.is_empty() && !matches!(self.peek(), Some(Token::Matrix)) {
             return Err(self.error("@var decorators are only valid before a matrix".to_string()));
@@ -521,8 +468,7 @@ impl Parser {
                 let mut default_expectation: Option<Expectation> = None;
                 let mut overrides: HashMap<ast::Backend, Expectation> = HashMap::new();
 
-                while matches!(self.peek(), Some(Token::Expect | Token::AtSqlstate)) {
-                    let sqlstate = self.parse_sqlstate_directive()?;
+                while matches!(self.peek(), Some(Token::Expect)) {
                     self.expect_token(Token::Expect)?;
 
                     // Check for backend qualifier: expect @js { ... }
@@ -538,7 +484,7 @@ impl Parser {
                             None
                         };
 
-                    let expectation = self.parse_expectation(sqlstate)?;
+                    let expectation = self.parse_expectation()?;
 
                     if let Some(b) = backend_qualifier {
                         if overrides.contains_key(&b) {
@@ -572,7 +518,6 @@ impl Parser {
                     name_span,
                     sql,
                     expectations: Expectations { default, overrides },
-                    gap,
                     modifiers: CaseModifiers {
                         setups: test_setups,
                         skip,
@@ -582,7 +527,6 @@ impl Parser {
                     },
                 }))
             }
-            Some(Token::AtSqlstate) => Err(self.error(SQLSTATE_PLACEMENT_ERROR.to_string())),
             Some(token) => Err(self.error(format!(
                 "expected 'test', 'snapshot' or 'matrix' after decorators, got {token}"
             ))),
@@ -592,47 +536,7 @@ impl Parser {
         }
     }
 
-    /// Parses an optional `@sqlstate <code>` line before an `expect` block.
-    fn parse_sqlstate_directive(&mut self) -> Result<Option<String>, ParseError> {
-        if !matches!(self.peek(), Some(Token::AtSqlstate)) {
-            return Ok(None);
-        }
-        self.advance();
-        let code = self.expect_sqlstate_code()?;
-        self.skip_newlines_and_comments();
-        if !matches!(self.peek(), Some(Token::Expect)) {
-            return Err(self.error(SQLSTATE_PLACEMENT_ERROR.to_string()));
-        }
-        Ok(Some(code))
-    }
-
-    fn expect_sqlstate_code(&mut self) -> Result<String, ParseError> {
-        let code = match self.peek() {
-            Some(Token::DigitWord(code) | Token::Identifier(code)) => code.clone(),
-            Some(token) => {
-                return Err(self.error(format!("expected a SQLSTATE after @sqlstate, got {token}")));
-            }
-            None => {
-                return Err(self.error("expected a SQLSTATE after @sqlstate, got EOF".to_string()));
-            }
-        };
-        let is_sqlstate = code.len() == 5
-            && code
-                .bytes()
-                .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
-        if !is_sqlstate {
-            return Err(self.error(format!(
-                "invalid SQLSTATE '{code}': a SQLSTATE has 5 characters, each 0-9 or A-Z"
-            )));
-        }
-        self.advance();
-        Ok(code)
-    }
-
-    fn parse_expectation(&mut self, sqlstate: Option<String>) -> Result<Expectation, ParseError> {
-        if sqlstate.is_some() && !matches!(self.peek(), Some(Token::Error)) {
-            return Err(self.error(SQLSTATE_PLACEMENT_ERROR.to_string()));
-        }
+    fn parse_expectation(&mut self) -> Result<Expectation, ParseError> {
         match self.peek() {
             Some(Token::Error) => {
                 self.advance();
@@ -642,7 +546,7 @@ impl Parser {
                 } else {
                     Some(content)
                 };
-                Ok(Expectation::Error { sqlstate, pattern })
+                Ok(Expectation::Error { pattern })
             }
             Some(Token::Pattern) => {
                 self.advance();
@@ -691,16 +595,12 @@ impl Parser {
                 self.advance();
                 Ok(ast::SkipCondition::Sqlite)
             }
-            Some(Token::Identifier(name)) if name == "postgres" => {
-                self.advance();
-                Ok(ast::SkipCondition::Postgres)
-            }
             Some(Token::Identifier(name)) if name == "debug" => {
                 self.advance();
                 Ok(ast::SkipCondition::Debug)
             }
             Some(token) => Err(self.error(format!(
-                "expected skip condition (mvcc, sqlite, postgres, debug), got {token}"
+                "expected skip condition (mvcc, sqlite, debug), got {token}"
             ))),
             None => Err(self.error("expected skip condition, got EOF".to_string())),
         }
@@ -1256,7 +1156,6 @@ expect error {
         assert_eq!(
             test.expectations.default,
             Expectation::Error {
-                sqlstate: None,
                 pattern: Some(format!(
                     "Expression tree is too large \\(maximum depth {}\\)",
                     turso_parser::MAX_EXPR_DEPTH
@@ -1302,10 +1201,7 @@ expect error {
         let file = parse(input).unwrap();
         assert!(matches!(
             file.tests[0].expectations.default,
-            Expectation::Error {
-                sqlstate: None,
-                pattern: Some(_)
-            }
+            Expectation::Error { pattern: Some(_) }
         ));
     }
 
@@ -1399,62 +1295,6 @@ expect {
                 condition: Some(ast::SkipCondition::Sqlite),
             }]
         );
-    }
-
-    #[test]
-    fn test_parse_skip_if_postgres() {
-        let input = r#"
-@database :memory:
-
-@skip-if postgres "EXPLAIN shows the Turso query plan"
-test explain-select {
-    EXPLAIN SELECT 1;
-}
-expect {
-    0|0|0|SCAN CONSTANT ROW
-}
-"#;
-
-        let file = parse(input).unwrap();
-        assert_eq!(
-            file.tests[0].modifiers.skip,
-            vec![ast::Skip {
-                reason: "EXPLAIN shows the Turso query plan".to_string(),
-                condition: Some(ast::SkipCondition::Postgres),
-            }]
-        );
-    }
-
-    #[test]
-    fn test_parse_postgres_is_still_an_identifier() {
-        let input = r#"
-@database :memory:
-
-setup postgres {
-    CREATE TABLE t (x int);
-}
-
-@setup postgres
-@backend postgres
-test postgres {
-    SELECT 1;
-}
-expect {
-    1
-}
-"#;
-
-        let file = parse(input).unwrap();
-        assert!(file.setups.contains_key("postgres"));
-        assert_eq!(file.tests[0].name, "postgres");
-        assert_eq!(
-            file.tests[0].modifiers.backend,
-            Some(ast::Backend::Postgres)
-        );
-        assert!(matches!(
-            file.tests[0].expectations.for_backend(ast::Backend::Postgres),
-            Expectation::Exact(rows) if rows == &vec!["1".to_string()]
-        ));
     }
 
     #[test]
@@ -1681,30 +1521,6 @@ expect {
     }
 
     #[test]
-    fn test_parse_global_skip_if_postgres() {
-        let input = r#"
-@database :memory:
-@skip-file-if postgres "EXPLAIN shows the Turso query plan"
-
-test select-1 {
-    SELECT 1;
-}
-expect {
-    1
-}
-"#;
-
-        let file = parse(input).unwrap();
-        assert_eq!(
-            file.global_skip,
-            vec![ast::Skip {
-                reason: "EXPLAIN shows the Turso query plan".to_string(),
-                condition: Some(ast::SkipCondition::Postgres),
-            }]
-        );
-    }
-
-    #[test]
     fn test_parse_skip_if_unknown_condition() {
         let input = r#"
 @database :memory:
@@ -1721,7 +1537,7 @@ expect {
         let err = parse(input).unwrap_err();
         assert!(
             err.to_string()
-                .contains("expected skip condition (mvcc, sqlite, postgres, debug), got mysql"),
+                .contains("expected skip condition (mvcc, sqlite, debug), got mysql"),
             "{err}"
         );
     }
@@ -1796,121 +1612,6 @@ expect @cli error {
     }
 
     #[test]
-    fn test_parse_sqlstate_applies_to_the_next_expect_block() {
-        let input = r#"
-@database :memory:
-
-test missing-table {
-    SELECT * FROM missing;
-}
-@sqlstate 42P01
-expect error {
-    relation "missing" does not exist
-}
-@sqlstate 42P01
-expect @tursopg error {
-    no such table
-}
-expect @rust error {
-    no such table
-}
-"#;
-
-        let file = parse(input).unwrap();
-        let expectations = &file.tests[0].expectations;
-        assert_eq!(
-            expectations.default,
-            Expectation::Error {
-                sqlstate: Some("42P01".to_string()),
-                pattern: Some("relation \"missing\" does not exist".to_string()),
-            }
-        );
-        assert_eq!(
-            expectations.for_backend(ast::Backend::Tursopg),
-            &Expectation::Error {
-                sqlstate: Some("42P01".to_string()),
-                pattern: Some("no such table".to_string()),
-            }
-        );
-        assert_eq!(
-            expectations.for_backend(ast::Backend::Rust),
-            &Expectation::Error {
-                sqlstate: None,
-                pattern: Some("no such table".to_string()),
-            }
-        );
-    }
-
-    #[test]
-    fn test_parse_sqlstate_rejects_a_code_that_is_not_five_digits_or_uppercase_letters() {
-        for code in ["4201", "42P011", "42p01", "\"42P01\""] {
-            let input = format!(
-                "@database :memory:\n\ntest t {{\n    SELECT 1;\n}}\n@sqlstate {code}\nexpect error {{\n}}\n"
-            );
-            assert!(parse(&input).is_err(), "accepted @sqlstate {code}");
-        }
-    }
-
-    #[test]
-    fn test_parse_sqlstate_rejects_an_expect_block_that_is_not_an_error() {
-        let input = r#"
-@database :memory:
-
-test t {
-    SELECT 1;
-}
-@sqlstate 42P01
-expect {
-    1
-}
-"#;
-
-        let error = parse(input).unwrap_err().to_string();
-        assert!(error.contains("directly before"), "{error}");
-    }
-
-    #[test]
-    fn test_parse_sqlstate_rejects_a_position_before_the_test() {
-        let input = r#"
-@database :memory:
-
-@sqlstate 42P01
-test t {
-    SELECT * FROM missing;
-}
-expect error {
-}
-"#;
-
-        let error = parse(input).unwrap_err().to_string();
-        assert!(error.contains("directly before"), "{error}");
-    }
-
-    #[test]
-    fn test_parse_sqlstate_rejects_a_position_without_an_expect_block_after_it() {
-        let input = r#"
-@database :memory:
-
-test t {
-    SELECT * FROM missing;
-}
-expect error {
-}
-@sqlstate 42P01
-
-test u {
-    SELECT 1;
-}
-expect {
-    1
-}
-"#;
-
-        let error = parse(input).unwrap_err().to_string();
-        assert!(error.contains("directly before"), "{error}");
-    }
-
-    #[test]
     fn test_parse_invalid_backend_name() {
         let input = r#"
 @database :memory:
@@ -1928,28 +1629,6 @@ expect @invalid {
 
         let result = parse(input);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_tursopg_backend() {
-        let input = r#"
-@database :memory:
-
-@backend tursopg
-test select-1 {
-    SELECT 1;
-}
-expect {
-    1
-}
-"#;
-
-        let file = parse(input).unwrap();
-        assert_eq!(file.tests[0].modifiers.backend, Some(ast::Backend::Tursopg));
-        assert!(matches!(
-            file.tests[0].expectations.for_backend(ast::Backend::Tursopg),
-            Expectation::Exact(rows) if rows == &vec!["1".to_string()]
-        ));
     }
 
     #[test]

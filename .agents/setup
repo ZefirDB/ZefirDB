@@ -165,7 +165,7 @@ printf '[orb setup] Rust dependencies ready in %ss\n' "$((SECONDS - step_started
 
 printf '\n[orb setup] Fetching Go dependencies\n'
 step_started=$SECONDS
-for go_module in bindings/go serverless/go; do
+for go_module in bindings/go; do
     (cd "$go_module" && go mod download)
 done
 printf '[orb setup] Go dependencies ready in %ss\n' "$((SECONDS - step_started))"

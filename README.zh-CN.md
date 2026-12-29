@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  一个进程内 SQL 数据库，兼容 SQLite，现在还支持 Postgres 前端。
+  一个进程内 SQL 数据库，兼容 SQLite。
 </p>
 <p align="center"><a href="./README.md"><b>English</b></a> | <b>简体中文</b> | <a href="./README.fi.md">Suomi</a></p>
 
@@ -15,7 +15,6 @@
   <a title="JavaScript" target="_blank" href="https://www.npmjs.com/package/@tursodatabase/database"><img alt="NPM" src="https://img.shields.io/npm/v/@tursodatabase/database"></a>
   <a title="Python" target="_blank" href="https://pypi.org/project/pyturso/"><img alt="PyPI" src="https://img.shields.io/pypi/v/pyturso"></a>
   <a title="Java" target="_blank" href="https://central.sonatype.com/artifact/tech.turso/turso"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/tech.turso/turso"></a>
-  <a title=".NET" target="_blank" href="https://www.nuget.org/packages/Turso.Data.Sqlite.Provider"><img alt="NuGet" src="https://img.shields.io/nuget/v/Turso.Data.Sqlite.Provider"></a>
   <a title="MIT" target="_blank" href="https://github.com/tursodatabase/turso/blob/main/LICENSE.md"><img src="http://img.shields.io/badge/license-MIT-orange.svg?style=flat-square"></a>
   <br>
   <a title="GitHub Pull Requests" target="_blank" href="https://github.com/tursodatabase/turso/pulls"><img src="https://img.shields.io/github/issues-pr-closed/tursodatabase/turso.svg?style=flat-square&color=FF9966"></a>
@@ -35,7 +34,7 @@
 
 Turso 是一个用 Rust 编写的进程内 SQL 数据库，兼容 SQLite，目前已在多个组织的生产环境中运行。
 
-Turso 同时也是一台虚拟机。与 SQLite 一样，它把 SQL 编译成这台机器（即 VDBE）的字节码，然后执行字节码。正是这种设计让一个引擎可以承载多种 SQL 方言：SQLite 是第一个也是主要的前端，而 Postgres 现在也拥有了自己的前端，具备自己的方言和线协议（wire protocol）。未来还会有更多。我们的目标是成为数据库领域的 LLVM——以一个现代、可靠的核心，承载众多编译到其上的前端。
+Turso 同时也是一台虚拟机。与 SQLite 一样，它把 SQL 编译成这台机器（即 VDBE）的字节码，然后执行字节码。
 
 这个核心有多通用？通用到可以在它上面[运行 Doom](https://github.com/tursodatabase/turso-vdbe-doom-example)。
 
@@ -50,7 +49,6 @@ Turso 同时也是一台虚拟机。与 SQLite 一样，它把 SQL 编译成这�
   * [Go](bindings/go)
   * [JavaScript](bindings/javascript)
   * [Java](bindings/java)
-  * [.NET](bindings/dotnet)
   * [Python](bindings/python)
   * [Rust](bindings/rust)
   * [WebAssembly](bindings/javascript)
@@ -61,7 +59,6 @@ Turso 同时也是一台虚拟机。与 SQLite 一样，它把 SQL 编译成这�
 
 数据库还具有以下实验性特性：
 
-* **Postgres 兼容性**：兼容 SQL 方言和线协议，详见[兼容性参考](postgres/COMPAT.md)。
 * **静态加密**：保护本地数据。
 * **增量计算**：使用 DBSP 进行增量视图维护和查询订阅。
 * **全文搜索**：由出色的 [tantivy](https://github.com/quickwit-oss/tantivy) 库驱动。
@@ -439,14 +436,6 @@ EOF
 ### Turso 数据库与 SQLite 的兼容性如何？
 
 Turso 在 SQL 方言、文件格式和 C API 层面与 SQLite 兼容，现有的 SQLite 数据库文件可以直接使用。我们尚未达到 100%，因此仍可能存在一些差异——[COMPAT.md](COMPAT.md) 会跟踪详情——但差距正在迅速缩小，完全兼容是 1.0 的要求。
-
-### Turso 是 SQLite 数据库还是 Postgres 数据库？
-
-它是一个引擎，拥有多个 SQL 前端。SQLite 是最初的主要前端，有自己的方言、文件格式和 C API；如果你使用的就是它，那么对你没有任何变化。Postgres 是一个较新且仍处于实验阶段的前端，使用 Postgres 方言和线协议。它们在 SQL 层面之下共享一切：存储、并发、查询编译器和虚拟机。Postgres 前端是纯附加的——只做新增，不会改变既有行为。
-
-### 你们说的"数据库界的 LLVM"是什么意思？
-
-与 SQLite 一样，Turso 将查询编译成一台名为 VDBE 的虚拟机的字节码并执行。SQL 只是编译到它的一种语言。我们的目标是让这台虚拟机成为一个通用目标：以一个现代、经过严格测试的核心，承载众多数据库前端——SQLite、Postgres，以及未来更多的前端。LLVM 为编译器做到了这一点：稳定的中间表示让众多语言共享同一个后端，我们认为数据库也应该如此。如果你想要证据，这些字节码通用到可以在上面[运行 Doom](https://github.com/tursodatabase/turso-vdbe-doom-example)。
 
 ### Turso 数据库与 Turso 的 libSQL 有什么区别？
 

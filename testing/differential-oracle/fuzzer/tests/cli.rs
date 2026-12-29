@@ -7,12 +7,7 @@ fn a_known_gap_that_cannot_show_in_the_run_is_refused() {
     // A run writes its files to the working directory.
     let dir = std::env::temp_dir().join(format!("differential-fuzzer-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let runs: [&[&str]; 2] = [
-        // A gap of the PostgreSQL frontend, in a SQLite run.
-        &[
-            "--no-avoid-known-gap",
-            "TursopgRefusesDropOfLastKeyOrderIndex",
-        ],
+    let runs: [&[&str]; 1] = [
         // A gap that shows only in MVCC mode, without --mvcc.
         &["--no-avoid-known-gap", "MvccAssignsOtherRowids"],
     ];

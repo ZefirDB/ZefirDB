@@ -13,7 +13,7 @@ sqlalchemy = pytest.importorskip("sqlalchemy")
 from sqlalchemy import Column, Integer, LargeBinary, MetaData, String, Table, create_engine, select, text  # noqa: E402
 from sqlalchemy.engine import URL  # noqa: E402
 from sqlalchemy.orm import Session, declarative_base  # noqa: E402
-from turso.sqlalchemy import TursoDialect, TursoSyncDialect, get_sync_connection  # noqa: E402
+from turso.sqlalchemy import TursoDialect  # noqa: E402
 
 
 class TestSQLAlchemyVersionGuard:
@@ -66,21 +66,6 @@ class TestTursoDialectImport:
         """Test dialect class attributes."""
         assert TursoDialect.name == "sqlite"
         assert TursoDialect.driver == "turso"
-
-
-class TestTursoSyncDialectImport:
-    """Test TursoSyncDialect module imports."""
-
-    def test_import_dbapi(self):
-        """Test that import_dbapi returns turso.sync module."""
-        dbapi = TursoSyncDialect.import_dbapi()
-        assert hasattr(dbapi, "connect")
-        assert hasattr(dbapi, "ConnectionSync")
-
-    def test_dialect_attributes(self):
-        """Test dialect class attributes."""
-        assert TursoSyncDialect.name == "sqlite"
-        assert TursoSyncDialect.driver == "turso_sync"
 
 
 class TestTursoDialectURLParsing:
@@ -138,178 +123,6 @@ class TestTursoDialectURLParsing:
         assert kwargs["timeout"] == 2.5
 
 
-class TestTursoSyncDialectURLParsing:
-    """Test URL parsing for TursoSyncDialect."""
-
-    def test_basic_url_parsing(self):
-        """Test basic URL with path and remote_url."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="/path/to/db.db",
-            query={"remote_url": "https://db.turso.io"},
-        )
-
-        args, kwargs = dialect.create_connect_args(url)
-
-        assert args == ["/path/to/db.db", "https://db.turso.io"]
-        assert kwargs.get("client_name") == "turso-sqlalchemy"
-
-    def test_memory_database(self):
-        """Test in-memory database URL."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database=":memory:",
-            query={"remote_url": "https://db.turso.io"},
-        )
-
-        args, kwargs = dialect.create_connect_args(url)
-
-        assert args[0] == ":memory:"
-
-    def test_all_query_params(self):
-        """Test all supported query parameters."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={
-                "remote_url": "https://db.turso.io",
-                "auth_token": "secret",
-                "client_name": "my-app",
-                "long_poll_timeout_ms": "5000",
-                "bootstrap_if_empty": "false",
-                "isolation_level": "IMMEDIATE",
-                "timeout": "2.5",
-            },
-        )
-
-        args, kwargs = dialect.create_connect_args(url)
-
-        assert args == ["test.db", "https://db.turso.io"]
-        assert kwargs["timeout"] == 2.5
-        assert kwargs["auth_token"] == "secret"
-        assert kwargs["client_name"] == "my-app"
-        assert kwargs["long_poll_timeout_ms"] == 5000
-        assert kwargs["bootstrap_if_empty"] is False
-        assert kwargs["isolation_level"] == "IMMEDIATE"
-
-    def test_bootstrap_if_empty_variations(self):
-        """Test various boolean string representations."""
-        dialect = TursoSyncDialect()
-
-        for true_val in ["true", "True", "TRUE", "1", "yes"]:
-            url = URL.create(
-                "sqlite+turso_sync",
-                database="test.db",
-                query={"remote_url": "https://db.turso.io", "bootstrap_if_empty": true_val},
-            )
-            _, kwargs = dialect.create_connect_args(url)
-            assert kwargs["bootstrap_if_empty"] is True, f"Failed for {true_val}"
-
-        for false_val in ["false", "False", "FALSE", "0", "no"]:
-            url = URL.create(
-                "sqlite+turso_sync",
-                database="test.db",
-                query={"remote_url": "https://db.turso.io", "bootstrap_if_empty": false_val},
-            )
-            _, kwargs = dialect.create_connect_args(url)
-            assert kwargs["bootstrap_if_empty"] is False, f"Failed for {false_val}"
-
-    def test_rejects_username_password(self):
-        """Test that username/password in URL raises error."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            username="user",
-            password="pass",
-            database="test.db",
-            query={"remote_url": "https://db.turso.io"},
-        )
-
-        with pytest.raises(ValueError, match="username/password"):
-            dialect.create_connect_args(url)
-
-    def test_rejects_host_port(self):
-        """Test that host/port in URL raises error."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            host="localhost",
-            port=5432,
-            database="test.db",
-            query={"remote_url": "https://db.turso.io"},
-        )
-
-        with pytest.raises(ValueError, match="host/port"):
-            dialect.create_connect_args(url)
-
-    def test_warns_on_unknown_params(self):
-        """Test that unknown query parameters trigger a warning."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={
-                "remote_url": "https://db.turso.io",
-                "unknown_param": "value",
-            },
-        )
-
-        with pytest.warns(UserWarning, match="unknown_param"):
-            dialect.create_connect_args(url)
-
-    def test_sync_url_query_param_compat(self):
-        """Test that sync_url is accepted as alias for remote_url in URL query params."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="/path/to/db.db",
-            query={"sync_url": "https://db.turso.io"},
-        )
-
-        args, kwargs = dialect.create_connect_args(url)
-
-        assert args == ["/path/to/db.db", "https://db.turso.io"]
-
-    def test_remote_url_takes_precedence_over_sync_url(self):
-        """Test that remote_url is preferred when both are provided."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={
-                "remote_url": "https://primary.turso.io",
-                "sync_url": "https://fallback.turso.io",
-            },
-        )
-
-        args, _ = dialect.create_connect_args(url)
-
-        assert args == ["test.db", "https://primary.turso.io"]
-
-    def test_sync_url_connect_args_compat(self):
-        """Test that sync_url in connect_args is remapped to remote_url."""
-        dialect = TursoSyncDialect()
-
-        # Simulate what SQLAlchemy does: dialect.connect(*cargs, **cparams)
-        # where cparams includes connect_args merged in.
-        # We can't call connect() directly without a real DB, but we can
-        # verify the remapping logic by checking the method exists and
-        # testing the URL param path covers the same alias.
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={"sync_url": "https://db.turso.io", "auth_token": "secret"},
-        )
-
-        args, kwargs = dialect.create_connect_args(url)
-
-        assert args == ["test.db", "https://db.turso.io"]
-        assert kwargs["auth_token"] == "secret"
-
-
 class TestPoolClass:
     """Test connection pool class selection."""
 
@@ -334,18 +147,6 @@ class TestPoolClass:
         pool_class = dialect.get_pool_class(url)
 
         assert pool_class is pool.QueuePool
-
-
-class TestGetSyncConnectionErrors:
-    """Test get_sync_connection error handling."""
-
-    def test_raises_for_non_sync_dialect(self):
-        """Test that get_sync_connection raises for non-turso connections."""
-        engine = create_engine("sqlite:///:memory:")
-
-        with engine.connect() as conn:
-            with pytest.raises(TypeError, match="ConnectionSync"):
-                get_sync_connection(conn)
 
 
 class TestBasicDialectIntegration:
@@ -465,122 +266,6 @@ class TestBasicDialectIntegration:
             assert inspector.get_indexes("test") == []
             assert inspector.get_unique_constraints("test") == []
             assert inspector.get_check_constraints("test") == []
-
-
-class TestSyncDialectIntegration:
-    """Integration tests for sync dialect with real sync server.
-
-    These tests require a running sync server. They will be skipped
-    if the server is not available.
-    """
-
-    @pytest.fixture
-    def server(self):
-        """Create a TursoServer for testing."""
-        pytest.importorskip("requests")
-        from tests.utils import TursoServer
-
-        try:
-            with TursoServer() as s:
-                yield s
-        except Exception as e:
-            pytest.skip(f"TursoServer not available: {e}")
-
-    def test_basic_sync_connection(self, server):
-        """Test creating a sync connection through SQLAlchemy."""
-        engine = create_engine(
-            "sqlite+turso_sync:///:memory:",
-            connect_args={"remote_url": server.db_url()},
-        )
-
-        with engine.connect() as conn:
-            conn.execute(text("CREATE TABLE test (id INTEGER, name TEXT)"))
-            conn.execute(text("INSERT INTO test VALUES (1, 'alice')"))
-            conn.commit()
-
-            result = conn.execute(text("SELECT * FROM test"))
-            rows = result.fetchall()
-
-            assert rows == [(1, "alice")]
-
-    def test_get_sync_connection(self, server):
-        """Test that get_sync_connection returns ConnectionSync."""
-        from turso.lib_sync import ConnectionSync
-
-        engine = create_engine(
-            "sqlite+turso_sync:///:memory:",
-            connect_args={"remote_url": server.db_url()},
-        )
-
-        with engine.connect() as conn:
-            sync = get_sync_connection(conn)
-            assert isinstance(sync, ConnectionSync)
-
-    def test_sync_operations(self, server):
-        """Test pull/push through SQLAlchemy connection."""
-        # Create initial data on server
-        server.db_sql("CREATE TABLE t(x)")
-        server.db_sql("INSERT INTO t VALUES ('remote')")
-
-        engine = create_engine(
-            "sqlite+turso_sync:///:memory:",
-            connect_args={"remote_url": server.db_url()},
-        )
-
-        with engine.connect() as conn:
-            sync = get_sync_connection(conn)
-
-            # Data should be bootstrapped
-            result = conn.execute(text("SELECT * FROM t"))
-            assert result.fetchall() == [("remote",)]
-
-            # Insert locally
-            conn.execute(text("INSERT INTO t VALUES ('local')"))
-            conn.commit()
-
-            # Push to remote
-            sync.push()
-
-            # Verify on remote
-            remote_rows = server.db_sql("SELECT * FROM t")
-            assert ["local"] in remote_rows
-
-    def test_orm_with_sync(self, server):
-        """Test ORM usage with sync dialect."""
-        Base = declarative_base()
-
-        class Item(Base):
-            __tablename__ = "items"
-            id = Column(Integer, primary_key=True)
-            name = Column(String(100))
-
-        engine = create_engine(
-            "sqlite+turso_sync:///:memory:",
-            connect_args={"remote_url": server.db_url()},
-        )
-
-        Base.metadata.create_all(engine)
-
-        with Session(engine) as session:
-            session.add(Item(name="Widget"))
-            session.commit()
-
-            items = session.query(Item).all()
-            assert len(items) == 1
-            assert items[0].name == "Widget"
-
-    def test_url_with_remote_url_param(self, server):
-        """Test passing remote_url as URL query parameter."""
-        db_url = server.db_url()
-        engine = create_engine(f"sqlite+turso_sync:///:memory:?remote_url={db_url}")
-
-        with engine.connect() as conn:
-            conn.execute(text("CREATE TABLE test (x TEXT)"))
-            conn.execute(text("INSERT INTO test VALUES ('hello')"))
-            conn.commit()
-
-            result = conn.execute(text("SELECT * FROM test"))
-            assert result.fetchall() == [("hello",)]
 
 
 # ── Phase 1: Missing Unit Tests ──────────────────────────────────
@@ -861,110 +546,6 @@ class TestTursoDialectMethods:
         assert args == [":memory:"]
 
 
-class TestTursoSyncDialectMethods:
-    """Test TursoSyncDialect methods parallel to TursoDialect."""
-
-    def test_on_connect_returns_none(self):
-        """Sync on_connect also returns None."""
-        dialect = TursoSyncDialect()
-        assert dialect.on_connect() is None
-
-    def test_get_isolation_level_returns_serializable(self):
-        """Sync get_isolation_level returns SERIALIZABLE."""
-        dialect = TursoSyncDialect()
-        assert dialect.get_isolation_level(None) == "SERIALIZABLE"
-
-    def test_set_isolation_level_is_noop(self):
-        """Sync set_isolation_level is also a no-op."""
-        dialect = TursoSyncDialect()
-        dialect.set_isolation_level(None, "SERIALIZABLE")
-
-    def test_supports_statement_cache(self):
-        assert TursoSyncDialect.supports_statement_cache is True
-
-    def test_supports_native_datetime_false(self):
-        assert TursoSyncDialect.supports_native_datetime is False
-
-
-class TestTursoSyncDialectEdgeCases:
-    """Edge cases for TursoSyncDialect URL parsing."""
-
-    def test_autocommit_isolation_level(self):
-        """AUTOCOMMIT converts to None in sync dialect URL."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={"remote_url": "https://db.turso.io", "isolation_level": "AUTOCOMMIT"},
-        )
-        _, kwargs = dialect.create_connect_args(url)
-        assert kwargs["isolation_level"] is None
-
-    def test_no_remote_url(self):
-        """URL without remote_url returns single-element positional args."""
-        dialect = TursoSyncDialect()
-        url = URL.create("sqlite+turso_sync", database="test.db")
-        args, kwargs = dialect.create_connect_args(url)
-        assert args == ["test.db"]
-        assert "remote_url" not in kwargs
-
-    def test_experimental_features_param(self):
-        """experimental_features in sync URL is passed through."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={
-                "remote_url": "https://db.turso.io",
-                "experimental_features": "mvcc",
-            },
-        )
-        _, kwargs = dialect.create_connect_args(url)
-        assert kwargs["experimental_features"] == "mvcc"
-
-    def test_long_poll_timeout_ms_integer_conversion(self):
-        """long_poll_timeout_ms is converted from string to int."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={
-                "remote_url": "https://db.turso.io",
-                "long_poll_timeout_ms": "3000",
-            },
-        )
-        _, kwargs = dialect.create_connect_args(url)
-        assert kwargs["long_poll_timeout_ms"] == 3000
-        assert isinstance(kwargs["long_poll_timeout_ms"], int)
-
-    def test_default_client_name(self):
-        """Default client_name is 'turso-sqlalchemy' when not specified."""
-        dialect = TursoSyncDialect()
-        url = URL.create(
-            "sqlite+turso_sync",
-            database="test.db",
-            query={"remote_url": "https://db.turso.io"},
-        )
-        _, kwargs = dialect.create_connect_args(url)
-        assert kwargs["client_name"] == "turso-sqlalchemy"
-
-    def test_sync_pool_class_memory(self):
-        """Sync dialect uses SingletonThreadPool for :memory:."""
-        from sqlalchemy import pool
-
-        dialect = TursoSyncDialect()
-        url = URL.create("sqlite+turso_sync", database=":memory:")
-        assert dialect.get_pool_class(url) is pool.SingletonThreadPool
-
-    def test_sync_pool_class_file(self):
-        """Sync dialect uses QueuePool for file databases."""
-        from sqlalchemy import pool
-
-        dialect = TursoSyncDialect()
-        url = URL.create("sqlite+turso_sync", database="test.db")
-        assert dialect.get_pool_class(url) is pool.QueuePool
-
-
 class TestDBAPI2ModuleAttributes:
     """Test DB-API 2.0 module-level attributes for both modules."""
 
@@ -977,42 +558,6 @@ class TestDBAPI2ModuleAttributes:
         assert turso.threadsafety == 1
         assert turso.Binary is memoryview
 
-    def test_turso_sync_module_attributes(self):
-        """turso.sync module has all DB-API 2.0 attributes."""
-        import turso.sync
-
-        assert turso.sync.apilevel == "2.0"
-        assert turso.sync.paramstyle == "qmark"
-        assert turso.sync.threadsafety == 1
-        assert turso.sync.Binary is memoryview
-
-    def test_turso_sync_exception_hierarchy(self):
-        """Exception classes are properly re-exported in turso.sync."""
-        import turso.sync
-
-        # All DB-API 2.0 required exception classes
-        assert issubclass(turso.sync.Warning, Exception)
-        assert issubclass(turso.sync.Error, Exception)
-        assert issubclass(turso.sync.InterfaceError, turso.sync.Error)
-        assert issubclass(turso.sync.DatabaseError, turso.sync.Error)
-        assert issubclass(turso.sync.DataError, turso.sync.DatabaseError)
-        assert issubclass(turso.sync.OperationalError, turso.sync.DatabaseError)
-        assert issubclass(turso.sync.IntegrityError, turso.sync.DatabaseError)
-        assert issubclass(turso.sync.InternalError, turso.sync.DatabaseError)
-        assert issubclass(turso.sync.ProgrammingError, turso.sync.DatabaseError)
-        assert issubclass(turso.sync.NotSupportedError, turso.sync.DatabaseError)
-
-    def test_turso_sync_sqlite_version(self):
-        """sqlite_version and sqlite_version_info are available in turso.sync."""
-        import turso.sync
-
-        assert isinstance(turso.sync.sqlite_version, str)
-        assert "." in turso.sync.sqlite_version
-
-        assert isinstance(turso.sync.sqlite_version_info, tuple)
-        assert len(turso.sync.sqlite_version_info) == 3
-        assert all(isinstance(p, int) for p in turso.sync.sqlite_version_info)
-
 
 class TestEntryPointRegistration:
     """Test SQLAlchemy dialect entry points resolve correctly."""
@@ -1021,18 +566,6 @@ class TestEntryPointRegistration:
         """create_engine('sqlite+turso://') resolves to TursoDialect."""
         engine = create_engine("sqlite+turso:///:memory:")
         assert isinstance(engine.dialect, TursoDialect)
-
-    def test_turso_sync_dialect_resolves(self):
-        """create_engine('sqlite+turso_sync://') resolves to TursoSyncDialect."""
-        # Verify the dialect class resolves via URL scheme
-        dialect = TursoSyncDialect()
-        assert dialect.name == "sqlite"
-        assert dialect.driver == "turso_sync"
-
-        # Also verify the entry point is loadable
-        url = URL.create("sqlite+turso_sync", database=":memory:")
-        dialect_cls = url.get_dialect()
-        assert dialect_cls is TursoSyncDialect
 
 
 # ── Phase 2: Extended Integration Tests ──────────────────────────

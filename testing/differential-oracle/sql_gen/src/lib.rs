@@ -66,11 +66,11 @@ pub use functions::{FunctionCategory, FunctionDef, SCALAR_FUNCTIONS};
 pub use known_gap::{AvoidedGaps, KnownGap};
 pub use policy::{
     BinOpCategoryWeights, BinOpWeights, CompoundOpWeights, CompoundOperatorWeights, CteConfig,
-    CteMaterializationWeights, DeleteConfig, Dialect, ExprConfig, ExprWeights, FkActionWeights,
+    CteMaterializationWeights, DeleteConfig, ExprConfig, ExprWeights, FkActionWeights,
     ForeignKeyConfig, FunctionConfig, IdentifierConfig, InsertConfig, LiteralConfig,
-    LiteralTypeWeights, NullsOrderWeights, OrderDirectionWeights, Policy, PostgresConfig,
-    SelectConfig, StmtWeights, StringCharset, TriggerBodyStmtWeights, TriggerConfig,
-    TriggerEventWeights, TriggerTimingWeights, UnaryOpWeights, UpdateConfig, WindowFramePolicy,
+    LiteralTypeWeights, NullsOrderWeights, OrderDirectionWeights, Policy, SelectConfig,
+    StmtWeights, StringCharset, TriggerBodyStmtWeights, TriggerConfig, TriggerEventWeights,
+    TriggerTimingWeights, UnaryOpWeights, UpdateConfig, WindowFramePolicy,
 };
 pub use schema::{ColumnDef, DataType, FkAction, ForeignKey, Index, Schema, SchemaBuilder, Table};
 pub use strategy::{GeneratedSql, SqlStrategy};
@@ -95,12 +95,11 @@ pub struct SqlGen<C: Capabilities = Full> {
 }
 
 impl<C: Capabilities> SqlGen<C> {
-    /// Create a new SqlGen with the given schema and policy. Features that
-    /// have no valid form in the policy's dialect are turned off.
+    /// Create a new SqlGen with the given schema and policy.
     pub fn new(schema: Schema, policy: Policy) -> Self {
         Self {
             schema,
-            policy: policy.restrict_to_dialect(),
+            policy,
             _cap: PhantomData,
         }
     }

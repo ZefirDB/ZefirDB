@@ -1,9 +1,6 @@
 @database :memory:
 
-# Window functions over or inside a LATERAL subquery, through the SQLite
-# frontend. The PostgreSQL frontend refuses window function calls
-# (FIXME(pg-window)), so these tests are not shared: the same SQL is in
-# postgres/conformance/pg-sqltests/lateral-outer-query.sqltest as gap tests.
+# Window functions over or inside a LATERAL subquery.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);

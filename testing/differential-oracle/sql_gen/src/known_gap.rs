@@ -12,10 +12,8 @@ use std::collections::BTreeSet;
 
 use strum::IntoEnumIterator;
 
-use crate::policy::Dialect;
-
-/// A known difference between the engines: a bug or gap in Turso or
-/// tursopg, or a SQLite behavior that Turso does not copy. The name of a
+/// A known difference between the engines: a bug or gap in Turso,
+/// or a SQLite behavior that Turso does not copy. The name of a
 /// variant parses into it, so that a command line can name a gap.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, strum::EnumIter, strum::EnumString,
@@ -28,194 +26,6 @@ pub enum KnownGap {
     /// and an immediate foreign key, so the generator gives all foreign keys
     /// of one table the same deferral mode.
     FailedStatementKeepsDeferredViolations,
-    /// No issue yet: tursopg refuses `ALTER TABLE ... ADD COLUMN ... NOT
-    /// NULL` without a default even on an empty table, where PostgreSQL
-    /// fails only when the table has rows. Avoided by adding nullable
-    /// columns only.
-    TursopgRefusesAddColumnNotNull,
-    /// No issue yet: tursopg refuses, as SQLite does, to drop a column that
-    /// a UNIQUE constraint, an index or a foreign key uses, where PostgreSQL
-    /// drops the index or constraint with the column. Avoided by not
-    /// dropping such columns.
-    TursopgRefusesDropConstrainedColumn,
-    /// No issue yet: PostgreSQL cuts identifiers at 63 bytes and tursopg
-    /// does not. Avoided by keeping generated index names short, and by
-    /// matching the catalogs' constraint indexes and foreign keys, whose
-    /// names PostgreSQL makes up, by their columns instead of by name.
-    TursopgKeepsLongIdentifiers,
-    /// No issue yet: `pg_get_expr` prints a column default in another form
-    /// on tursopg, such as `NULL` where PostgreSQL prints `NULL::numeric`.
-    /// Avoided by leaving defaults out of the catalog comparison; the rows
-    /// that a default writes are still compared.
-    TursopgPrintsDefaultsDifferently,
-    /// No issue yet: for `REFERENCES parent` without a column list, tursopg
-    /// leaves `pg_constraint.confkey` empty, where PostgreSQL stores the
-    /// parent's primary key columns. Avoided by reading the parent's
-    /// primary key when `confkey` is empty.
-    TursopgLeavesConfkeyEmpty,
-    /// Gaps D-53 and D-54 of the PostgreSQL frontend (see
-    /// `postgres/tests/integration/postgres/cross_schema_foreign_keys/`),
-    /// documented in PR #13021 and not fixed by it: tursopg checks an ON
-    /// DELETE or ON UPDATE RESTRICT key of a parent row before it deletes or
-    /// updates the row, and runs the actions of the row, with all that they
-    /// cascade to, before it goes to the next row. PostgreSQL first deletes
-    /// or updates all rows of the statement. Then it runs the RI triggers of
-    /// each row in the order in which the statement's plan visits the rows
-    /// (the stored order for a sequential scan), and the triggers of one row
-    /// in the order in which the keys were created. The triggers of the rows
-    /// that an action changes go to the end of that queue. So the engines
-    /// differ when another key with an action for the same event removes
-    /// the child row from the RESTRICT key:
-    ///
-    /// - The action key comes first: `CREATE TABLE t (id bigint PRIMARY
-    ///   KEY, a bigint REFERENCES t(id) ON DELETE CASCADE, b bigint
-    ///   REFERENCES t(id) ON DELETE RESTRICT); INSERT INTO t VALUES
-    ///   (7,NULL,NULL),(8,7,7); DELETE FROM t WHERE id=7;` passes in
-    ///   PostgreSQL and fails with 23001 in tursopg.
-    /// - The RESTRICT key comes first, and the DELETE has more than one
-    ///   row: `CREATE TABLE p (id bigint PRIMARY KEY); CREATE TABLE c (id
-    ///   int PRIMARY KEY, r bigint REFERENCES p(id) ON DELETE RESTRICT, k
-    ///   bigint REFERENCES p(id) ON DELETE CASCADE); INSERT INTO p VALUES
-    ///   (6), (5); INSERT INTO c VALUES (1, 5, 6); DELETE FROM p;` passes in
-    ///   PostgreSQL (seed 3845342127523504269), and fails with 23001 in
-    ///   tursopg, which deletes 5 first. With `c VALUES (1, 6, 5)`,
-    ///   PostgreSQL fails and tursopg passes.
-    /// - A CASCADE key of the child to another table that a DELETE of the
-    ///   parent cascades to: `CREATE TABLE p (id bigint PRIMARY KEY); CREATE
-    ///   TABLE b (id bigint PRIMARY KEY, pid bigint REFERENCES p ON DELETE
-    ///   CASCADE); CREATE TABLE a (id bigint PRIMARY KEY, pid bigint
-    ///   REFERENCES p ON DELETE RESTRICT, bid bigint REFERENCES b ON DELETE
-    ///   CASCADE); INSERT INTO p VALUES (1), (2); INSERT INTO b VALUES (10,
-    ///   1); INSERT INTO a VALUES (100, 2, 10); DELETE FROM p;` fails with
-    ///   23001 in PostgreSQL. tursopg deletes the row of `a` through `b`
-    ///   before it checks the second row of `p`, and passes.
-    /// - One statement changes both rows of a table that references itself:
-    ///   `CREATE TABLE t (id bigint PRIMARY KEY, b bigint REFERENCES t(id)
-    ///   ON DELETE RESTRICT); INSERT INTO t VALUES (7,NULL),(8,7); DELETE
-    ///   FROM t WHERE id IN (7,8);` passes in PostgreSQL, which deletes both
-    ///   rows before it checks, and fails with 23001 in tursopg.
-    ///
-    /// When the order in which the plan visits the rows decides, Turso
-    /// cannot copy PostgreSQL. Avoided by giving NO ACTION to one key of
-    /// each such pair: no RESTRICT key shares its child table, parent table
-    /// and event with a CASCADE, SET NULL or SET DEFAULT key, no RESTRICT key
-    /// references its own table, and no ON DELETE RESTRICT key goes to a
-    /// table whose DELETE can also delete rows of the child through CASCADE
-    /// keys.
-    /// An ON DELETE NO ACTION key that this gives can become ON DELETE SET
-    /// NULL when the policy also avoids
-    /// [`KnownGap::TursopgChecksNoActionAtStatementEnd`].
-    TursopgChecksRestrictFirst,
-    /// No issue yet, found by this fuzzer (see `FIXME(pg-triggers)` at
-    /// `checks_restrict_before_actions` in `postgres/frontend/facts.rs`):
-    /// PostgreSQL checks an ON DELETE NO ACTION key of a deleted parent row
-    /// when the RI trigger of the key runs. It runs the triggers after it
-    /// deletes all rows of the statement, row by row in the order in which
-    /// the statement's plan visits the rows (the stored order for a
-    /// sequential scan), and the triggers of one row in the order in which
-    /// the keys were created. The triggers of the rows that a CASCADE
-    /// deletes run after those. ON DELETE SET DEFAULT checks the key in the
-    /// same way after it writes the default. tursopg counts the violations
-    /// and checks the count at the end of the statement. So when a CASCADE
-    /// deletes the child row after the check, PostgreSQL fails with 23503
-    /// and tursopg passes:
-    ///
-    /// - The NO ACTION key comes first: `CREATE TABLE p (id bigint PRIMARY
-    ///   KEY); CREATE TABLE c (id bigint PRIMARY KEY, a bigint REFERENCES p
-    ///   ON DELETE NO ACTION, b bigint REFERENCES p ON DELETE CASCADE);
-    ///   INSERT INTO p VALUES (1); INSERT INTO c VALUES (6, 1, 1); DELETE
-    ///   FROM p;`. With the keys in the other order, both engines pass.
-    /// - The CASCADE key comes first, and it deletes the child row for a
-    ///   later parent row: the same tables with `b` before `a`, and `INSERT
-    ///   INTO p VALUES (1), (2); INSERT INTO c VALUES (6, 2, 1); DELETE FROM
-    ///   p;`.
-    /// - The CASCADE key goes to another table that the DELETE cascades to:
-    ///   `CREATE TABLE p (id bigint PRIMARY KEY); CREATE TABLE b (id bigint
-    ///   PRIMARY KEY, pid bigint REFERENCES p ON DELETE CASCADE); CREATE
-    ///   TABLE a (id bigint PRIMARY KEY, bid bigint REFERENCES b ON DELETE
-    ///   CASCADE, pid bigint REFERENCES p ON DELETE NO ACTION); INSERT INTO
-    ///   p VALUES (1); INSERT INTO b VALUES (10, 1); INSERT INTO a VALUES
-    ///   (100, 10, 1); DELETE FROM p;`.
-    ///
-    /// With SET DEFAULT, the result can depend on the order in which the
-    /// plan visits the rows (seed 2035710884855204315), which Turso cannot
-    /// copy. Avoided by giving ON DELETE SET NULL to one key of each such
-    /// pair: no key whose ON DELETE is NO ACTION (written or left out) or
-    /// SET DEFAULT goes to a table whose DELETE can also delete rows of the
-    /// child through CASCADE keys.
-    TursopgChecksNoActionAtStatementEnd,
-    /// No issue yet, found by this fuzzer (see `FIXME(pg-triggers)` in
-    /// `op_program` in `core/vdbe/execute.rs`):
-    /// tursopg runs the action of a foreign key when it writes each parent
-    /// row, so the action can change a later row of the same statement
-    /// before the statement reads or writes that row. PostgreSQL first
-    /// writes all rows of the statement, and then runs the actions and the
-    /// checks as RI triggers, row by row. So the engines differ for a key
-    /// to the table itself with ON UPDATE CASCADE, SET NULL or SET DEFAULT,
-    /// when one UPDATE changes the parent key of some rows and reads or
-    /// writes the child columns of other rows:
-    ///
-    /// - `CREATE TABLE t (id int PRIMARY KEY, p int REFERENCES t ON UPDATE
-    ///   SET NULL); INSERT INTO t VALUES (1, NULL), (2, 1); UPDATE t SET id
-    ///   = id + 10, p = p + 5;` fails with 23503 in PostgreSQL (seed
-    ///   18230411219035848534). tursopg computes `p + 5` from the NULL that
-    ///   the action of the first row wrote, and passes.
-    /// - In PostgreSQL, the check of a row can come before the action of a
-    ///   later row that repairs it, so the result depends on the order in
-    ///   which the plan visits the rows (seed 13700109510681127414).
-    /// - The same table with ON UPDATE CASCADE: `UPDATE t SET id = id + 10
-    ///   RETURNING *` returns `12 | 1` for the second row in PostgreSQL, and
-    ///   `12 | 11` in tursopg.
-    ///
-    /// DELETE ... RETURNING shows the same difference with ON DELETE
-    /// actions, but the generator does not write it: with `ON DELETE SET
-    /// NULL` in place of the ON UPDATE action, `DELETE FROM t RETURNING id,
-    /// p` returns `1|` and `2|1` in PostgreSQL, and `1|` and `2|` in
-    /// tursopg; with `ON DELETE CASCADE`, tursopg returns only `1|`. Avoided
-    /// by giving ON UPDATE NO ACTION to every key to the table itself. To
-    /// avoid it in the UPDATE statements instead, the generator would have
-    /// to keep out every read of the child columns, also in RETURNING,
-    /// upserts and UPDATE ... FROM, whenever the parent key changes.
-    TursopgRunsKeyActionsPerRow,
-    /// No issue yet: tursopg does not have the functions `initcap`, `md5`,
-    /// `left` and `right`, nor the aggregates `bool_and` and `bool_or`, so a
-    /// call fails with 42883 (undefined_function) on tursopg only. Avoided
-    /// by not generating them.
-    TursopgMissingFunctions,
-    /// No issue yet: tursopg converts a value to the type of the column it
-    /// is written to only when it writes a row. PostgreSQL converts a
-    /// constant when it plans the statement. So a value out of the range or
-    /// length of the column (smallint, integer, varchar(n), numeric(p,s))
-    /// fails with 22003 (numeric_value_out_of_range) or 22001
-    /// (string_data_right_truncation) even when the statement writes no
-    /// row. It also fails before a unique or ON CONFLICT check that tursopg
-    /// reports first. In foreign key runs such values come from parents: a
-    /// child column narrower than its parent gets parent values. Avoided by
-    /// declaring every child column at least as wide as its parent column.
-    TursopgChecksValuesOnlyWhenWriting,
-    /// No issue yet (see `FIXME(pg-collation)` in
-    /// `postgres/parser/translator.rs`): tursopg reports the collation
-    /// en_US.UTF-8 but compares text byte by byte, so `'SEhsj' >= 'ow18'` is
-    /// false on tursopg and true on PostgreSQL. Avoided by creating the
-    /// PostgreSQL database with the C collation.
-    TursopgComparesTextAsBytes,
-    /// No issue yet, found by this fuzzer: DROP INDEX of an index that does
-    /// not exist fails with 22000 (data_exception) on tursopg, where
-    /// PostgreSQL reports 42704 (undefined_object). The generator names a
-    /// made-up index when the schema has no index, or when the avoidance of
-    /// [`KnownGap::TursopgRefusesDropOfLastKeyOrderIndex`] leaves no index
-    /// to drop. Accepted as a SQLSTATE pair.
-    TursopgReportsMissingIndexAs22000,
-    /// No issue yet: tursopg checks a foreign key only with a unique index
-    /// that has the referenced columns in the order of the key. So it
-    /// refuses with 0A000 (feature_not_supported) a DROP INDEX of the last
-    /// such index, where PostgreSQL drops it when the key depends on a unique
-    /// index with the same columns in another order. The gap test
-    /// `fk-drop-last-unique-index-on-key-columns-in-key-order` in
-    /// `postgres/conformance/pg-sqltests/gaps/foreign-keys.sqltest` records
-    /// this. Avoided by not dropping an index when only keys in another
-    /// column order would remain for a foreign key.
-    TursopgRefusesDropOfLastKeyOrderIndex,
     /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
     /// does not copy: SQLite (3.50 and 3.54) can store an orphan that INSERT
     /// OR REPLACE, UPDATE OR REPLACE or an upsert's DO UPDATE writes, and,
@@ -675,45 +485,10 @@ pub enum KnownGap {
 }
 
 impl KnownGap {
-    /// Whether the gap can show in a run of `dialect`, with Turso in MVCC
-    /// mode when `mvcc` is set.
-    pub fn can_show(self, dialect: Dialect, mvcc: bool) -> bool {
-        self.applies_to(dialect) && (mvcc || !self.needs_mvcc())
-    }
-
-    /// Whether the gap can show in `dialect`.
-    pub fn applies_to(self, dialect: Dialect) -> bool {
-        match self {
-            KnownGap::FailedStatementKeepsDeferredViolations
-            | KnownGap::ReplaceOrUpsertSkipsCheckInSqlite
-            | KnownGap::RepeatedParentColumnChecksOneChildColumnInSqlite
-            | KnownGap::SelfReferenceUpdateComparesOwnKeyWithoutAffinityInSqlite
-            | KnownGap::DropTableUndercountsMissingParentInSqlite
-            | KnownGap::RollbackToRestoresPragmaDeferredViolationsInSqlite
-            | KnownGap::RemovedForgottenOrphanUndercountsInSqlite
-            | KnownGap::UpdateOrReplaceFailsOnLaterUniqueIndexInBundledSqlite
-            | KnownGap::UpsertKeepsEarlierRowsAfterErrorInBundledSqlite
-            | KnownGap::ChildScanConvertsNewParentKeyInBundledSqlite
-            | KnownGap::DatatypeErrorKeepsEarlierRowsInBundledSqlite
-            | KnownGap::KeyActionMissesCountedChildInSqlite
-            | KnownGap::PermutedParentKeyIsMismatch
-            | KnownGap::StrictTypeCheckBeforeRowidConflict
-            | KnownGap::SubqueryRunsWhereSqliteSkipsIt
-            | KnownGap::MvccAssignsOtherRowids => dialect == Dialect::Sqlite,
-            KnownGap::TursopgRefusesAddColumnNotNull
-            | KnownGap::TursopgRefusesDropConstrainedColumn
-            | KnownGap::TursopgKeepsLongIdentifiers
-            | KnownGap::TursopgPrintsDefaultsDifferently
-            | KnownGap::TursopgLeavesConfkeyEmpty
-            | KnownGap::TursopgChecksRestrictFirst
-            | KnownGap::TursopgChecksNoActionAtStatementEnd
-            | KnownGap::TursopgRunsKeyActionsPerRow
-            | KnownGap::TursopgMissingFunctions
-            | KnownGap::TursopgChecksValuesOnlyWhenWriting
-            | KnownGap::TursopgComparesTextAsBytes
-            | KnownGap::TursopgReportsMissingIndexAs22000
-            | KnownGap::TursopgRefusesDropOfLastKeyOrderIndex => dialect == Dialect::Postgres,
-        }
+    /// Whether the gap can show in a run, with Turso in MVCC mode when `mvcc`
+    /// is set.
+    pub fn can_show(self, mvcc: bool) -> bool {
+        mvcc || !self.needs_mvcc()
     }
 
     /// Whether the gap shows only when Turso runs in MVCC mode.
@@ -721,19 +496,6 @@ impl KnownGap {
         match self {
             KnownGap::MvccAssignsOtherRowids => true,
             KnownGap::FailedStatementKeepsDeferredViolations
-            | KnownGap::TursopgRefusesAddColumnNotNull
-            | KnownGap::TursopgRefusesDropConstrainedColumn
-            | KnownGap::TursopgKeepsLongIdentifiers
-            | KnownGap::TursopgPrintsDefaultsDifferently
-            | KnownGap::TursopgLeavesConfkeyEmpty
-            | KnownGap::TursopgChecksRestrictFirst
-            | KnownGap::TursopgChecksNoActionAtStatementEnd
-            | KnownGap::TursopgRunsKeyActionsPerRow
-            | KnownGap::TursopgMissingFunctions
-            | KnownGap::TursopgChecksValuesOnlyWhenWriting
-            | KnownGap::TursopgComparesTextAsBytes
-            | KnownGap::TursopgReportsMissingIndexAs22000
-            | KnownGap::TursopgRefusesDropOfLastKeyOrderIndex
             | KnownGap::ReplaceOrUpsertSkipsCheckInSqlite
             | KnownGap::RepeatedParentColumnChecksOneChildColumnInSqlite
             | KnownGap::SelfReferenceUpdateComparesOwnKeyWithoutAffinityInSqlite

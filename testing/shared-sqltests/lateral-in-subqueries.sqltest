@@ -3,8 +3,6 @@
 
 # LATERAL subqueries inside scalar subqueries, EXISTS, IN, CTEs,
 # recursive CTEs and compound selects.
-# The statements run through both frontends.
-# PostgreSQL 16 gave every expected result.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);

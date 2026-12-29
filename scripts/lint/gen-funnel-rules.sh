@@ -46,7 +46,7 @@ rule:
       regex: '$1'
     - kind: macro_invocation
       regex: '$1'
-" core postgres
+" core
 }
 
 find_marks '^#\[(turso_macros::)?funnel\(' >"$work/funnels.json"

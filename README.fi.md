@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  Prosessin sisäinen SQL-tietokanta, joka on yhteensopiva SQLiten kanssa ja jossa on nyt myös Postgres-käyttöliittymä.
+  Prosessin sisäinen SQL-tietokanta, joka on yhteensopiva SQLiten kanssa.
 </p>
 <p align="center"><a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <b>Suomi</b></p>
 
@@ -15,7 +15,6 @@
   <a title="JavaScript" target="_blank" href="https://www.npmjs.com/package/@tursodatabase/database"><img alt="NPM" src="https://img.shields.io/npm/v/@tursodatabase/database"></a>
   <a title="Python" target="_blank" href="https://pypi.org/project/pyturso/"><img alt="PyPI" src="https://img.shields.io/pypi/v/pyturso"></a>
   <a title="Java" target="_blank" href="https://central.sonatype.com/artifact/tech.turso/turso"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/tech.turso/turso"></a>
-  <a title=".NET" target="_blank" href="https://www.nuget.org/packages/Turso.Data.Sqlite.Provider"><img alt="NuGet" src="https://img.shields.io/nuget/v/Turso.Data.Sqlite.Provider"></a>
   <a title="MIT" target="_blank" href="https://github.com/tursodatabase/turso/blob/main/LICENSE.md"><img src="http://img.shields.io/badge/license-MIT-orange.svg?style=flat-square"></a>
   <br>
   <a title="GitHub Pull Requests" target="_blank" href="https://github.com/tursodatabase/turso/pulls"><img src="https://img.shields.io/github/issues-pr-closed/tursodatabase/turso.svg?style=flat-square&color=FF9966"></a>
@@ -35,7 +34,7 @@
 
 Turso on Rustilla kirjoitettu, prosessin sisäinen SQL-tietokanta, joka on yhteensopiva SQLiten kanssa. Se on jo tuotantokäytössä useissa organisaatioissa.
 
-Turso on myös virtuaalikone. SQLiten tapaan se kääntää SQL:n tämän koneen, VDBE:n, tavukoodiksi ja suorittaa sen. Tämän rakenteen ansiosta yksi moottori voi tukea useampaa kuin yhtä SQL-murretta. SQLite on ensimmäinen ja tärkein käyttöliittymä, joka kääntää tälle koneelle, ja Postgresilla on nyt oma käyttöliittymänsä omine murteineen ja verkkoprotokollineen. Lisää on tulossa. Tavoitteemme on olla tietokannoille sitä, mitä LLVM on kääntäjille: yksi moderni ja luotettava ydin, jolle monta käyttöliittymää kääntää.
+Turso on myös virtuaalikone. SQLiten tapaan se kääntää SQL:n tämän koneen, VDBE:n, tavukoodiksi ja suorittaa sen.
 
 Kuinka yleiskäyttöinen tämä ydin on? Niin yleiskäyttöinen, että sillä voi [pelata Doomia](https://github.com/tursodatabase/turso-vdbe-doom-example).
 
@@ -50,7 +49,6 @@ Kuinka yleiskäyttöinen tämä ydin on? Niin yleiskäyttöinen, että sillä vo
   * [Go](bindings/go)
   * [JavaScript](bindings/javascript)
   * [Java](bindings/java)
-  * [.NET](bindings/dotnet)
   * [Python](bindings/python)
   * [Rust](bindings/rust)
   * [WebAssembly](bindings/javascript)
@@ -61,7 +59,6 @@ Kuinka yleiskäyttöinen tämä ydin on? Niin yleiskäyttöinen, että sillä vo
 
 Tietokannassa on seuraavat kokeelliset ominaisuudet:
 
-* **Postgres-yhteensopivuus** SQL-murteen ja verkkoprotokollan osalta, katso lisätiedot [yhteensopivuusdokumentista](postgres/COMPAT.md).
 * **Tallennettavan datan salaus** tietojen suojaamiseen paikallisesti.
 * **Inkrementaalinen laskenta** DBSP:n avulla näkymien inkrementaaliseen ylläpitoon ja kyselytilauksiin.
 * **Kokotekstihaku**, jonka taustalla on mainio [tantivy](https://github.com/quickwit-oss/tantivy)-kirjasto
@@ -440,14 +437,6 @@ Versiota 1.0 ei kuitenkaan ole vielä julkaistu. Projektia kehitetään aktiivis
 ### Kuinka yhteensopiva Turso-tietokanta on SQLiten kanssa?
 
 Turso on yhteensopiva SQLiten kanssa SQL-murteen, tiedostomuodon ja C-rajapinnan tasolla, ja olemassa olevat SQLite-tietokantatiedostot toimivat sellaisenaan. Täyttä 100 %:n yhteensopivuutta ei vielä ole, joten joitakin eroja on edelleen odotettavissa (ne on kirjattu tiedostoon [COMPAT.md](COMPAT.md)), mutta erot pienenevät nopeasti, ja täysi yhteensopivuus on version 1.0 edellytys.
-
-### Onko Turso SQLite- vai Postgres-tietokanta?
-
-Se on yksi moottori, jolla on useampi kuin yksi SQL-käyttöliittymä. SQLite on alkuperäinen ja ensisijainen käyttöliittymä omine murteineen, tiedostomuotoineen ja C-rajapintoineen, ja jos käytät sitä, mikään ei muutu. Postgres on uudempi ja yhä kokeellinen käyttöliittymä, joka puhuu Postgresin murretta ja verkkoprotokollaa. Ne jakavat kaiken SQL-tason alapuolella: tallennuksen, samanaikaisuudenhallinnan, kyselykääntäjän ja virtuaalikoneen. Postgres-tuki vain lisää uutta eikä muuta mitään olemassa olevaa.
-
-### Mitä tarkoitatte "tietokantojen LLVM:llä"?
-
-SQLiten tapaan Turso kääntää kyselyn VDBE-nimisen virtuaalikoneen tavukoodiksi ja suorittaa sen. SQL on vain yksi kieli, joka käännetään tälle koneelle. Tavoitteenamme on tehdä tästä virtuaalikoneesta yleinen kohde: yksi moderni ja perusteellisesti testattu ydin, jolle monta tietokantakäyttöliittymää kääntää, kuten SQLite, Postgres ja ajan myötä muitakin. LLVM teki saman kääntäjille: vakaa välikieli antoi monen ohjelmointikielen jakaa yhteisen taustaosan, ja mielestämme tietokannat ansaitsevat saman. Jos haluat todisteen, tavukoodi on niin yleiskäyttöistä, että sillä voi [pelata Doomia](https://github.com/tursodatabase/turso-vdbe-doom-example).
 
 ### Miten Turso-tietokanta eroaa Turson libSQL:stä?
 

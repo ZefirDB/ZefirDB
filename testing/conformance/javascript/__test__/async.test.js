@@ -56,10 +56,6 @@ test.afterEach.always(async (t) => {
 });
 
 test.serial("Open in-memory database", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping in-memory database test for serverless");
-    return;
-  }
   const [db] = await connect(":memory:");
   t.is(db.memory, true);
 });
@@ -117,8 +113,7 @@ test.serial("Database.exec() after close()", async (t) => {
 //     rows; pass { raw: true } to receive arrays.
 //   - rowsAffected is the per-statement change count (0 for SELECT).
 //   - lastInsertRowid is present only on entries whose statement inserted
-//     a row (Turso drivers; the serverless driver also reports rowsRead,
-//     rowsWritten, and queryDurationMs per statement).
+//     a row (Turso drivers).
 // ==========================================================================
 
 // Assert the ResultSet invariants shared by every batch entry, regardless
@@ -157,7 +152,7 @@ test.serial("Database.batch() [returns one ResultSet per statement, in order]", 
   t.deepEqual(results[0].columns, []);
   t.deepEqual(results[0].rows, []);
   t.is(results[0].rowsAffected, 1);
-  if (process.env.PROVIDER === "turso" || process.env.PROVIDER === "serverless") {
+  if (process.env.PROVIDER === "turso") {
     t.is(typeof results[0].lastInsertRowid, "number", "INSERT entry reports its rowid");
   }
 
@@ -435,7 +430,7 @@ test.serial("Database.transactionAsync().deferred() [batch]", async (t) => {
   const db = t.context.db;
 
   const insertMany = db.transactionAsync(async (tx) => {
-    t.is(db.inTransaction, process.env.PROVIDER !== "serverless");
+    t.is(db.inTransaction, true);
     return await tx.batch([
       { sql: "INSERT INTO users(name, email) VALUES (?, ?)", args: ["Joey", "joey@example.org"] },
       { sql: "INSERT INTO users(name, email) VALUES (?, ?)", args: ["Sally", "sally@example.org"] },
@@ -488,10 +483,6 @@ test.serial("Database.prepare() after close()", async (t) => {
 // ==========================================================================
 
 test.serial("Database.pragma()", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping pragma test for serverless");
-    return;
-  }
   const db = t.context.db;
   await db.pragma("cache_size = 2000");
   t.deepEqual(await db.pragma("cache_size"), [{ "cache_size": 2000 }]);
@@ -525,17 +516,11 @@ test.serial("Database.inTransaction property", async (t) => {
   t.false(db.inTransaction, "autocommit after a one-shot query");
 
   // 3. The transaction() helper reports in-transaction inside its callback and
-  //    autocommit once it completes. The serverless driver runs the
-  //    transaction on its own dedicated session, so the connection itself
-  //    stays in autocommit.
+  //    autocommit once it completes.
   let insideTxn;
   const txn = db.transactionAsync(async (tx) => { insideTxn = db.inTransaction; });
   await txn();
-  if (process.env.PROVIDER === "serverless") {
-    t.false(insideTxn, "serverless transactionAsync() runs on a dedicated session");
-  } else {
-    t.true(insideTxn, "in a transaction inside the transactionAsync() callback");
-  }
+  t.true(insideTxn, "in a transaction inside the transactionAsync() callback");
   t.false(db.inTransaction, "autocommit after transactionAsync() completes");
 
   // 4. inTransaction must reflect the real transaction state, so it also tracks
@@ -592,13 +577,10 @@ test.serial("Database.transactionAsync()", async (t) => {
   const db = t.context.db;
 
   const insertMany = db.transactionAsync(async (tx, users) => {
-    // the serverless driver runs the transaction on a dedicated session,
-    // so the connection itself stays in autocommit inside the callback
-    t.is(db.inTransaction, process.env.PROVIDER !== "serverless");
+    t.is(db.inTransaction, true);
     // statements of the transaction must be prepared from its handle:
     // database-level statements never join the transaction — on the native
-    // driver they wait on the connection lock, on the serverless driver
-    // they run in autocommit on the connection's own stream
+    // driver they wait on the connection lock
     const insert = await tx.prepare(
       "INSERT INTO users(name, email) VALUES (:name, :email)"
     );
@@ -648,7 +630,7 @@ test.serial("Database.transaction() [deprecated]", async (t) => {
 test.serial("Database.transactionAsync().immediate()", async (t) => {
   const db = t.context.db;
   const insertMany = db.transactionAsync(async (tx, users) => {
-    t.is(db.inTransaction, process.env.PROVIDER !== "serverless");
+    t.is(db.inTransaction, true);
     const insert = await tx.prepare(
       "INSERT INTO users(name, email) VALUES (:name, :email)"
     );
@@ -1174,10 +1156,6 @@ test.skip("Statement.interrupt()", async (t) => {
 });
 
 test.serial("Query timeout option interrupts long-running query", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping generic timeout test for serverless");
-    return;
-  }
   const path = genDatabaseFilename();
   const [db] = await connect(path, { defaultQueryTimeout: 50 });
   const stmt = await db.prepare("SELECT sum(value) FROM generate_series(1, 1000000000);");
@@ -1193,10 +1171,6 @@ test.serial("Query timeout option interrupts long-running query", async (t) => {
 });
 
 test.serial("Query timeout option allows short-running query", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping generic timeout test for serverless");
-    return;
-  }
   const path = genDatabaseFilename();
   const [db] = await connect(path, { defaultQueryTimeout: 50 });
   const stmt = await db.prepare("SELECT 1 AS value");
@@ -1207,10 +1181,6 @@ test.serial("Query timeout option allows short-running query", async (t) => {
 });
 
 test.serial("Stale timeout guard from exhausted iterator does not interrupt later queries", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping in-memory test for serverless");
-    return;
-  }
   t.timeout(30_000);
   const [db] = await connect(":memory:", { defaultQueryTimeout: 1_000 });
 
@@ -1235,10 +1205,6 @@ test.serial("Stale timeout guard from exhausted iterator does not interrupt late
 });
 
 test.serial("Per-query timeout option interrupts long-running Statement.get()", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping generic timeout test for serverless");
-    return;
-  }
   const path = genDatabaseFilename();
   const [db] = await connect(path);
   const stmt = await db.prepare("SELECT sum(value) FROM generate_series(1, 1000000000);");
@@ -1254,10 +1220,6 @@ test.serial("Per-query timeout option interrupts long-running Statement.get()", 
 });
 
 test.serial("Per-query timeout option is accepted by Database.exec()", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping generic timeout test for serverless");
-    return;
-  }
   const path = genDatabaseFilename();
   const [db] = await connect(path);
   await t.notThrowsAsync(async () => {
@@ -1328,41 +1290,12 @@ test.serial("Concurrent writes over same connection", async (t) => {
   t.is(rows[0][0], 22);
 });
 
-test.serial("Statement.iterate() with a nested query on same connection does not deadlock", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only deadlock reproduction");
-    return;
-  }
-
-  const db = t.context.db;
-  await db.exec("DROP TABLE IF EXISTS iter_deadlock");
-  await db.exec("CREATE TABLE iter_deadlock (id INTEGER PRIMARY KEY, value TEXT)");
-  await db.exec("INSERT INTO iter_deadlock (id, value) VALUES (1, 'a')");
-  await db.exec("INSERT INTO iter_deadlock (id, value) VALUES (2, 'b')");
-
-  const stmt = await db.prepare("SELECT id FROM iter_deadlock ORDER BY id");
-  const run = (async () => {
-    for await (const row of stmt.iterate()) {
-      const id = row.id ?? row[0];
-      await db.all("SELECT ? as echoed_id", [id]);
-    }
-  })();
-
-  await t.notThrowsAsync(async () => {
-    await withTimeout(run, 2000, "nested iterate/query");
-  });
-});
 
 // ==========================================================================
 // Database rename
 // ==========================================================================
 
 test.serial("Open database after rename", async (t) => {
-  if (process.env.PROVIDER === "serverless") {
-    t.pass("Skipping rename test for serverless");
-    return;
-  }
-
   // 1. Open database A, create a table and insert data.
   const pathA = genDatabaseFilename();
   const pathB = genDatabaseFilename();
@@ -1489,111 +1422,10 @@ test.serial("Interactive transaction error + ROLLBACK keeps connection usable", 
 
   t.is(await countByName("AfterRollback"), 1);
 });
-// Query timeout (serverless only — uses AbortSignal under the hood)
-// ==========================================================================
 
-test.serial("defaultQueryTimeout interrupts long-running query", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only test");
-    return;
-  }
-  const turso = await import("@tursodatabase/serverless");
-  const db = turso.connect({
-    url: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-    defaultQueryTimeout: 100,
-  });
 
-  const error = await t.throwsAsync(async () => {
-    await db.all(
-      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT * FROM r;"
-    );
-  });
-  t.truthy(error);
-  t.true(error instanceof turso.TimeoutError);
-  t.is(error.code, "TIMEOUT");
 
-  await db.close();
-});
 
-test.serial("defaultQueryTimeout allows short-running query", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only test");
-    return;
-  }
-  const turso = await import("@tursodatabase/serverless");
-  const db = turso.connect({
-    url: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-    defaultQueryTimeout: 5000,
-  });
-
-  const rows = await db.all("SELECT 1 AS value");
-  t.is(rows.length, 1);
-  t.is(rows[0].value, 1);
-
-  await db.close();
-});
-
-test.serial("Per-query queryTimeout interrupts long-running query", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only test");
-    return;
-  }
-  const turso = await import("@tursodatabase/serverless");
-  const db = turso.connect({
-    url: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-  });
-
-  const error = await t.throwsAsync(async () => {
-    await db.all(
-      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT * FROM r;",
-      { queryTimeout: 100 }
-    );
-  });
-  t.truthy(error);
-  t.true(error instanceof turso.TimeoutError);
-  t.is(error.code, "TIMEOUT");
-
-  await db.close();
-});
-
-test.serial("Per-query queryTimeout is accepted by exec()", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only test");
-    return;
-  }
-  const turso = await import("@tursodatabase/serverless");
-  const db = turso.connect({
-    url: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-  });
-
-  await t.notThrowsAsync(async () => {
-    await db.exec("SELECT 1", { queryTimeout: 5000 });
-  });
-
-  await db.close();
-});
-
-test.serial("Per-query queryTimeout on Statement.get()", async (t) => {
-  if (process.env.PROVIDER !== "serverless") {
-    t.pass("Skipping serverless-only test");
-    return;
-  }
-  const turso = await import("@tursodatabase/serverless");
-  const db = turso.connect({
-    url: process.env.TURSO_DATABASE_URL,
-    authToken: process.env.TURSO_AUTH_TOKEN,
-  });
-
-  const stmt = await db.prepare("SELECT 1 AS value");
-  const row = await stmt.get(undefined, { queryTimeout: 5000 });
-  t.is(row.value, 1);
-
-  await db.close();
-});
 
 const connect = async (path, options = {}) => {
   if (!path) {
@@ -1609,19 +1441,6 @@ const connect = async (path, options = {}) => {
     const libsql = await import("libsql/promise");
     const db = await libsql.connect(path, options);
     return [db, path, libsql.SqliteError, path];
-  }
-  if (provider === "serverless") {
-    const turso = await import("@tursodatabase/serverless");
-    const url = process.env.TURSO_DATABASE_URL;
-    if (!url) {
-      throw new Error("TURSO_DATABASE_URL is not set");
-    }
-    const authToken = process.env.TURSO_AUTH_TOKEN;
-    const db = new turso.connect({
-      url,
-      authToken,
-    });
-    return [db, null, turso.SqliteError];
   }
 };
 

@@ -35,12 +35,12 @@ COPY . .
 
 # Remove cdylib and staticlib from this line: `crate-type = ["lib", "cdylib", "staticlib"]`
 # This is because somehow we lose llvm sanitizer coverage if the crate is not just a lib.
-RUN for f in sdk-kit/Cargo.toml sync/sdk-kit/Cargo.toml; do \
+RUN for f in sdk-kit/Cargo.toml; do \
         grep -qF 'crate-type = ["lib", "cdylib", "staticlib"]' "$f" \
         || { echo "ERROR: expected crate-type not found in $f"; exit 1; }; \
     done \
     && sed -i 's/crate-type = \["lib", "cdylib", "staticlib"\]/crate-type = ["lib"]/' \
-        sdk-kit/Cargo.toml sync/sdk-kit/Cargo.toml
+        sdk-kit/Cargo.toml
 
 RUN if [ "$antithesis" = "true" ]; then \
         cp /opt/antithesis/libvoidstar.so /usr/lib/libvoidstar.so && \

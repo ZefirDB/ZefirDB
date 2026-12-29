@@ -36,16 +36,9 @@ A release build takes several times longer than a debug build and doubles the si
   .sqltest test.
 - Databases and sidecar files that older Turso versions wrote open in newer versions,
   except for files written by features listed in `docs/sql-reference/experimental-features.mdx`.
-- The PostgreSQL frontend and all PostgreSQL-specific code have no backward-compatibility
-  guarantee. A change can break databases, catalog tables, SQL behavior or APIs that only
-  the PostgreSQL frontend uses. Do not add migration code or compatibility shims for them,
-  and do not report such breaks as problems in reviews.
 - If a change alters SQL or CLI behavior that users can see, update the matching page in
   `docs/sql-reference/` in the same commit.
-- `bindings/rust` and `serverless/rust` have the same public API. When you change the API
-  of one, make the same change to the other in the same commit.
-- When behavior differs between the SQLite frontend and the PostgreSQL frontend, let the
-  dialect decide it in `core/dialect/`:
+- When behavior depends on the SQL dialect, let the dialect decide it in `core/dialect/`:
   - An answer that is always the same for one dialect is a field of `DialectFacts`.
   - A check that accepts or refuses a statement is a method of `DialectChecks`. It returns
     `Result<()>`, not a `bool`.
@@ -57,21 +50,6 @@ A release build takes several times longer than a debug build and doubles the si
   of `DialectFacts` with no `..`. A test dialect writes only what differs: it takes the
   other fields from `..SQLITE_FACTS`, and forwards the other methods with
   `#[turso_macros::delegate]`. The lint cannot see a check that is written as a `bool`.
-- A read-only open of a database is not relevant for the PostgreSQL frontend at this
-  time. Do not add code or tests for a case that only a read-only open shows, and do not
-  report such a case as a problem in reviews.
-- Put PostgreSQL code in `postgres/`.
-- A PostgreSQL function is a Rust port of the C function that its `pg_proc` row names in `prosrc`. Put the port in the module of `postgres/frontend/functions/` with the name of PostgreSQL's source file, and list it in `PORTS` of that module. Do not run a function of the engine or of SQLite for a PostgreSQL call.
-- If the PostgreSQL frontend cannot execute a statement exactly as PostgreSQL does,
-  return an error with SQLSTATE 0A000 (feature_not_supported).
-- When code hand-codes a PostgreSQL rule because Turso lacks the PostgreSQL facility
-  that holds it, put a `FIXME(pg-<facility>):` comment at the place that decides.
-  The comment says which rule the code hand-codes and what would replace it.
-  `FIXME(pg-catalog)` marks code that a lookup in pg_type, pg_cast, pg_proc or
-  pg_operator, or an expression tree that carries PostgreSQL types, would replace.
-  For a different missing facility, reuse a tag from `rg 'FIXME\(pg-'` or start a
-  new one, such as `FIXME(pg-search-path)`. Check each PostgreSQL fact in the
-  comment against PostgreSQL itself, for example with a catalog query.
 - For an impossible state, use an assertion.
 - When a type implements a trait by calling the same methods on an inner value, put
   `#[turso_macros::delegate(to = ..)]` on the impl and write only the methods that do

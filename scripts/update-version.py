@@ -26,10 +26,6 @@ NPM_PACKAGES = [
     "bindings/javascript/packages/native",
     "bindings/javascript/packages/wasm",
     "bindings/javascript/packages/wasm-common",
-    "bindings/javascript/sync/packages/common",
-    "bindings/javascript/sync/packages/native",
-    "bindings/javascript/sync/packages/wasm",
-    "bindings/react-native",
     "packages/turso-cli",
     "packages/turso-cli/npm/darwin-arm64",
     "packages/turso-cli/npm/darwin-x64",
@@ -41,7 +37,6 @@ NPM_PACKAGES = [
 NPM_WORKSPACE_PACKAGES = [
     "@tursodatabase/database-common",
     "@tursodatabase/database-wasm-common",
-    "@tursodatabase/sync-common",
     "@tursodatabase/cli-darwin-arm64",
     "@tursodatabase/cli-darwin-x64",
     "@tursodatabase/cli-linux-arm64-gnu",
@@ -54,7 +49,6 @@ NPM_WORKSPACES = [
 ]
 
 JAVA_GRADLE_PROPERTIES = "bindings/java/gradle.properties"
-DOTNET_DIRECTORY_BUILD_PROPS = "bindings/dotnet/Directory.Build.props"
 
 
 def iter_cargo_toml_files():
@@ -295,34 +289,6 @@ def update_gradle_properties(new_version):
         return False
 
 
-def update_dotnet_props(new_version):
-    """Update version in .NET Directory.Build.props file."""
-    try:
-        props_path = Path(DOTNET_DIRECTORY_BUILD_PROPS)
-        if not props_path.exists():
-            print(f"Warning: {DOTNET_DIRECTORY_BUILD_PROPS} not found, skipping .NET version update")
-            return False
-
-        content = props_path.read_text()
-        pattern = r"(<Version>)([^<]+)(</Version>)"
-        updated_content, substitutions = re.subn(
-            pattern,
-            rf"\g<1>{new_version}\g<3>",
-            content,
-            count=1,
-        )
-        if substitutions != 1:
-            print(f"Error: could not find <Version> in {DOTNET_DIRECTORY_BUILD_PROPS}")
-            return False
-
-        props_path.write_text(updated_content)
-        print(f"Updated {DOTNET_DIRECTORY_BUILD_PROPS} to version {new_version}")
-        return True
-    except Exception as e:
-        print(f"Error updating Directory.Build.props: {e}")
-        return False
-
-
 def run_cargo_update():
     """Run cargo update to update the Cargo.lock file."""
     try:
@@ -344,10 +310,6 @@ def create_git_commit_and_tag(version):
         # Add Java gradle.properties if it exists
         if os.path.exists(JAVA_GRADLE_PROPERTIES):
             files_to_add.append(JAVA_GRADLE_PROPERTIES)
-
-        # Add .NET Directory.Build.props if it exists
-        if os.path.exists(DOTNET_DIRECTORY_BUILD_PROPS):
-            files_to_add.append(DOTNET_DIRECTORY_BUILD_PROPS)
 
         # Add all potential package.json and package-lock.json files
         for package_path in NPM_PACKAGES:
@@ -393,8 +355,6 @@ def main():
         sys.exit("Error updating npm packages")
     if not update_gradle_properties(new_version):
         sys.exit("Error updating Java version")
-    if not update_dotnet_props(new_version):
-        sys.exit("Error updating .NET version")
     if not run_cargo_update():
         sys.exit("Error updating Cargo.lock")
     if not create_git_commit_and_tag(new_version):

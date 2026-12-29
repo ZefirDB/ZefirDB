@@ -1,8 +1,0 @@
-@database :memory:
-
-test to-char-nan-is-explicitly-unsupported {
-    SELECT to_char('Infinity'::float8 - 'Infinity'::float8, 'FM999');
-}
-expect {
-    NaN
-}

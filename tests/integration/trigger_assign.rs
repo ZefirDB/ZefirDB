@@ -694,8 +694,7 @@ fn alter_table_updates_assigned_values() {
 
 /// A BEFORE UPDATE trigger sets a column that SET does not change, and a
 /// column that SET changes. The trigger reads OLD and NEW. The test_assign
-/// function of the sqltests reads only NEW, and the sqltests of tursopg do
-/// not run in MVCC mode, so this is not a sqltest.
+/// function of the sqltests reads only NEW, so this is not a sqltest.
 #[test]
 fn update_trigger_sets_columns() {
     for mvcc in [false, true] {
@@ -771,8 +770,7 @@ fn update_trigger_changes_indexes_of_set_column() {
     }
 }
 
-/// The AFTER triggers read the row after the BEFORE triggers. tursopg
-/// cannot make an AFTER trigger, so this is not a sqltest.
+/// The AFTER triggers read the row after the BEFORE triggers.
 #[test]
 fn update_after_trigger_sees_set_column() {
     let db = open(false);
@@ -797,8 +795,7 @@ fn update_after_trigger_sees_set_column() {
 }
 
 /// The foreign keys check a child key that a trigger sets, and act on a
-/// parent key that a trigger changes. tursopg does not enforce foreign keys
-/// yet, so this is not a sqltest.
+/// parent key that a trigger changes.
 #[test]
 fn update_foreign_keys_read_set_column() {
     let db = open(false);

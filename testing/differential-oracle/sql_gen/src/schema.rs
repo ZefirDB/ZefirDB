@@ -18,8 +18,6 @@ pub enum DataType {
     /// No declared type, so the column stores every value as it is given.
     /// In a STRICT table it is declared ANY.
     Any,
-    /// PostgreSQL `boolean`. Only the PostgreSQL dialect generates it.
-    Boolean,
 }
 
 impl fmt::Display for DataType {
@@ -32,7 +30,6 @@ impl fmt::Display for DataType {
             DataType::Null => write!(f, "NULL"),
             DataType::Numeric => write!(f, "NUMERIC"),
             DataType::Any => Ok(()),
-            DataType::Boolean => write!(f, "BOOLEAN"),
         }
     }
 }
@@ -43,10 +40,9 @@ impl fmt::Display for DataType {
 pub struct ColumnDef {
     pub name: String,
     pub data_type: DataType,
-    /// The type as the engine reports it: the declared type in SQLite
-    /// (`DECIMAL(10,2)`), `format_type` in PostgreSQL (`character
-    /// varying(8)`). `None` when the schema was not read from an engine or
-    /// SQLite reports no declared type.
+    /// The declared type as the engine reports it, such as `DECIMAL(10,2)`.
+    /// `None` when the schema was not read from an engine or SQLite reports no
+    /// declared type.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub(crate) declared_type: Option<String>,
     pub nullable: bool,
@@ -155,11 +151,10 @@ impl fmt::Display for FkAction {
 pub struct ForeignKey {
     /// Child columns, in key order.
     pub columns: Vec<String>,
-    /// Database (SQLite) or schema (PostgreSQL) of the parent table, with
-    /// the same convention as `Table::database`: `None` means the main
-    /// database (SQLite) or the `public` schema (PostgreSQL). SQLite requires
-    /// the parent to be in the child's database, so in SQLite this is always
-    /// the child's database. PostgreSQL allows a parent in another schema.
+    /// Database of the parent table, with the same convention as
+    /// `Table::database`: `None` means the main database. SQLite requires the
+    /// parent to be in the child's database, so this is always the child's
+    /// database.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub parent_database: Option<String>,
     /// Unqualified name of the parent table.
@@ -182,9 +177,8 @@ pub struct ForeignKey {
 pub struct Table {
     pub name: String,
     pub columns: Vec<ColumnDef>,
-    /// The database this table belongs to: "temp" or "aux" in SQLite, a
-    /// schema such as "auth" in PostgreSQL. `None` means the main database
-    /// (SQLite) or the `public` schema (PostgreSQL).
+    /// The database this table belongs to, such as "temp" or "aux". `None`
+    /// means the main database.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub database: Option<String>,
     pub strict: bool,
@@ -447,11 +441,6 @@ pub struct Schema {
 }
 
 impl Schema {
-    /// Returns all table names in the schema.
-    pub(crate) fn table_names(&self) -> HashSet<String> {
-        self.tables.iter().map(|t| t.name.clone()).collect()
-    }
-
     /// Returns all table names in a specific database scope.
     pub fn table_names_in_database(&self, database: Option<&str>) -> HashSet<String> {
         self.tables
@@ -515,13 +504,8 @@ impl Schema {
             .collect()
     }
 
-    /// Returns true if the schema has at least one table.
-    pub(crate) fn has_tables(&self) -> bool {
-        !self.tables.is_empty()
-    }
-
     /// Returns the table `name` in `database`, where `None` is the main
-    /// database (SQLite) or the `public` schema (PostgreSQL).
+    /// database.
     pub fn table_in_database(&self, name: &str, database: Option<&str>) -> Option<&Table> {
         self.tables
             .iter()
@@ -643,7 +627,7 @@ mod tests {
 
         assert_eq!(schema.tables.len(), 2);
         assert_eq!(schema.indexes.len(), 1);
-        assert!(schema.table_names().contains("users"));
+        assert!(schema.table_names_in_database(None).contains("users"));
         assert!(schema.index_names().contains("idx_users_id"));
     }
 

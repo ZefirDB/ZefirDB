@@ -5,11 +5,9 @@ use crate::ast::{BinOp, Expr, UpsertAction, UpsertClause};
 use crate::capabilities::Capabilities;
 use crate::context::Context;
 use crate::error::GenError;
-use crate::generate::foreign_key::{
-    generate_column_value, generate_plain_value, with_checked_type,
-};
+use crate::generate::foreign_key::{generate_column_value, with_checked_type};
+use crate::generate::literal::generate_literal;
 use crate::generate::stmt::sqlite_may_keep_orphan;
-use crate::generate::typed::stored_literal_table_key;
 use crate::known_gap::KnownGap;
 use crate::schema::{ColumnDef, Table};
 use crate::trace::Origin;
@@ -68,11 +66,7 @@ pub(super) fn generate_upsert<C: Capabilities>(
         } else {
             let lit = generate_column_value(generator, ctx, table, column);
             let lit = with_checked_type(ctx, policy, table, column, lit);
-            ctx.remember_stored_literal(
-                &stored_literal_table_key(generator.policy(), table),
-                &column.name,
-                &lit,
-            );
+            ctx.remember_stored_literal(&table.name.clone(), &column.name, &lit);
             Expr::literal(ctx, lit)
         };
         sets.push((column.name.clone(), value));
@@ -89,8 +83,7 @@ pub(super) fn generate_upsert<C: Capabilities>(
 }
 
 /// A WHERE clause for `DO UPDATE`: a test of the existing row or of the
-/// proposed row. The existing row is qualified with the table name, because
-/// PostgreSQL finds an unqualified column ambiguous next to `excluded`.
+/// proposed row. The existing row is qualified with the table name.
 fn generate_upsert_condition<C: Capabilities>(
     generator: &SqlGen<C>,
     ctx: &mut Context,
@@ -103,10 +96,10 @@ fn generate_upsert_condition<C: Capabilities>(
         0 => Expr::is_null(ctx, existing, true),
         1 => {
             let policy = generator.policy();
-            let table_key = stored_literal_table_key(policy, table);
+            let table_key = table.name.clone();
             let lit = match ctx.choose_stored_literal(&table_key, &column.name) {
                 Some(lit) => lit,
-                None => generate_plain_value(ctx, policy, table, &column),
+                None => generate_literal(ctx, column.data_type, policy),
             };
             let lit = Expr::literal(ctx, lit);
             Expr::binary_op(ctx, existing, BinOp::Eq, lit)

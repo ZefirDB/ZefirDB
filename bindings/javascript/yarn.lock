@@ -1608,53 +1608,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@tursodatabase/serverless@npm:^1.4.1":
-  version: 1.4.1
-  resolution: "@tursodatabase/serverless@npm:1.4.1"
-  checksum: 10c0/a9360b24fda5b748b2bd76205d778e7140ca7cf2349e416f670445b9e6b320fa9dbee588c22c1046bc688ba715b4bf55800b6e57643d5a9ce65a93a2ac370ade
-  languageName: node
-  linkType: hard
-
-"@tursodatabase/sync-common@npm:^0.9.0-pre.10, @tursodatabase/sync-common@workspace:sync/packages/common":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/sync-common@workspace:sync/packages/common"
-  dependencies:
-    "@tursodatabase/database-common": "npm:^0.9.0-pre.10"
-    "@tursodatabase/serverless": "npm:^1.4.1"
-    "@types/node": "npm:^24.12.2"
-    typescript: "npm:^5.9.2"
-  languageName: unknown
-  linkType: soft
-
-"@tursodatabase/sync-wasm@workspace:sync/packages/wasm":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/sync-wasm@workspace:sync/packages/wasm"
-  dependencies:
-    "@napi-rs/cli": "npm:^3.1.5"
-    "@tursodatabase/database-common": "npm:^0.9.0-pre.10"
-    "@tursodatabase/database-wasm-common": "npm:^0.9.0-pre.10"
-    "@tursodatabase/sync-common": "npm:^0.9.0-pre.10"
-    "@vitest/browser-playwright": "npm:^4.1.12"
-    playwright: "npm:^1.57.0"
-    typescript: "npm:^5.9.2"
-    vite: "npm:^7.3.8"
-    vitest: "npm:^4.1.12"
-  languageName: unknown
-  linkType: soft
-
-"@tursodatabase/sync@workspace:sync/packages/native":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/sync@workspace:sync/packages/native"
-  dependencies:
-    "@napi-rs/cli": "npm:^3.1.5"
-    "@tursodatabase/database-common": "npm:^0.9.0-pre.10"
-    "@tursodatabase/sync-common": "npm:^0.9.0-pre.10"
-    "@types/node": "npm:^24.12.2"
-    typescript: "npm:^5.9.2"
-    vitest: "npm:^4.1.12"
-  languageName: unknown
-  linkType: soft
-
 "@tybys/wasm-util@npm:^0.10.1, @tybys/wasm-util@npm:^0.10.3":
   version: 0.10.3
   resolution: "@tybys/wasm-util@npm:0.10.3"

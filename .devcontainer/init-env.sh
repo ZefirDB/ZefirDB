@@ -1,6 +1,5 @@
 #!/usr/bin/env sh
-# Generates .devcontainer/.env so docker-compose can resolve MAIN_GIT_DIR and
-# POSTGRES_VERSION.
+# Generates .devcontainer/.env so docker-compose can resolve MAIN_GIT_DIR.
 #
 # /workspace/.git inside the container is bind-mounted from the host. When the
 # host workspace is a git worktree, .git is a pointer file containing
@@ -22,5 +21,3 @@ else
 fi
 
 printf 'MAIN_GIT_DIR=%s\n' "$main_git_dir" > .devcontainer/.env
-# The postgres service runs the PostgreSQL version that the tests compare with.
-printf 'POSTGRES_VERSION=%s\n' "$(cat postgres/version)" >> .devcontainer/.env

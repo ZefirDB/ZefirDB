@@ -13,21 +13,11 @@ pub enum Backend {
     Cli,
     /// JavaScript bindings backend
     Js,
-    /// tursopg server, driven over the PostgreSQL wire protocol
-    Tursopg,
-    /// A real PostgreSQL server, driven over the PostgreSQL wire protocol
-    Postgres,
 }
 
 impl Backend {
     /// All known backend variants
-    pub const ALL: &'static [Backend] = &[
-        Backend::Rust,
-        Backend::Cli,
-        Backend::Js,
-        Backend::Tursopg,
-        Backend::Postgres,
-    ];
+    pub const ALL: &'static [Backend] = &[Backend::Rust, Backend::Cli, Backend::Js];
 }
 
 impl Display for Backend {
@@ -36,8 +26,6 @@ impl Display for Backend {
             Backend::Rust => write!(f, "rust"),
             Backend::Cli => write!(f, "cli"),
             Backend::Js => write!(f, "js"),
-            Backend::Tursopg => write!(f, "tursopg"),
-            Backend::Postgres => write!(f, "postgres"),
         }
     }
 }
@@ -50,10 +38,8 @@ impl FromStr for Backend {
             "rust" => Ok(Backend::Rust),
             "cli" => Ok(Backend::Cli),
             "js" => Ok(Backend::Js),
-            "tursopg" => Ok(Backend::Tursopg),
-            "postgres" => Ok(Backend::Postgres),
             _ => Err(format!(
-                "unknown backend '{s}', valid backends are: rust, cli, js, tursopg, postgres"
+                "unknown backend '{s}', valid backends are: rust, cli, js"
             )),
         }
     }
@@ -321,9 +307,6 @@ pub struct TestCase {
     pub(crate) sql: String,
     /// Expected results (with optional backend-specific overrides)
     pub(crate) expectations: Expectations,
-    /// The label of a gap test, from `@compat-gap "<kind>:<object>"`. A gap test
-    /// records a known difference between tursopg and PostgreSQL.
-    pub(crate) gap: Option<String>,
     /// Common modifiers (setups, skip, backend, requires)
     pub(crate) modifiers: CaseModifiers,
 }
@@ -344,8 +327,6 @@ pub(crate) enum SkipCondition {
     Mvcc,
     /// Skip when running against the sqlite CLI backend
     Sqlite,
-    /// Skip when running against a real PostgreSQL server
-    Postgres,
     /// Skip when the test runner is a debug build. The Makefile builds tursodb
     /// with the same profile as the runner.
     Debug,
@@ -362,21 +343,9 @@ pub enum Expectation {
     Unordered(Vec<String>),
     /// Expect an error
     Error {
-        /// SQLSTATE that the error must have, set by `@sqlstate`
-        sqlstate: Option<String>,
         /// Regex that the error message must match
         pattern: Option<String>,
     },
-}
-
-impl Expectation {
-    /// SQLSTATE that this expectation requires, if any
-    pub(crate) fn sqlstate(&self) -> Option<&str> {
-        match self {
-            Expectation::Error { sqlstate, .. } => sqlstate.as_deref(),
-            _ => None,
-        }
-    }
 }
 
 /// Collection of expectations with optional backend-specific overrides

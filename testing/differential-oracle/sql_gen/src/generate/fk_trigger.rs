@@ -22,7 +22,6 @@ use crate::generate::stmt::{
     without_replace_in_trigger_body,
 };
 use crate::known_gap::KnownGap;
-use crate::policy::Dialect;
 use crate::schema::{ColumnDef, Schema, Table};
 
 /// How a trigger on a key table writes to the other table of the foreign
@@ -98,7 +97,7 @@ pub(super) fn generate_key_table_trigger<C: Capabilities>(
 ) -> Option<CreateTriggerStmt> {
     let policy = generator.policy();
     let probability = policy.foreign_key_config.key_table_trigger_probability;
-    if policy.dialect != Dialect::Sqlite || probability <= 0.0 {
+    if probability <= 0.0 {
         return None;
     }
     let schema = generator.schema();
@@ -107,9 +106,7 @@ pub(super) fn generate_key_table_trigger<C: Capabilities>(
         return None;
     }
     let shape = FkShape::TriggerOnKeyTable;
-    let missing = policy.foreign_key_config.build_missing_shapes
-        && shape.applies_to(policy.dialect)
-        && !shape.is_present(schema, policy.dialect);
+    let missing = policy.foreign_key_config.build_missing_shapes && !shape.is_present(schema);
     if !missing && !ctx.gen_bool_with_prob(probability) {
         return None;
     }

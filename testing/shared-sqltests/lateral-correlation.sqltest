@@ -4,8 +4,6 @@
 # What a LATERAL subquery can read: tables, CTEs, subqueries,
 # table-valued functions, VALUES and earlier LATERAL subqueries on its
 # left, at one or more nesting levels.
-# The statements run through both frontends.
-# PostgreSQL 16 gave every expected result.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);

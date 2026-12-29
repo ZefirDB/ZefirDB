@@ -109,11 +109,6 @@ await transaction([
 
 For complete API documentation, see [JavaScript API Reference](https://github.com/tursodatabase/turso/blob/main/docs/javascript-api-reference.md).
 
-## Related Packages
-
-* The [@tursodatabase/serverless](https://www.npmjs.com/package/@tursodatabase/serverless) package provides a serverless driver with the same API.
-* The [@tursodatabase/sync](https://www.npmjs.com/package/@tursodatabase/sync) package provides bidirectional sync between a local Turso database and Turso Cloud. 
-
 ## License
 
 This project is licensed under the [MIT license](https://github.com/tursodatabase/turso/blob/main/LICENSE.md)

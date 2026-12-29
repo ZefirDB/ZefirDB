@@ -1162,10 +1162,7 @@ mod tests {
                 sql_gen::FkShape::MutualReference,
                 sql_gen::FkShape::DeferredChild,
             ] {
-                assert!(
-                    shape.is_present(schema, sql_gen::Dialect::Sqlite),
-                    "{shape:?}"
-                );
+                assert!(shape.is_present(schema), "{shape:?}");
             }
         }
     }

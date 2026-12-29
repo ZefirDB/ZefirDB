@@ -16,9 +16,7 @@ use crate::fk_shape::{FkShape, ShapeBuilder, missing_shapes};
 use crate::generate::foreign_key::{
     FkOptions, NewTable, ParentKey, can_cross_type, declare_foreign_key, parent_key_candidates,
 };
-use crate::generate::stmt::choose_pg_type_name;
 use crate::known_gap::KnownGap;
-use crate::policy::Dialect;
 use crate::schema::{DataType, FkAction, Schema};
 
 /// With `ForeignKeyConfig::build_missing_shapes`, pick a shape that the run
@@ -31,48 +29,11 @@ pub(super) fn choose_missing_shape<C: Capabilities>(
     if !policy.foreign_key_config.build_missing_shapes {
         return None;
     }
-    let missing: Vec<FkShape> = missing_shapes(policy, generator.schema())
+    let missing: Vec<FkShape> = missing_shapes(generator.schema())
         .into_iter()
         .filter(|shape| shape.builder() == ShapeBuilder::CreateTable)
         .collect();
     ctx.choose(&missing).copied()
-}
-
-/// The database or schema of a new table that builds `shape`. Shapes are
-/// built in the main database (SQLite) or the `public` schema
-/// (PostgreSQL), so that their tables can reference each other. A
-/// cross-schema reference goes from another schema to a parent in `public`,
-/// when `public` has a table.
-pub(super) fn shape_database<'a, C: Capabilities>(
-    generator: &'a SqlGen<C>,
-    ctx: &mut Context,
-    shape: FkShape,
-) -> Option<&'a str> {
-    match shape {
-        FkShape::CrossSchema => {
-            let schema = generator.schema();
-            if !schema.tables.iter().any(|t| t.database.is_none()) {
-                return None;
-            }
-            let others: Vec<&str> = schema
-                .attached_databases
-                .iter()
-                .map(String::as_str)
-                .filter(|database| *database != "temp")
-                .collect();
-            ctx.choose(&others).copied()
-        }
-        FkShape::CompositeKey
-        | FkShape::CompositePrimaryKeyParent
-        | FkShape::CascadeChain
-        | FkShape::RestrictCascadeSiblings
-        | FkShape::SelfReference
-        | FkShape::MutualReference
-        | FkShape::SetDefaultChild
-        | FkShape::CrossType
-        | FkShape::DeferredChild
-        | FkShape::TriggerOnKeyTable => None,
-    }
 }
 
 /// Build `shape` into `table`. `recreated` says that `table` creates again
@@ -96,7 +57,6 @@ pub(super) fn build_shape<C: Capabilities>(
         FkShape::SetDefaultChild => build_set_default_child(generator, ctx, table),
         FkShape::CrossType => build_cross_type(generator, ctx, table),
         FkShape::DeferredChild => build_deferred_child(generator, ctx, table),
-        FkShape::CrossSchema => build_cross_schema(generator, ctx, table),
         // A new table has no trigger; CREATE TRIGGER builds this shape
         // (`FkShape::builder`), and `choose_missing_shape` never picks it.
         FkShape::TriggerOnKeyTable => {}
@@ -118,7 +78,7 @@ fn build_composite_key<C: Capabilities>(
     };
     let mut keys = composite(ctx, table);
     if keys.is_empty() {
-        add_composite_unique(generator, ctx, table);
+        add_composite_unique(ctx, table);
         keys = composite(ctx, table);
     }
     reference_one_of(generator, ctx, table, keys, |_| {});
@@ -139,7 +99,7 @@ fn build_composite_primary_key_parent<C: Capabilities>(
     };
     let mut keys = composite_primary(ctx, table);
     if keys.is_empty() {
-        make_composite_primary_key(generator, ctx, table);
+        make_composite_primary_key(ctx, table);
         keys = composite_primary(ctx, table);
     }
     reference_one_of(generator, ctx, table, keys, |_| {});
@@ -295,7 +255,7 @@ fn build_cross_type<C: Capabilities>(
         .filter(|key| {
             key.columns
                 .iter()
-                .any(|(_, data_type)| can_cross_type(policy.dialect, *data_type))
+                .any(|(_, data_type)| can_cross_type(*data_type))
         })
         .collect();
     if policy.avoids(gap) {
@@ -321,19 +281,6 @@ fn build_deferred_child<C: Capabilities>(
     reference_one_of(generator, ctx, table, keys, |options| {
         options.deferred = true;
     });
-}
-
-/// PostgreSQL only. Reference a key of a table in another schema.
-fn build_cross_schema<C: Capabilities>(
-    generator: &SqlGen<C>,
-    ctx: &mut Context,
-    table: &mut NewTable,
-) {
-    let keys: Vec<ParentKey> = parent_key_candidates(generator, ctx, table)
-        .into_iter()
-        .filter(|key| key.database.as_deref() != table.database)
-        .collect();
-    reference_one_of(generator, ctx, table, keys, |_| {});
 }
 
 /// Declare a foreign key of `table` to one of `keys`, picked with the RNG,
@@ -398,13 +345,9 @@ fn delete_actions_of_children(schema: &Schema, key: &ParentKey) -> Vec<FkAction>
 }
 
 /// Add a UNIQUE constraint on two columns of `table`.
-fn add_composite_unique<C: Capabilities>(
-    generator: &SqlGen<C>,
-    ctx: &mut Context,
-    table: &mut NewTable,
-) {
+fn add_composite_unique(ctx: &mut Context, table: &mut NewTable) {
     while key_eligible_columns(table).len() < 2 {
-        add_integer_column(generator, ctx, table);
+        add_integer_column(ctx, table);
     }
     let eligible = key_eligible_columns(table);
     let key = ctx.subsequence(&eligible, 2..=2);
@@ -414,11 +357,7 @@ fn add_composite_unique<C: Capabilities>(
 /// Replace the single-column primary key of `table` with a PRIMARY KEY
 /// constraint on that column and another one, in table order. SQLite then
 /// has no INTEGER PRIMARY KEY (rowid alias) column.
-fn make_composite_primary_key<C: Capabilities>(
-    generator: &SqlGen<C>,
-    ctx: &mut Context,
-    table: &mut NewTable,
-) {
+fn make_composite_primary_key(ctx: &mut Context, table: &mut NewTable) {
     let Some(first) = table.columns.iter().position(|c| c.primary_key) else {
         return;
     };
@@ -430,7 +369,7 @@ fn make_composite_primary_key<C: Capabilities>(
             .collect()
     };
     if others(table).is_empty() {
-        add_integer_column(generator, ctx, table);
+        add_integer_column(ctx, table);
     }
     let others = others(table);
     let Some(second) = ctx.choose(&others).cloned() else {
@@ -454,22 +393,13 @@ fn key_eligible_columns(table: &NewTable) -> Vec<String> {
 }
 
 /// Add a plain INTEGER column to `table`, for a key that lacks columns.
-fn add_integer_column<C: Capabilities>(
-    generator: &SqlGen<C>,
-    ctx: &mut Context,
-    table: &mut NewTable,
-) {
-    let policy = generator.policy();
+fn add_integer_column(ctx: &mut Context, table: &mut NewTable) {
     let name = ctx.gen_unique_name("col", &table.col_names);
     table.col_names.insert(name.clone());
-    let type_name = match policy.dialect {
-        Dialect::Sqlite => None,
-        Dialect::Postgres => choose_pg_type_name(ctx, DataType::Integer, policy),
-    };
     table.columns.push(ColumnDefStmt {
         name,
         data_type: DataType::Integer,
-        type_name,
+        type_name: None,
         primary_key: false,
         not_null: false,
         unique: false,
@@ -484,14 +414,13 @@ fn add_integer_column<C: Capabilities>(
 mod tests {
     use super::*;
     use crate::ast::{CreateTableStmt, Stmt, TriggerStmt};
-    use crate::generate::stmt::pg_format_type;
     use crate::known_gap::AvoidedGaps;
     use crate::policy::{Policy, StmtWeights};
     use crate::schema::{ColumnDef, ForeignKey, Table, Trigger};
     use crate::{Full, SchemaBuilder};
 
     /// The table that `stmt` creates, as introspection would report it.
-    fn table_from_create(stmt: &CreateTableStmt, dialect: Dialect) -> Table {
+    fn table_from_create(stmt: &CreateTableStmt) -> Table {
         let (database, name) = match stmt.table.split_once('.') {
             Some((database, name)) => (Some(database.to_string()), name),
             None if stmt.temporary.is_some() => (Some("temp".to_string()), stmt.table.as_str()),
@@ -516,9 +445,6 @@ mod tests {
                 if c.unique {
                     column = column.unique();
                 }
-                if let (Dialect::Postgres, Some(type_name)) = (dialect, c.type_name) {
-                    column = column.declared_type(pg_format_type(type_name));
-                }
                 column
             })
             .collect();
@@ -527,10 +453,7 @@ mod tests {
         let foreign_key =
             |columns: Vec<String>, references: &crate::ast::ForeignKeyClause| ForeignKey {
                 columns,
-                parent_database: match dialect {
-                    Dialect::Sqlite => database.clone(),
-                    Dialect::Postgres => references.parent_schema.clone(),
-                },
+                parent_database: database.clone(),
                 parent_table: references.parent_table.clone(),
                 parent_columns: references.parent_columns.clone(),
                 on_delete: references.on_delete.unwrap_or(FkAction::NoAction),
@@ -563,14 +486,8 @@ mod tests {
     /// Generate `count` CREATE TABLE, DROP TABLE and CREATE TRIGGER
     /// statements with foreign keys on, apply them to a schema, and return
     /// the shapes that the run must reach and that the schema never had.
-    fn unreached_shapes(
-        dialect: Dialect,
-        avoided_gaps: AvoidedGaps,
-        seed: u64,
-        count: usize,
-    ) -> Vec<FkShape> {
+    fn unreached_shapes(avoided_gaps: AvoidedGaps, seed: u64, count: usize) -> Vec<FkShape> {
         let mut policy = Policy::default()
-            .with_dialect(dialect)
             .with_foreign_keys()
             .with_stmt_weights(StmtWeights {
                 select: 0,
@@ -580,19 +497,16 @@ mod tests {
                 ..StmtWeights::select_only()
             });
         policy.avoided_gaps = avoided_gaps;
-        let mut schema = match dialect {
-            Dialect::Sqlite => SchemaBuilder::new().database("temp").database("aux"),
-            Dialect::Postgres => SchemaBuilder::new().database("auth").database("billing"),
-        }
-        .build();
-        let mut unreached = FkShape::applying_to(policy.dialect);
+        let mut schema = SchemaBuilder::new()
+            .database("temp")
+            .database("aux")
+            .build();
+        let mut unreached = FkShape::all();
         let mut ctx = Context::new_with_seed(seed);
         for _ in 0..count {
             let generator: SqlGen<Full> = SqlGen::new(schema.clone(), policy.clone());
             match generator.statement(&mut ctx) {
-                Ok(Stmt::CreateTable(stmt)) => {
-                    schema.tables.push(table_from_create(&stmt, dialect))
-                }
+                Ok(Stmt::CreateTable(stmt)) => schema.tables.push(table_from_create(&stmt)),
                 Ok(Stmt::DropTable(stmt)) => {
                     schema.tables.retain(|t| t.qualified_name() != stmt.table);
                 }
@@ -618,24 +532,19 @@ mod tests {
                     "seed {seed}: expected CREATE TABLE, DROP TABLE or CREATE TRIGGER, got {other:?}"
                 ),
             }
-            unreached.retain(|shape| !shape.is_present(&schema, dialect));
+            unreached.retain(|shape| !shape.is_present(&schema));
         }
         unreached
     }
 
     #[test]
     fn every_required_shape_is_built_within_a_bounded_number_of_statements() {
-        let runs = [
-            (Dialect::Sqlite, AvoidedGaps::all()),
-            (Dialect::Sqlite, AvoidedGaps::none()),
-            (Dialect::Postgres, AvoidedGaps::all()),
-        ];
-        for (dialect, avoided_gaps) in runs {
+        for avoided_gaps in [AvoidedGaps::all(), AvoidedGaps::none()] {
             for seed in 0..10 {
-                let unreached = unreached_shapes(dialect, avoided_gaps.clone(), seed, 30);
+                let unreached = unreached_shapes(avoided_gaps.clone(), seed, 30);
                 assert!(
                     unreached.is_empty(),
-                    "{dialect:?}, seed {seed}: never reached {unreached:?}"
+                    "seed {seed}: never reached {unreached:?}"
                 );
             }
         }

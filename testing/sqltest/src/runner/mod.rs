@@ -9,7 +9,6 @@ use crate::snapshot::{SnapshotInfo, SnapshotManager, SnapshotResult, SnapshotUpd
 use async_trait::async_trait;
 use futures::FutureExt;
 use futures::stream::{FuturesUnordered, StreamExt};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -42,8 +41,6 @@ pub struct RunOptions {
     backend_type: Backend,
     /// Whether this is the sqlite CLI backend
     backend_is_sqlite: bool,
-    /// Whether the errors of the backend have a SQLSTATE (used by tests)
-    backend_reports_sqlstate: bool,
     /// Snapshot update mode (used by snapshots)
     snapshot_update_mode: SnapshotUpdateMode,
     /// Path to binary used for cross-checking integrity (None = disabled)
@@ -67,12 +64,6 @@ trait Runnable: Clone + Send + 'static {
     /// Check if this test should be skipped due to additional conditions (e.g., capabilities)
     /// Returns Some(reason) if should skip, None if can proceed
     fn check_skip_conditions(&self, options: &RunOptions) -> Option<String>;
-
-    /// Check that the backend can evaluate this item.
-    /// Returns Some(reason) if it cannot. The item then fails with an error instead of a skip.
-    fn check_backend_support(&self, _options: &RunOptions) -> Option<String> {
-        None
-    }
 
     /// Whether this test expects an error outcome (skip cross-check for these).
     fn expects_error(&self) -> bool {
@@ -128,27 +119,6 @@ impl Runnable for TestCase {
         None
     }
 
-    fn check_backend_support(&self, options: &RunOptions) -> Option<String> {
-        if self.gap.is_some()
-            && !matches!(options.backend_type, Backend::Tursopg | Backend::Postgres)
-        {
-            return Some(format!(
-                "@compat-gap tests record differences between tursopg and PostgreSQL and run only on \
-                 the tursopg and postgres backends, not on the {} backend",
-                options.backend_type
-            ));
-        }
-        let expectation = self.expectations.for_backend(options.backend_type);
-        if expectation.sqlstate().is_some() && !options.backend_reports_sqlstate {
-            return Some(format!(
-                "@sqlstate needs a backend whose errors have a SQLSTATE (tursopg or postgres), \
-                 and the errors of the {} backend have none",
-                options.backend_type
-            ));
-        }
-        None
-    }
-
     fn expects_error(&self) -> bool {
         matches!(self.expectations.default, Expectation::Error { .. })
     }
@@ -169,71 +139,12 @@ impl Runnable for TestCase {
         // Tests use only the first (and only) result
         assert!(results.len() == 1);
         let result = results.first().unwrap();
-        if self.gap.is_some() && options.backend_type == Backend::Tursopg {
-            return evaluate_gap_test(self, result);
-        }
         let expectation = self.expectations.for_backend(options.backend_type);
         let comparison = compare(result, expectation);
         match comparison {
             ComparisonResult::Match => TestOutcome::Passed,
             ComparisonResult::Mismatch { reason } => TestOutcome::Failed { reason },
         }
-    }
-}
-
-/// The message of a gap test that tursopg now answers like PostgreSQL.
-const GAP_FIXED: &str = "gap fixed: remove @compat-gap and the expect @tursopg override";
-
-/// Evaluates a gap test on the tursopg backend. The PostgreSQL answer is
-/// checked first, so that a fixed gap fails the run instead of passing as a
-/// known gap. Both failure messages name the tursopg and the PostgreSQL
-/// answer.
-fn evaluate_gap_test(test: &TestCase, result: &QueryResult) -> TestOutcome {
-    let label = test
-        .gap
-        .as_deref()
-        .expect("evaluate_gap_test runs only for @compat-gap tests");
-    let actual = crate::gap::describe_result(result);
-    let postgres = crate::gap::describe_expectation(&test.expectations.default);
-    // The default error block may hold the PostgreSQL message, which only the
-    // postgres backend checks. tursopg fixes an error gap when it returns the
-    // PostgreSQL SQLSTATE, whatever its message.
-    let reference = match &test.expectations.default {
-        Expectation::Error { sqlstate, .. } => Cow::Owned(Expectation::Error {
-            sqlstate: sqlstate.clone(),
-            pattern: None,
-        }),
-        expectation => Cow::Borrowed(expectation),
-    };
-    if compare(result, &reference).is_match() {
-        let message_note = if compare(result, &test.expectations.default).is_match() {
-            ""
-        } else {
-            "\ntursopg returns the PostgreSQL SQLSTATE with another message: keep an \
-             `expect @tursopg error` block with the same @sqlstate and the tursopg message"
-        };
-        return TestOutcome::Failed {
-            reason: format!(
-                "{GAP_FIXED}\n{label}: tursopg returns {actual}, PostgreSQL returns {postgres}{message_note}"
-            ),
-        };
-    }
-    let tursopg = test
-        .expectations
-        .overrides
-        .get(&Backend::Tursopg)
-        .expect("the gap lints reject a @compat-gap test without an `expect @tursopg` block");
-    match compare(result, tursopg) {
-        ComparisonResult::Match => TestOutcome::Passed,
-        ComparisonResult::Mismatch { reason } => TestOutcome::Failed {
-            reason: format!(
-                "known gap {label}: tursopg returns {actual}, PostgreSQL returns {postgres}, \
-                 recorded tursopg answer {recorded}; tursopg gives neither the PostgreSQL answer \
-                 nor the recorded gap answer (the comparison below is against the \
-                 `expect @tursopg` block)\n{reason}",
-                recorded = crate::gap::describe_expectation(tursopg),
-            ),
-        },
     }
 }
 
@@ -565,7 +476,6 @@ async fn run_single<B: SqlBackend, R: Runnable>(
                 None => true, // Unconditional skip
                 Some(SkipCondition::Mvcc) => options.mvcc,
                 Some(SkipCondition::Sqlite) => options.backend_is_sqlite,
-                Some(SkipCondition::Postgres) => options.backend_type == Backend::Postgres,
                 Some(SkipCondition::Debug) => cfg!(debug_assertions),
             };
             if should_skip {
@@ -588,16 +498,6 @@ async fn run_single<B: SqlBackend, R: Runnable>(
                 file: options.file_path,
                 database: options.db_config,
                 outcome: TestOutcome::Skipped { reason },
-                duration: start.elapsed(),
-            };
-        }
-
-        if let Some(message) = test.check_backend_support(&options) {
-            return TestResult {
-                name: test.name().to_string(),
-                file: options.file_path,
-                database: options.db_config,
-                outcome: TestOutcome::Error { message },
                 duration: start.elapsed(),
             };
         }
@@ -777,12 +677,9 @@ impl LoadedTests {
 ///
 /// This function handles:
 /// - Resolving directories (globbing for .sqltest files)
-/// - Reading and parsing each file, running `lint` on each test
+/// - Reading and parsing each file,
 /// - Collecting parse errors separately for reporting
-pub async fn load_test_files(
-    paths: &[PathBuf],
-    lint: crate::parser::TestLint<'_>,
-) -> Result<LoadedTests, BackendError> {
+pub async fn load_test_files(paths: &[PathBuf]) -> Result<LoadedTests, BackendError> {
     let mut files = Vec::new();
     let mut errors = Vec::new();
 
@@ -796,7 +693,7 @@ pub async fn load_test_files(
             {
                 match entry {
                     Ok(file_path) => {
-                        load_single_file(&file_path, lint, &mut files, &mut errors).await;
+                        load_single_file(&file_path, &mut files, &mut errors).await;
                     }
                     Err(e) => {
                         return Err(BackendError::Execute(format!("glob error: {e}")));
@@ -804,7 +701,7 @@ pub async fn load_test_files(
                 }
             }
         } else if path.is_file() {
-            load_single_file(path, lint, &mut files, &mut errors).await;
+            load_single_file(path, &mut files, &mut errors).await;
         }
     }
 
@@ -813,18 +710,16 @@ pub async fn load_test_files(
 
 async fn load_single_file(
     path: &PathBuf,
-    lint: crate::parser::TestLint<'_>,
     files: &mut Vec<(PathBuf, TestFile)>,
     errors: &mut Vec<FileResult>,
 ) {
     match tokio::fs::read_to_string(path).await {
-        Ok(content) => match crate::parser::parse_with_lint(&content, lint) {
+        Ok(content) => match crate::parser::parse(&content) {
             Ok(test_file) => {
                 files.push((path.clone(), test_file));
             }
             Err(e) => {
                 errors.push(FileResult {
-                    file: path.clone(),
                     results: vec![TestResult {
                         name: "parse".to_string(),
                         file: path.clone(),
@@ -843,7 +738,6 @@ async fn load_single_file(
         },
         Err(e) => {
             errors.push(FileResult {
-                file: path.clone(),
                 results: vec![TestResult {
                     name: "read".to_string(),
                     file: path.clone(),
@@ -936,8 +830,6 @@ impl TestOutcome {
 /// Result of running all tests in a file
 #[derive(Debug)]
 pub struct FileResult {
-    /// Source file path
-    pub(crate) file: PathBuf,
     /// Individual test results
     pub(crate) results: Vec<TestResult>,
     /// Total duration
@@ -1139,7 +1031,6 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
                     backend_capabilities: backend_capabilities.clone(),
                     backend_type,
                     backend_is_sqlite: self.backend.is_sqlite(),
-                    backend_reports_sqlstate: self.backend.reports_sqlstate(),
                     // Tests don't use snapshots, but we still need the field
                     snapshot_update_mode: SnapshotUpdateMode::No,
                     cross_check_binary: self.config.cross_check_binary.clone(),
@@ -1213,7 +1104,6 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
                     backend_capabilities: backend_capabilities.clone(),
                     backend_type,
                     backend_is_sqlite: self.backend.is_sqlite(),
-                    backend_reports_sqlstate: self.backend.reports_sqlstate(),
                     snapshot_update_mode: self.config.snapshot_update_mode,
                     cross_check_binary: self.config.cross_check_binary.clone(),
                     verify_materialized_views: false,
@@ -1272,7 +1162,6 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
                         backend_capabilities: backend_capabilities.clone(),
                         backend_type,
                         backend_is_sqlite: self.backend.is_sqlite(),
-                        backend_reports_sqlstate: self.backend.reports_sqlstate(),
                         snapshot_update_mode: self.config.snapshot_update_mode,
                         cross_check_binary: self.config.cross_check_binary.clone(),
                         verify_materialized_views: false,
@@ -1325,7 +1214,6 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
         }
 
         Ok(FileResult {
-            file: path.to_path_buf(),
             results,
             duration: start.elapsed(),
         })
@@ -1345,7 +1233,7 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
     where
         F: FnMut(&TestResult),
     {
-        let loaded = load_test_files(paths, &crate::parser::reject_compat_gap).await?;
+        let loaded = load_test_files(paths).await?;
         self.run_loaded_tests(loaded, on_result).await
     }
 
@@ -1449,9 +1337,8 @@ impl<B: SqlBackend + 'static> TestRunner<B> {
         let mut all_results = loaded.errors;
         let total_duration = start.elapsed();
 
-        for (path, results) in results_by_file {
+        for results in results_by_file.into_values() {
             all_results.push(FileResult {
-                file: path,
                 results,
                 duration: total_duration, // Approximate - all ran in parallel
             });
@@ -1704,70 +1591,17 @@ expect {
     }
 
     #[tokio::test]
-    async fn skip_if_postgres_skips_only_on_the_postgres_backend() {
-        let file = crate::parser::parse(
-            r#"
-@database :memory:
-
-@skip-if postgres "EXPLAIN shows the Turso query plan"
-test select-1 {
-    SELECT 1;
-}
-expect {
-    1
-}
-"#,
-        )
-        .unwrap();
-
-        for backend_type in Backend::ALL.iter().copied() {
-            let options = RunOptions {
-                file_path: PathBuf::from("skip.sqltest"),
-                db_config: file.databases[0].clone(),
-                setups: file.setups.clone(),
-                mvcc: false,
-                global_skip: file.global_skip.clone(),
-                global_requires: file.global_requires.clone(),
-                backend_capabilities: HashSet::new(),
-                backend_type,
-                backend_is_sqlite: false,
-                backend_reports_sqlstate: false,
-                snapshot_update_mode: SnapshotUpdateMode::No,
-                cross_check_binary: None,
-                verify_materialized_views: false,
-            };
-            let backend = Arc::new(OneRowBackend { backend_type });
-            let result = run_single(backend, file.tests[0].clone(), options).await;
-            match backend_type {
-                Backend::Postgres => assert!(
-                    matches!(
-                        &result.outcome,
-                        TestOutcome::Skipped { reason } if reason == "EXPLAIN shows the Turso query plan"
-                    ),
-                    "{:?}",
-                    result.outcome
-                ),
-                _ => assert!(
-                    matches!(result.outcome, TestOutcome::Passed),
-                    "{backend_type}: {:?}",
-                    result.outcome
-                ),
-            }
-        }
-    }
-
-    #[tokio::test]
     async fn setup_for_one_backend_runs_only_on_that_backend() {
         let file = crate::parser::parse(
             r#"
 @database :memory:
 
-@backend postgres
-setup postgres_functions {
-    CREATE FUNCTION one() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+@backend js
+setup js_only {
+    CREATE TABLE one (x);
 }
 
-@setup postgres_functions
+@setup js_only
 test select-1 {
     SELECT 1;
 }
@@ -1789,7 +1623,6 @@ expect {
                 backend_capabilities: HashSet::new(),
                 backend_type,
                 backend_is_sqlite: false,
-                backend_reports_sqlstate: false,
                 snapshot_update_mode: SnapshotUpdateMode::No,
                 cross_check_binary: None,
                 verify_materialized_views: false,
@@ -1797,10 +1630,10 @@ expect {
             let backend = Arc::new(SetupFailsBackend { backend_type });
             let result = run_single(backend, file.tests[0].clone(), options).await;
             match backend_type {
-                Backend::Postgres => assert!(
+                Backend::Js => assert!(
                     matches!(
                         &result.outcome,
-                        TestOutcome::Error { message } if message.starts_with("setup 'postgres_functions' failed")
+                        TestOutcome::Error { message } if message.starts_with("setup 'js_only' failed")
                     ),
                     "{:?}",
                     result.outcome
@@ -1811,120 +1644,6 @@ expect {
                     result.outcome
                 ),
             }
-        }
-    }
-
-    #[tokio::test]
-    async fn sqlstate_is_rejected_on_backends_whose_errors_have_none() {
-        let file = crate::parser::parse(
-            r#"
-@database :memory:
-
-test missing-table {
-    SELECT * FROM missing;
-}
-@sqlstate 42P01
-expect error {
-}
-"#,
-        )
-        .unwrap();
-
-        for reports_sqlstate in [false, true] {
-            let backend = Arc::new(MissingTableBackend { reports_sqlstate });
-            let options = RunOptions {
-                file_path: PathBuf::from("sqlstate.sqltest"),
-                db_config: file.databases[0].clone(),
-                setups: file.setups.clone(),
-                mvcc: false,
-                global_skip: file.global_skip.clone(),
-                global_requires: file.global_requires.clone(),
-                backend_capabilities: HashSet::new(),
-                backend_type: backend.backend_type(),
-                backend_is_sqlite: false,
-                backend_reports_sqlstate: backend.reports_sqlstate(),
-                snapshot_update_mode: SnapshotUpdateMode::No,
-                cross_check_binary: None,
-                verify_materialized_views: false,
-            };
-            let result = run_single(backend, file.tests[0].clone(), options).await;
-            if reports_sqlstate {
-                assert!(
-                    matches!(result.outcome, TestOutcome::Passed),
-                    "{:?}",
-                    result.outcome
-                );
-            } else {
-                assert!(
-                    matches!(
-                        &result.outcome,
-                        TestOutcome::Error { message } if message.starts_with("@sqlstate needs a backend")
-                    ),
-                    "{:?}",
-                    result.outcome
-                );
-            }
-        }
-    }
-
-    /// A backend whose every query fails because a table is missing.
-    struct MissingTableBackend {
-        reports_sqlstate: bool,
-    }
-
-    #[async_trait]
-    impl SqlBackend for MissingTableBackend {
-        fn name(&self) -> &str {
-            "missing-table"
-        }
-
-        fn backend_type(&self) -> Backend {
-            if self.reports_sqlstate {
-                Backend::Tursopg
-            } else {
-                Backend::Rust
-            }
-        }
-
-        fn capabilities(&self) -> HashSet<Capability> {
-            HashSet::new()
-        }
-
-        fn reports_sqlstate(&self) -> bool {
-            self.reports_sqlstate
-        }
-
-        async fn create_database(
-            &self,
-            _config: &DatabaseConfig,
-        ) -> Result<Box<dyn crate::backends::DatabaseInstance>, BackendError> {
-            Ok(Box::new(MissingTableDatabase {
-                reports_sqlstate: self.reports_sqlstate,
-            }))
-        }
-    }
-
-    struct MissingTableDatabase {
-        reports_sqlstate: bool,
-    }
-
-    #[async_trait]
-    impl crate::backends::DatabaseInstance for MissingTableDatabase {
-        async fn execute(&mut self, _sql: &str) -> Result<QueryResult, BackendError> {
-            if self.reports_sqlstate {
-                Ok(QueryResult::error_with_sqlstate(
-                    "relation \"missing\" does not exist",
-                    Some("42P01".to_string()),
-                ))
-            } else {
-                Ok(QueryResult::error("no such table: missing"))
-            }
-        }
-
-        async fn close(
-            self: Box<Self>,
-        ) -> Result<crate::backends::DatabaseFileHandle, BackendError> {
-            Ok(crate::backends::DatabaseFileHandle::none())
         }
     }
 
@@ -2012,224 +1731,6 @@ expect error {
             self: Box<Self>,
         ) -> Result<crate::backends::DatabaseFileHandle, BackendError> {
             Ok(crate::backends::DatabaseFileHandle::none())
-        }
-    }
-}
-
-#[cfg(test)]
-mod gap_tests {
-    use super::*;
-
-    const GAP_TEST: &str = r#"@database :memory:
-
-@compat-gap "type:bool"
-test g {
-    SELECT true;
-}
-expect {
-    t
-}
-expect @tursopg {
-    1
-}
-"#;
-
-    fn gap_test() -> TestCase {
-        crate::gap::parse_with_gap_lints(GAP_TEST)
-            .unwrap()
-            .tests
-            .remove(0)
-    }
-
-    fn options(backend_type: Backend) -> RunOptions {
-        RunOptions {
-            file_path: PathBuf::from("g.sqltest"),
-            db_config: DatabaseConfig {
-                location: DatabaseLocation::Memory,
-                readonly: false,
-            },
-            setups: HashMap::new(),
-            mvcc: false,
-            global_skip: Vec::new(),
-            global_requires: Vec::new(),
-            backend_capabilities: HashSet::new(),
-            backend_type,
-            backend_is_sqlite: false,
-            backend_reports_sqlstate: true,
-            snapshot_update_mode: SnapshotUpdateMode::No,
-            cross_check_binary: None,
-            verify_materialized_views: false,
-        }
-    }
-
-    fn rows(value: &str) -> QueryResult {
-        QueryResult {
-            rows: vec![vec![value.to_string()]],
-            error: None,
-            sqlstate: None,
-        }
-    }
-
-    async fn outcome(backend_type: Backend, result: QueryResult) -> TestOutcome {
-        gap_test()
-            .evaluate_results(vec![result], &options(backend_type))
-            .await
-    }
-
-    #[tokio::test]
-    async fn tursopg_with_the_recorded_gap_answer_passes() {
-        assert!(matches!(
-            outcome(Backend::Tursopg, rows("1")).await,
-            TestOutcome::Passed
-        ));
-    }
-
-    #[tokio::test]
-    async fn tursopg_with_the_postgres_answer_fails_as_gap_fixed() {
-        match outcome(Backend::Tursopg, rows("t")).await {
-            TestOutcome::Failed { reason } => {
-                assert!(reason.starts_with(GAP_FIXED), "{reason}");
-                assert!(
-                    reason.contains("type:bool: tursopg returns t, PostgreSQL returns t"),
-                    "{reason}"
-                );
-            }
-            other => panic!("expected a failure, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn tursopg_with_another_answer_fails() {
-        match outcome(Backend::Tursopg, rows("2")).await {
-            TestOutcome::Failed { reason } => {
-                assert!(
-                    reason.contains(
-                        "known gap type:bool: tursopg returns 2, PostgreSQL returns t, \
-                         recorded tursopg answer 1"
-                    ),
-                    "{reason}"
-                )
-            }
-            other => panic!("expected a failure, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn postgres_checks_the_default_block() {
-        assert!(matches!(
-            outcome(Backend::Postgres, rows("t")).await,
-            TestOutcome::Passed
-        ));
-        assert!(matches!(
-            outcome(Backend::Postgres, rows("1")).await,
-            TestOutcome::Failed { .. }
-        ));
-    }
-
-    /// A gap test whose PostgreSQL answer is an error with a message.
-    const ERROR_GAP_TEST: &str = r#"@database :memory:
-
-@compat-gap "type:int4"
-test e {
-    SELECT 'x'::int4;
-}
-@sqlstate 22P02
-expect error {
-    invalid input syntax
-}
-expect @tursopg {
-    0
-}
-"#;
-
-    fn error(sqlstate: &str, message: &str) -> QueryResult {
-        QueryResult {
-            rows: Vec::new(),
-            error: Some(message.to_string()),
-            sqlstate: Some(sqlstate.to_string()),
-        }
-    }
-
-    async fn error_gap_outcome(backend_type: Backend, result: QueryResult) -> TestOutcome {
-        crate::gap::parse_with_gap_lints(ERROR_GAP_TEST)
-            .unwrap()
-            .tests
-            .remove(0)
-            .evaluate_results(vec![result], &options(backend_type))
-            .await
-    }
-
-    #[tokio::test]
-    async fn tursopg_fixes_an_error_gap_with_the_postgres_sqlstate_and_any_message() {
-        match error_gap_outcome(Backend::Tursopg, error("22P02", "invalid input syntax")).await {
-            TestOutcome::Failed { reason } => {
-                assert!(reason.starts_with(GAP_FIXED), "{reason}");
-                assert!(!reason.contains("another message"), "{reason}");
-            }
-            other => panic!("expected a failure, got {other:?}"),
-        }
-        match error_gap_outcome(Backend::Tursopg, error("22P02", "bad integer")).await {
-            TestOutcome::Failed { reason } => {
-                assert!(reason.starts_with(GAP_FIXED), "{reason}");
-                assert!(reason.contains("another message"), "{reason}");
-            }
-            other => panic!("expected a failure, got {other:?}"),
-        }
-        assert!(matches!(
-            error_gap_outcome(Backend::Tursopg, rows("0")).await,
-            TestOutcome::Passed
-        ));
-    }
-
-    #[tokio::test]
-    async fn postgres_checks_the_message_of_an_error_gap() {
-        assert!(matches!(
-            error_gap_outcome(Backend::Postgres, error("22P02", "invalid input syntax")).await,
-            TestOutcome::Passed
-        ));
-        assert!(matches!(
-            error_gap_outcome(Backend::Postgres, error("22P02", "bad integer")).await,
-            TestOutcome::Failed { .. }
-        ));
-    }
-
-    #[tokio::test]
-    async fn tursopg_checks_the_message_of_its_error_gap_block() {
-        let test = crate::gap::parse_with_gap_lints(
-            "@database :memory:\n\n@compat-gap \"function:f\"\ntest e {\n    SELECT f();\n}\nexpect {\n    1\n}\n@sqlstate 0A000\nexpect @tursopg error {\n    f is not supported\n}\n",
-        )
-        .unwrap()
-        .tests
-        .remove(0);
-        let options = options(Backend::Tursopg);
-        assert!(matches!(
-            test.evaluate_results(vec![error("0A000", "f is not supported")], &options)
-                .await,
-            TestOutcome::Passed
-        ));
-        assert!(matches!(
-            test.evaluate_results(vec![error("0A000", "something else")], &options)
-                .await,
-            TestOutcome::Failed { .. }
-        ));
-    }
-
-    #[test]
-    fn gap_test_is_an_error_on_sqlite_backends() {
-        let test = gap_test();
-        assert!(
-            test.check_backend_support(&options(Backend::Tursopg))
-                .is_none()
-        );
-        assert!(
-            test.check_backend_support(&options(Backend::Postgres))
-                .is_none()
-        );
-        for backend in [Backend::Rust, Backend::Cli, Backend::Js] {
-            let error = test
-                .check_backend_support(&options(backend))
-                .expect("a @compat-gap test must not run on a SQLite backend");
-            assert!(error.contains("@compat-gap"), "{error}");
         }
     }
 }

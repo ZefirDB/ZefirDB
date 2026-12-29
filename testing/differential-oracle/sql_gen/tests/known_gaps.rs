@@ -1,26 +1,18 @@
 //! Each avoided known gap keeps its construct out of the generated SQL, and
 //! the construct comes back when nothing is avoided.
 
-use sql_gen::ast::{AlterTableAction, CreateTableStmt, ForeignKeyClause, Stmt, TableConstraint};
+use sql_gen::ast::{CreateTableStmt, ForeignKeyClause, Stmt, TableConstraint};
 use sql_gen::generate::stmt::{
-    PG_MAX_IDENTIFIER_BYTES, generate_alter_table, generate_create_index, generate_create_table,
-    generate_create_trigger, generate_drop_table, generate_statement,
+    generate_create_index, generate_create_table, generate_create_trigger, generate_drop_table,
+    generate_statement,
 };
-use sql_gen::generate::typed::pg_type_name;
 use sql_gen::schema::Trigger;
 use sql_gen::{
-    AvoidedGaps, ColumnDef, Context, DataType, Dialect, FkAction, ForeignKey, Full, Index,
-    KnownGap, Policy, Schema, SchemaBuilder, SqlGen, StmtWeights, Table,
+    AvoidedGaps, ColumnDef, Context, DataType, FkAction, ForeignKey, Full, Index, KnownGap, Policy,
+    Schema, SchemaBuilder, SqlGen, StmtWeights, Table,
 };
 
 const SEEDS: std::ops::Range<u64> = 0..300;
-
-fn postgres(avoided: AvoidedGaps) -> Policy {
-    Policy {
-        avoided_gaps: avoided,
-        ..Policy::default().with_dialect(Dialect::Postgres)
-    }
-}
 
 /// Generate one statement with `generate` for every seed, and return the
 /// statements with the number of changes that avoiding `gap` made.
@@ -81,142 +73,6 @@ fn parent_and_child() -> Schema {
             vec!["indexed".to_string()],
         ))
         .build()
-}
-
-fn alter_policy(avoided: AvoidedGaps, add_column: u32, drop_column: u32) -> Policy {
-    let mut policy = postgres(avoided);
-    let weights = &mut policy.alter_table_config.action_weights;
-    weights.rename_table = 0;
-    weights.rename_column = 0;
-    weights.add_column = add_column;
-    weights.drop_column = drop_column;
-    policy.alter_table_config.not_null_probability = 0.5;
-    policy
-}
-
-#[test]
-fn added_columns_are_nullable_while_the_gap_is_avoided() {
-    let not_null_columns = |avoided| {
-        let (statements, count) = generate_all(
-            &parent_and_child(),
-            alter_policy(avoided, 1, 0),
-            KnownGap::TursopgRefusesAddColumnNotNull,
-            generate_alter_table,
-        );
-        let not_null = statements
-            .iter()
-            .filter(|stmt| {
-                matches!(stmt, Stmt::AlterTable(alter)
-                    if matches!(&alter.action, AlterTableAction::AddColumn(column) if column.not_null))
-            })
-            .count();
-        (not_null, count)
-    };
-    let (not_null, count) = not_null_columns(AvoidedGaps::all());
-    assert_eq!(not_null, 0);
-    assert!(count > 0);
-    assert!(not_null_columns(AvoidedGaps::none()).0 > 0);
-}
-
-#[test]
-fn constrained_columns_are_not_dropped_while_the_gap_is_avoided() {
-    let constrained_drops = |avoided| {
-        let (statements, count) = generate_all(
-            &parent_and_child(),
-            alter_policy(avoided, 0, 1),
-            KnownGap::TursopgRefusesDropConstrainedColumn,
-            generate_alter_table,
-        );
-        let drops = statements
-            .iter()
-            .filter(|stmt| {
-                matches!(stmt, Stmt::AlterTable(alter) if matches!(
-                    &alter.action,
-                    AlterTableAction::DropColumn(column)
-                        if ["code", "indexed", "parent_id"].contains(&column.as_str())
-                ))
-            })
-            .count();
-        (drops, count)
-    };
-    let (drops, count) = constrained_drops(AvoidedGaps::all());
-    assert_eq!(drops, 0);
-    assert!(count > 0);
-    assert!(constrained_drops(AvoidedGaps::none()).0 > 0);
-}
-
-#[test]
-fn index_names_fit_postgres_identifiers_while_the_gap_is_avoided() {
-    let long_name = format!("tbl_{}", "x".repeat(PG_MAX_IDENTIFIER_BYTES - 8));
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            long_name,
-            vec![ColumnDef::new("id", DataType::Integer).primary_key()],
-        ))
-        .build();
-    let longest_name = |avoided| {
-        let (statements, count) = generate_all(
-            &schema,
-            postgres(avoided),
-            KnownGap::TursopgKeepsLongIdentifiers,
-            generate_create_index,
-        );
-        let longest = statements
-            .iter()
-            .filter_map(|stmt| match stmt {
-                Stmt::CreateIndex(index) => Some(index.name.len()),
-                _ => None,
-            })
-            .max()
-            .unwrap_or(0);
-        (longest, count)
-    };
-    let (longest, count) = longest_name(AvoidedGaps::all());
-    assert!(longest <= PG_MAX_IDENTIFIER_BYTES, "{longest}");
-    assert!(count > 0);
-    assert!(longest_name(AvoidedGaps::none()).0 > PG_MAX_IDENTIFIER_BYTES);
-}
-
-#[test]
-fn functions_missing_in_tursopg_are_not_called_while_the_gap_is_avoided() {
-    const MISSING: [&str; 6] = [
-        "initcap(",
-        "md5(",
-        "left(",
-        "right(",
-        "bool_and(",
-        "bool_or(",
-    ];
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            "t",
-            vec![
-                ColumnDef::new("id", DataType::Integer).primary_key(),
-                ColumnDef::new("name", DataType::Text),
-                ColumnDef::new("flag", DataType::Boolean),
-            ],
-        ))
-        .build();
-    let missing_calls = |avoided| {
-        let mut policy = postgres(avoided);
-        policy.select_config.group_by_probability = 0.5;
-        let (statements, count) = generate_all(
-            &schema,
-            policy,
-            KnownGap::TursopgMissingFunctions,
-            |generator, ctx| generator.select_stmt(ctx),
-        );
-        let calls = statements
-            .iter()
-            .map(|stmt| stmt.to_string())
-            .filter(|sql| MISSING.iter().any(|name| sql.contains(name)))
-            .count();
-        (calls, count)
-    };
-    let (calls, count) = missing_calls(AvoidedGaps::all());
-    assert_eq!(calls, 0);
-    assert!(count > 0);
-    assert!(missing_calls(AvoidedGaps::none()).0 > 0);
 }
 
 /// The foreign keys of a CREATE TABLE in the order of its text: the column
@@ -292,284 +148,6 @@ fn created_tables(statements: &[Stmt]) -> impl Iterator<Item = &CreateTableStmt>
         Stmt::CreateTable(create) => Some(create),
         _ => None,
     })
-}
-
-/// A PostgreSQL foreign key policy that declares every foreign key on its
-/// column, and gives columns limited types when it can.
-fn postgres_foreign_keys(avoided: AvoidedGaps) -> Policy {
-    let mut policy = Policy {
-        avoided_gaps: avoided,
-        ..Policy::default()
-            .with_dialect(Dialect::Postgres)
-            .with_foreign_keys()
-    };
-    policy.create_table_config.foreign_key_probability = 1.0;
-    policy.foreign_key_config.column_constraint_probability = 1.0;
-    policy.postgres_config.limited_type_probability = 1.0;
-    policy
-}
-
-#[test]
-fn children_hold_every_parent_value_while_the_gap_is_avoided() {
-    // The parent's type names are unknown to the context, so they count as
-    // the widest types of their families.
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            "parent",
-            vec![
-                ColumnDef::new("id", DataType::Integer).primary_key(),
-                ColumnDef::new("code", DataType::Text).unique(),
-                ColumnDef::new("amount", DataType::Numeric).unique(),
-            ],
-        ))
-        .build();
-    let narrow_children = |avoided| {
-        let mut policy = postgres_foreign_keys(avoided);
-        policy.foreign_key_config.self_reference_probability = 0.0;
-        let (statements, count) = generate_all(
-            &schema,
-            policy,
-            KnownGap::TursopgChecksValuesOnlyWhenWriting,
-            generate_create_table,
-        );
-        let narrow = created_tables(&statements)
-            .flat_map(|create| &create.columns)
-            .filter(|column| {
-                column
-                    .references
-                    .as_ref()
-                    .is_some_and(|references| references.parent_table == "parent")
-                    && column.type_name != pg_type_name(column.data_type)
-            })
-            .count();
-        (narrow, count)
-    };
-    let (narrow, count) = narrow_children(AvoidedGaps::all());
-    assert_eq!(narrow, 0);
-    assert!(count > 0);
-    assert!(narrow_children(AvoidedGaps::none()).0 > 0);
-}
-
-/// Whether a foreign key action changes or deletes the child rows.
-fn changes_children(action: Option<FkAction>) -> bool {
-    matches!(
-        action,
-        Some(FkAction::Cascade | FkAction::SetNull | FkAction::SetDefault)
-    )
-}
-
-#[test]
-fn no_restrict_key_shares_its_parent_with_an_action_while_the_gap_is_avoided() {
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            "p",
-            vec![
-                ColumnDef::new("id", DataType::Integer).primary_key(),
-                ColumnDef::new("code", DataType::Text).unique(),
-            ],
-        ))
-        .build();
-    let paired_restricts = |avoided| {
-        let mut policy = postgres_foreign_keys(avoided);
-        policy.foreign_key_config.column_constraint_probability = 0.5;
-        policy.foreign_key_config.max_per_table = 3;
-        policy.foreign_key_config.restrict_cascade_pair_probability = 0.8;
-        let (statements, count) = generate_all(
-            &schema,
-            policy,
-            KnownGap::TursopgChecksRestrictFirst,
-            generate_create_table,
-        );
-        // Keys before and after the RESTRICT key count alike.
-        let paired = created_tables(&statements)
-            .filter(|create| {
-                let keys = foreign_keys(create);
-                keys.iter().enumerate().any(|(index, key)| {
-                    let events = [key.on_delete, key.on_update];
-                    events.iter().enumerate().any(|(event, action)| {
-                        *action == Some(FkAction::Restrict)
-                            && (key.parent_table == create.table
-                                || keys.iter().enumerate().any(|(other_index, other)| {
-                                    other_index != index
-                                        && other.parent_table == key.parent_table
-                                        && changes_children(
-                                            [other.on_delete, other.on_update][event],
-                                        )
-                                }))
-                    })
-                })
-            })
-            .count();
-        (paired, count)
-    };
-    let (paired, count) = paired_restricts(AvoidedGaps::all());
-    assert_eq!(paired, 0);
-    assert!(count > 0);
-    assert!(paired_restricts(AvoidedGaps::none()).0 > 0);
-}
-
-/// A table `p`, and a table `b` with an ON DELETE CASCADE key to `p`. So a
-/// DELETE of `p` can also delete the rows of a table with an ON DELETE
-/// CASCADE key to `b`.
-fn cascade_chain_start() -> Schema {
-    SchemaBuilder::new()
-        .table(Table::new(
-            "p",
-            vec![ColumnDef::new("id", DataType::Integer).primary_key()],
-        ))
-        .table(
-            Table::new(
-                "b",
-                vec![
-                    ColumnDef::new("id", DataType::Integer).primary_key(),
-                    ColumnDef::new("pid", DataType::Integer),
-                ],
-            )
-            .with_foreign_key(ForeignKey {
-                columns: vec!["pid".to_string()],
-                parent_database: None,
-                parent_table: "p".to_string(),
-                parent_columns: vec!["id".to_string()],
-                on_delete: FkAction::Cascade,
-                on_update: FkAction::NoAction,
-                deferred: false,
-            }),
-        )
-        .build()
-}
-
-/// The number of new tables, one for each seed after
-/// [`cascade_chain_start`], with a key to `p` whose ON DELETE action is
-/// `checked`, and an ON DELETE CASCADE key to `b`; and the number of
-/// changes that avoiding `gap` made.
-fn checked_cascade_chains(
-    avoided: AvoidedGaps,
-    gap: KnownGap,
-    checked: fn(Option<FkAction>) -> bool,
-) -> (usize, usize) {
-    let mut policy = postgres_foreign_keys(avoided);
-    policy.foreign_key_config.self_reference_probability = 0.0;
-    policy.foreign_key_config.max_per_table = 3;
-    policy.foreign_key_config.restrict_cascade_pair_probability = 0.8;
-    let (statements, count) =
-        generate_all(&cascade_chain_start(), policy, gap, generate_create_table);
-    let chained = created_tables(&statements)
-        .filter(|create| {
-            let keys = foreign_keys(create);
-            keys.iter()
-                .any(|key| key.parent_table == "p" && checked(key.on_delete))
-                && keys
-                    .iter()
-                    .any(|key| key.parent_table == "b" && key.on_delete == Some(FkAction::Cascade))
-        })
-        .count();
-    (chained, count)
-}
-
-#[test]
-fn no_restrict_key_to_a_parent_that_cascades_to_its_child_while_the_gap_is_avoided() {
-    let gap = KnownGap::TursopgChecksRestrictFirst;
-    let restrict = |action| action == Some(FkAction::Restrict);
-    let (chained, count) = checked_cascade_chains(AvoidedGaps::all(), gap, restrict);
-    assert_eq!(chained, 0);
-    assert!(count > 0);
-    assert!(checked_cascade_chains(AvoidedGaps::none(), gap, restrict).0 > 0);
-}
-
-/// Whether an ON DELETE action makes PostgreSQL check the key when its RI
-/// trigger runs: NO ACTION, written or left out, and SET DEFAULT.
-fn checks_on_delete(action: Option<FkAction>) -> bool {
-    matches!(
-        action,
-        None | Some(FkAction::NoAction | FkAction::SetDefault)
-    )
-}
-
-#[test]
-fn no_no_action_key_shares_its_parent_with_a_cascade_while_the_gap_is_avoided() {
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            "p",
-            vec![
-                ColumnDef::new("id", DataType::Integer).primary_key(),
-                ColumnDef::new("code", DataType::Text).unique(),
-            ],
-        ))
-        .build();
-    let paired_checks = |avoided| {
-        let mut policy = postgres_foreign_keys(avoided);
-        policy.foreign_key_config.column_constraint_probability = 0.5;
-        policy.foreign_key_config.max_per_table = 3;
-        policy.foreign_key_config.restrict_cascade_pair_probability = 0.8;
-        let (statements, count) = generate_all(
-            &schema,
-            policy,
-            KnownGap::TursopgChecksNoActionAtStatementEnd,
-            generate_create_table,
-        );
-        // Keys before and after the checked key count alike, and a key to
-        // the table itself pairs with any CASCADE key of the table.
-        let paired = created_tables(&statements)
-            .filter(|create| {
-                let keys = foreign_keys(create);
-                keys.iter().any(|key| {
-                    checks_on_delete(key.on_delete)
-                        && keys.iter().any(|other| {
-                            other.on_delete == Some(FkAction::Cascade)
-                                && (other.parent_table == key.parent_table
-                                    || key.parent_table == create.table)
-                        })
-                })
-            })
-            .count();
-        (paired, count)
-    };
-    let (paired, count) = paired_checks(AvoidedGaps::all());
-    assert_eq!(paired, 0);
-    assert!(count > 0);
-    assert!(paired_checks(AvoidedGaps::none()).0 > 0);
-}
-
-#[test]
-fn no_no_action_key_to_a_parent_that_cascades_to_its_child_while_the_gap_is_avoided() {
-    let gap = KnownGap::TursopgChecksNoActionAtStatementEnd;
-    let (chained, count) = checked_cascade_chains(AvoidedGaps::all(), gap, checks_on_delete);
-    assert_eq!(chained, 0);
-    assert!(count > 0);
-    assert!(checked_cascade_chains(AvoidedGaps::none(), gap, checks_on_delete).0 > 0);
-}
-
-#[test]
-fn no_key_to_its_own_table_has_an_update_action_while_the_gap_is_avoided() {
-    let schema = SchemaBuilder::new()
-        .table(Table::new(
-            "p",
-            vec![ColumnDef::new("id", DataType::Integer).primary_key()],
-        ))
-        .build();
-    let acting_self_references = |avoided| {
-        let mut policy = postgres_foreign_keys(avoided);
-        policy.foreign_key_config.self_reference_probability = 0.8;
-        policy.foreign_key_config.max_per_table = 3;
-        let (statements, count) = generate_all(
-            &schema,
-            policy,
-            KnownGap::TursopgRunsKeyActionsPerRow,
-            generate_create_table,
-        );
-        let acting = created_tables(&statements)
-            .flat_map(|create| {
-                foreign_keys(create).into_iter().filter(|key| {
-                    key.parent_table == create.table && changes_children(key.on_update)
-                })
-            })
-            .count();
-        (acting, count)
-    };
-    let (acting, count) = acting_self_references(AvoidedGaps::all());
-    assert_eq!(acting, 0);
-    assert!(count > 0);
-    assert!(acting_self_references(AvoidedGaps::none()).0 > 0);
 }
 
 /// The INSERTs into `table` with `clause` (`OR REPLACE`, ...) that the
@@ -1559,35 +1137,28 @@ fn no_index_drop_leaves_a_permuted_parent_key_while_the_gap_is_avoided() {
         .index(Index::new("c_x", "c", vec!["x".to_string()]))
         .build();
 
-    for (dialect, gap) in [
-        (Dialect::Sqlite, KnownGap::PermutedParentKeyIsMismatch),
-        (
-            Dialect::Postgres,
-            KnownGap::TursopgRefusesDropOfLastKeyOrderIndex,
-        ),
-    ] {
-        let dropped = |avoided| {
-            let (statements, count) = generate_all(
-                &schema,
-                Policy {
-                    avoided_gaps: avoided,
-                    ..Policy::default().with_dialect(dialect).with_foreign_keys()
-                },
-                gap,
-                sql_gen::generate::stmt::generate_drop_index,
-            );
-            let dropped = statements
-                .iter()
-                .filter(|stmt| matches!(stmt, Stmt::DropIndex(drop) if drop.name == "p_ba"))
-                .count();
+    let gap = KnownGap::PermutedParentKeyIsMismatch;
+    let dropped = |avoided| {
+        let (statements, count) = generate_all(
+            &schema,
+            Policy {
+                avoided_gaps: avoided,
+                ..Policy::default().with_foreign_keys()
+            },
+            gap,
+            sql_gen::generate::stmt::generate_drop_index,
+        );
+        let dropped = statements
+            .iter()
+            .filter(|stmt| matches!(stmt, Stmt::DropIndex(drop) if drop.name == "p_ba"))
+            .count();
 
-            (dropped, count)
-        };
-        let (dropped_permuted_key, count) = dropped(AvoidedGaps::all());
-        assert_eq!(dropped_permuted_key, 0, "{gap:?}");
-        assert!(count > 0, "{gap:?}");
-        assert!(dropped(AvoidedGaps::none()).0 > 0, "{gap:?}");
-    }
+        (dropped, count)
+    };
+    let (dropped_permuted_key, count) = dropped(AvoidedGaps::all());
+    assert_eq!(dropped_permuted_key, 0, "{gap:?}");
+    assert!(count > 0, "{gap:?}");
+    assert!(dropped(AvoidedGaps::none()).0 > 0, "{gap:?}");
 }
 
 /// A table `p (a, b)` with the given unique keys, and a child whose

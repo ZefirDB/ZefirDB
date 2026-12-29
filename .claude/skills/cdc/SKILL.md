@@ -1,6 +1,6 @@
 ---
 name: cdc
-description: Change Data Capture (PRAGMA capture_data_changes_conn, the turso_cdc table) - schema versions, COMMIT records, MVCC behavior, how the sync engine reads it. Use when changing CDC or code that writes CDC rows.
+description: Change Data Capture (PRAGMA capture_data_changes_conn, the turso_cdc table) - schema versions, COMMIT records, MVCC behavior. Use when changing CDC or code that writes CDC rows.
 ---
 # CDC (Change Data Capture)
 
@@ -31,7 +31,3 @@ CDC is per connection: `PRAGMA capture_data_changes_conn(...)` makes each write 
 - CDC works under MVCC.
 - In MVCC mode change ids come from the CDC table's AUTOINCREMENT sequence, so they are not reused after rows are pruned. In WAL mode the rowid is max rowid + 1.
 - `PRAGMA journal_mode` returns an error while CDC is on for the connection. Turn CDC off first.
-
-## Sync engine
-
-The sync engine (`sync/engine/`) reads the CDC table. With `ignore_schema_changes` set (the default), it skips changes whose table_name is `sqlite_schema`.

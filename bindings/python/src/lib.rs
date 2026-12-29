@@ -1,5 +1,4 @@
 mod turso;
-mod turso_sync;
 
 // TODO: audit thread-safety of wrapped types and Python::attach() usage before removing gil_used
 #[pyo3::pymodule(gil_used = true)]
@@ -21,14 +20,5 @@ mod _turso {
     use crate::turso::{
         Busy, BusySnapshot, Constraint, Corrupt, DatabaseFull, Error, Interrupt, IoError, Mismatch,
         Misuse, NotAdb, Readonly,
-    };
-
-    // sync exports
-    #[pymodule_export]
-    use crate::turso_sync::{
-        py_turso_sync_new, PyRemoteEncryptionCipher, PyTursoAsyncOperation,
-        PyTursoAsyncOperationResultKind, PyTursoPartialSyncOpts, PyTursoSyncDatabase,
-        PyTursoSyncDatabaseChanges, PyTursoSyncDatabaseConfig, PyTursoSyncDatabaseStats,
-        PyTursoSyncIoItem, PyTursoSyncIoItemRequestKind,
     };
 }

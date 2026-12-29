@@ -2,8 +2,7 @@
 
 # In SQLite a comma is one more join operator, so the ON, USING or NATURAL
 # condition of a JOIN that follows a comma can read the tables before the
-# comma. The PostgreSQL frontend does not allow this
-# (postgres/conformance/pg-sqltests/select.sqltest).
+# comma.
 
 setup comma_tables {
     create table a(x int);

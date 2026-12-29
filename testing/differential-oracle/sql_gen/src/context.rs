@@ -171,11 +171,6 @@ pub struct Context {
     /// Whether the generator writes the body of a trigger now. The body
     /// runs later, maybe in a transaction and for many rows of a statement.
     writes_trigger_body: bool,
-    /// The declared type name of each column, such as `smallint` or
-    /// `varchar(8)`, keyed by qualified table name and column name. The schema
-    /// keeps only the type family, so value generation reads the range or
-    /// length limit of a column from here.
-    column_type_names: HashMap<(String, String), String>,
     /// How often avoiding each known gap changed what the generator wrote,
     /// so that a run shows what each avoidance costs in coverage.
     avoided_gaps: BTreeMap<KnownGap, usize>,
@@ -206,7 +201,6 @@ impl Context {
             writes_trigger_body: false,
             transaction: TransactionState::default(),
             stored_literals: HashMap::new(),
-            column_type_names: HashMap::new(),
             avoided_gaps: BTreeMap::new(),
         }
     }
@@ -496,54 +490,6 @@ impl Context {
         }
         let index = self.gen_range(count);
         self.stored_literals[&key].get(index).cloned()
-    }
-
-    /// Record the declared type name of `column` of the table with qualified
-    /// name `table`. CREATE TABLE and ALTER TABLE ADD COLUMN call this, and so
-    /// can a caller that reads the types of an existing database.
-    pub fn set_column_type_name(&mut self, table: &str, column: &str, type_name: &str) {
-        self.column_type_names.insert(
-            (table.to_string(), column.to_string()),
-            type_name.to_string(),
-        );
-    }
-
-    /// The declared type name of `column` of the table with qualified name
-    /// `table`, if it is known.
-    pub(crate) fn column_type_name(&self, table: &str, column: &str) -> Option<&str> {
-        self.column_type_names
-            .get(&(table.to_string(), column.to_string()))
-            .map(String::as_str)
-    }
-
-    /// Move the recorded column type names of a renamed table.
-    pub(crate) fn rename_table_type_names(&mut self, old_table: &str, new_table: &str) {
-        let moved: Vec<((String, String), String)> = self
-            .column_type_names
-            .iter()
-            .filter(|((table, _), _)| table == old_table)
-            .map(|((_, column), type_name)| {
-                ((new_table.to_string(), column.clone()), type_name.clone())
-            })
-            .collect();
-        self.column_type_names
-            .retain(|(table, _), _| table != old_table);
-        self.column_type_names.extend(moved);
-    }
-
-    /// Move the recorded type name of a renamed column.
-    pub(crate) fn rename_column_type_name(
-        &mut self,
-        table: &str,
-        old_column: &str,
-        new_column: &str,
-    ) {
-        if let Some(type_name) = self
-            .column_type_names
-            .remove(&(table.to_string(), old_column.to_string()))
-        {
-            self.set_column_type_name(table, new_column, &type_name);
-        }
     }
 
     /// Generate a random boolean with the given probability of being true.

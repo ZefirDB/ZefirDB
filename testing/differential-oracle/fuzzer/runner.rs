@@ -727,7 +727,6 @@ impl Fuzzer {
                         profile: self.config.weight_profile,
                         ivm: self.config.ivm,
                         foreign_keys: self.config.foreign_keys,
-                        dialect: sql_gen::Dialect::Sqlite,
                         avoided_gaps: self.config.avoided_gaps.clone(),
                         mvcc: self.config.mvcc,
                     },
@@ -751,7 +750,7 @@ impl Fuzzer {
             // The history is also a replay script, so it starts with the
             // foreign key setting of the run.
             executed_sql.push(FOREIGN_KEYS_ON.to_string());
-            stats.fk_coverage = Some(FkCoverage::new(sql_gen::Dialect::Sqlite));
+            stats.fk_coverage = Some(FkCoverage::new());
         }
         let mut schema = self.introspect_and_verify_schemas()?;
         let mut ivm_state = self.config.ivm.then(IvmState::new);

@@ -1101,8 +1101,7 @@ impl fmt::Display for InsertStmt {
     }
 }
 
-/// An `ON CONFLICT` clause of an INSERT. It always names its conflict target,
-/// because PostgreSQL requires one for DO UPDATE and SQLite accepts it.
+/// An `ON CONFLICT` clause of an INSERT. It always names its conflict target.
 #[derive(Debug, Clone)]
 pub(crate) struct UpsertClause {
     /// The columns of a PRIMARY KEY, UNIQUE constraint or unique index.
@@ -1370,10 +1369,6 @@ impl fmt::Display for TableConstraint {
 /// The `REFERENCES` part of a foreign key: the parent key and the actions.
 #[derive(Debug, Clone)]
 pub struct ForeignKeyClause {
-    /// The schema of the parent table. Only the PostgreSQL dialect sets it,
-    /// because SQLite looks the parent up in the child's database and does
-    /// not accept a qualified name here.
-    pub parent_schema: Option<String>,
     pub parent_table: String,
     /// The parent key columns. Empty means the parent's primary key.
     pub parent_columns: Vec<String>,
@@ -1381,16 +1376,13 @@ pub struct ForeignKeyClause {
     pub on_delete: Option<FkAction>,
     /// `None` omits the clause, which means NO ACTION.
     pub on_update: Option<FkAction>,
-    /// `DEFERRABLE INITIALLY DEFERRED`. Only the SQLite dialect sets it.
+    /// `DEFERRABLE INITIALLY DEFERRED`.
     pub deferred: bool,
 }
 
 impl fmt::Display for ForeignKeyClause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "REFERENCES ")?;
-        if let Some(schema) = &self.parent_schema {
-            write!(f, "{schema}.")?;
-        }
         write!(f, "{}", self.parent_table)?;
         if !self.parent_columns.is_empty() {
             write!(f, "({})", self.parent_columns.join(", "))?;
@@ -1941,22 +1933,6 @@ impl Expr {
         }))
     }
 
-    /// Create a CAST expression that writes `type_name`, such as
-    /// `double precision`, as the target type (records to context).
-    pub(crate) fn cast_as(
-        ctx: &mut Context,
-        expr: Expr,
-        target_type: DataType,
-        type_name: &'static str,
-    ) -> Self {
-        ctx.record(ExprKind::Cast);
-        Expr::Cast(Box::new(CastExpr {
-            expr,
-            target_type,
-            type_name: Some(type_name),
-        }))
-    }
-
     /// Create a BETWEEN expression (records to context).
     pub(crate) fn between(
         ctx: &mut Context,
@@ -2011,11 +1987,6 @@ impl Expr {
             subquery,
             negated,
         }))
-    }
-
-    /// Create a parenthesized expression (does not record - it's just grouping).
-    pub(crate) fn parenthesized(expr: Expr) -> Self {
-        Expr::Parenthesized(Box::new(expr))
     }
 
     /// Create a window function expression (records to context).
@@ -2075,8 +2046,6 @@ pub enum Literal {
     Real(f64),
     Text(String),
     Blob(Vec<u8>),
-    /// `TRUE` or `FALSE`. Only the PostgreSQL dialect generates it.
-    Boolean(bool),
 }
 
 impl fmt::Display for Literal {
@@ -2108,7 +2077,6 @@ impl fmt::Display for Literal {
                 }
                 write!(f, "'")
             }
-            Literal::Boolean(b) => f.write_str(if *b { "TRUE" } else { "FALSE" }),
         }
     }
 }
@@ -2182,10 +2150,6 @@ pub enum BinOp {
     // Null-safe comparison
     Is,
     IsNot,
-    /// PostgreSQL's form of `IS NOT`.
-    IsDistinctFrom,
-    /// PostgreSQL's form of `IS`.
-    IsNotDistinctFrom,
     // Pattern matching (stub — weight 0)
     Regexp,
 }
@@ -2216,8 +2180,6 @@ impl fmt::Display for BinOp {
             BinOp::RightShift => write!(f, ">>"),
             BinOp::Is => write!(f, "IS"),
             BinOp::IsNot => write!(f, "IS NOT"),
-            BinOp::IsDistinctFrom => write!(f, "IS DISTINCT FROM"),
-            BinOp::IsNotDistinctFrom => write!(f, "IS NOT DISTINCT FROM"),
             BinOp::Regexp => write!(f, "REGEXP"),
         }
     }
@@ -2279,8 +2241,6 @@ impl BinOp {
                 | BinOp::Ge
                 | BinOp::Is
                 | BinOp::IsNot
-                | BinOp::IsDistinctFrom
-                | BinOp::IsNotDistinctFrom
         )
     }
 

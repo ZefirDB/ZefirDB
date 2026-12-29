@@ -9,6 +9,7 @@ use turso_core::Database;
 use turso_core::IOExt;
 use turso_core::IOResult;
 use turso_core::LimboError;
+#[cfg(not(all(target_os = "windows", feature = "win_iocp")))]
 use turso_core::PlatformIO;
 use turso_core::SyncMode;
 use turso_core::WalAutoActions;

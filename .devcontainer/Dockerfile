@@ -131,7 +131,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   traceroute \
   iputils-ping \
   sqlite3 \
-  postgresql-client \
   less \
   git \
   procps \

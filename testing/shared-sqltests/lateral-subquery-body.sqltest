@@ -2,8 +2,6 @@
 @skip-file-if sqlite "SQLite does not support LATERAL"
 
 # Clauses inside a LATERAL subquery that read columns of the left side.
-# The statements run through both frontends.
-# PostgreSQL 16 gave every expected result.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);

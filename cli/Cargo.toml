@@ -38,7 +38,6 @@ turso_core = { workspace = true, default-features = true, features = [
 	"fts",
 ] }
 turso_parser = { workspace = true }
-turso_sync_engine = { workspace = true }
 limbo_completion = { workspace = true, features = ["static"] }
 miette = { workspace = true, features = ["fancy"] }
 nu-ansi-term = { version = "0.50.1", features = [

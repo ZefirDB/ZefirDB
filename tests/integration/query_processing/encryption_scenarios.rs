@@ -7,6 +7,7 @@
 //! encrypted first writes, and schema publication.
 
 use super::*;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 

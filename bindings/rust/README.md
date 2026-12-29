@@ -11,7 +11,6 @@ The next evolution of SQLite: A high-performance, SQLite-compatible database lib
 - **Cross-Platform**: Supports Linux, macOS, and Windows
 - **Transaction Support**: Full ACID transactions with rollback support
 - **Prepared Statements**: Optimized query execution with parameter binding
-- **Cloud Sync**: Sync with Turso Cloud using `Builder::new_remote()` (optional `sync` feature)
 
 ## Installation
 
@@ -22,26 +21,6 @@ Add this to your `Cargo.toml`:
 turso = "0.4.3"
 tokio = { version = "1.0", features = ["full"] }
 ```
-
-For cloud sync capabilities, enable the `sync` feature:
-
-```toml
-[dependencies]
-turso = { version = "0.4.3", features = ["sync"] }
-tokio = { version = "1.0", features = ["full"] }
-```
-
-Sync uses rustls for TLS. The `tls-aws-lc` feature (default) selects the
-aws-lc-rs crypto provider. aws-lc-rs builds C code with CMake, which can be
-difficult when you cross-compile, for example for Android. To use ring
-instead, turn off the default features and enable `tls-ring`:
-
-```toml
-turso = { version = "0.4.3", default-features = false, features = ["sync", "tls-ring", "mimalloc", "fts", "simd"] }
-```
-
-If the application installs a process-level rustls `CryptoProvider`, sync uses
-that provider instead.
 
 ## Quick Start
 
@@ -125,45 +104,6 @@ async fn main() -> turso::Result<()> {
 }
 ```
 
-### Synced Database
-
-Sync your local database with Turso Cloud:
-
-```rust
-use turso::sync::Builder;
-
-#[tokio::main]
-async fn main() -> turso::Result<()> {
-    // Create a synced database
-    let db = Builder::new_remote("local.db")
-        .with_remote_url("libsql://your-database.turso.io")
-        .with_auth_token("your-token")
-        .build()
-        .await?;
-
-    let conn = db.connect().await?;
-
-    // Create a table and insert data
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, content TEXT)",
-        ()
-    ).await?;
-
-    conn.execute(
-        "INSERT INTO notes (content) VALUES (?1)",
-        ["My first synced note"]
-    ).await?;
-
-    // Push local changes to remote
-    db.push().await?;
-
-    // Pull remote changes to local
-    db.pull().await?;
-
-    Ok(())
-}
-```
-
 ## API Reference
 
 ### Builder
@@ -206,54 +146,6 @@ while let Some(row) = rows.try_next().await? {
     let email = row.get_value(1)?.as_text().unwrap_or(&"".to_string());
     println!("{}: {}", name, email);
 }
-```
-
-### Sync API Reference
-
-#### sync::Builder
-
-Create a synced database that synchronizes with Turso Cloud:
-
-```rust
-use turso::sync::Builder;
-
-let db = Builder::new_remote("local.db")       // Local database path (or ":memory:")
-    .with_remote_url("libsql://db.turso.io")   // Remote URL (https://, http://, or libsql://)
-    .with_auth_token("your-token")              // Authorization token
-    .bootstrap_if_empty(true)                   // Download schema on first sync (default: true)
-    .with_remote_encryption("base64-encoded-key", RemoteEncryptionCipher::Aes256Gcm) // Optional remote encryption
-    .build()
-    .await?;
-```
-
-HTTPS sync uses native root CA certificates. On Android, if native-root discovery
-fails, it reads the Conscrypt APEX certificate directory when available and
-nonempty, otherwise the system certificate directory. Set `SSL_CERT_FILE` or
-`SSL_CERT_DIR` before building the database to use a custom CA store, including
-private CAs. These overrides disable the Android directory fallback. This reads system CA
-files rather than Android's Java trust manager: per-app network security
-configuration and changes in the user's certificate settings are not applied.
-If no valid roots can be loaded, `build()` returns an error.
-
-#### sync::Database
-
-Operations for synced databases:
-
-```rust
-// Push local changes to remote
-db.push().await?;
-
-// Pull remote changes (returns true if changes were applied)
-let had_changes = db.pull().await?;
-
-// Force WAL checkpoint
-db.checkpoint().await?;
-
-// Get sync statistics
-let stats = db.stats().await?;
-println!("Received: {} bytes", stats.network_received_bytes);
-println!("Sent: {} bytes", stats.network_sent_bytes);
-println!("WAL size: {} bytes", stats.main_wal_size);
 ```
 
 ## License

@@ -2,8 +2,7 @@
 #
 # The .sqltest corpora live here; the sqltest runner crates live in
 # testing/sqltest and testing/sqltest-sqlite. The targets that run all tests also run
-# testing/shared-sqltests, the corpus for both the SQLite and the
-# PostgreSQL frontends. All sqltest invocations run with this directory as
+# testing/shared-sqltests. All sqltest invocations run with this directory as
 # the working directory so that relative @database paths in the corpora
 # (e.g. database/integrity_*.db) resolve against sqlite/conformance/database.
 

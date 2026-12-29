@@ -84,20 +84,3 @@ DROP SCHEMA deletes the row and forgets the name with the `DropNamespace` opcode
 ## SQLite frontend
 
 Only root namespaces exist, so every `NamespaceRef` is the root of some database, the search order is main, then the attached databases, and every lookup finds what it found when the catalog was keyed by database alone. `CREATE SCHEMA` is refused, and a name that looks like a mangled name is an ordinary name.
-
-## Postgres frontend
-
-The frontend (`postgres/frontend/session.rs`) maps the statements:
-
-- Opening a new database, a file that is empty or an in-memory database, has the namespace `public`, as a database that CREATE DATABASE made has in PostgreSQL. A dropped `public` stays dropped for later connections until CREATE SCHEMA public. A database whose tables are in the root namespace and in no schema, as an earlier version of tursopg or SQLite made it, is refused when a session connects, since every table would be hidden otherwise. `search_path` starts as `"$user", public`. An object qualified with `main` or `temp` is refused with `schema "main" does not exist`, as PostgreSQL has no such schemas, so the root namespace of a PostgreSQL database holds only the engine's own tables.
-- `CREATE SCHEMA app` creates the namespace `app`. Its elements, if any, are created in it.
-- `DROP SCHEMA app [CASCADE]` lists the objects of the namespace through the catalog, drops them, then drops the namespace. Without CASCADE a namespace that still has objects is refused. `public` is dropped like any other schema. It is a built-in row of `pg_namespace` and has no stored row, so `DROP SCHEMA public` writes a tombstone for the built-in row in `__turso_internal_pg_tombstones`, and the load step gives core the id 2200 as a dropped default namespace. `CREATE SCHEMA public` then stores a row with a new oid, as in PostgreSQL.
-- Every table a foreign key names is rewritten to the table's mangled name before the statement is translated, because the stored text names the table as it is stored. A table named with a schema is in that schema; a table named without one is in the first schema of the search path that has it, or else in the schema the statement creates its table in. A foreign key to another database is refused.
-- The stored text of a table names it by its mangled name, so a serial column read back from that text takes its default from its sequence's mangled name, which names the namespace by its id.
-- A missing namespace is reported as `schema "x" does not exist`.
-
-`pg_namespace` lists the schemas. `public` has OID 2200, and the OID of any other namespace is its id, which comes from the oid counter, so it stays the same while other schemas come and go. `pg_class`, `pg_tables`, `pg_indexes`, `pg_sequences` and the other catalogs iterate every namespace of the main database and report each object under its schema. The root namespace and attached databases are not schemas and are not listed.
-
-Limits of the frontend:
-
-- `ALTER TABLE RENAME` rewrites the table's own rows and the views that read the table, but does not rewrite references written without a schema inside the trigger bodies of the same schema on disk.

@@ -1,13 +1,13 @@
 //! Foreign key coverage of a run: for each foreign key shape
 //! (`sql_gen::FkShape`), how many statements wrote to a table that took
 //! part in it at the time, and the check that a run reached every shape it
-//! must reach. Both the SQLite and the PostgreSQL runner use it.
+//! must reach. The runner uses it.
 
 use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 use comfy_table::{Cell, Color};
-use sql_gen::{Dialect, FkShape, Schema};
+use sql_gen::{FkShape, Schema};
 
 /// With `require`, fail when a completed run did not touch a foreign key
 /// shape that applies, that is, when no statement wrote to a table of the
@@ -24,22 +24,23 @@ pub(crate) fn check_required_shapes(coverage: Option<&FkCoverage>, require: bool
 /// The foreign key coverage of one run.
 #[derive(Debug, Clone)]
 pub struct FkCoverage {
-    dialect: Dialect,
-    /// For every shape that applies to the dialect, the number of
+    /// For every shape, the number of
     /// statements that wrote to one of its tables. A run must reach each
     /// of them.
     touches: BTreeMap<FkShape, usize>,
 }
 
+impl Default for FkCoverage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FkCoverage {
     /// Coverage with no statement counted yet.
-    pub fn new(dialect: Dialect) -> Self {
+    pub fn new() -> Self {
         Self {
-            dialect,
-            touches: FkShape::applying_to(dialect)
-                .into_iter()
-                .map(|shape| (shape, 0))
-                .collect(),
+            touches: FkShape::all().into_iter().map(|shape| (shape, 0)).collect(),
         }
     }
 
@@ -53,21 +54,20 @@ impl FkCoverage {
             return;
         };
         for (shape, count) in &mut self.touches {
-            let tables = shape.tables(schema, self.dialect);
+            let tables = shape.tables(schema);
             if tables.iter().any(|table| std::ptr::eq(*table, written)) {
                 *count += 1;
             }
         }
     }
 
-    /// For every shape that applies to the dialect, the number of statements
+    /// For every shape, the number of statements
     /// that wrote to one of its tables.
     pub fn touches(&self) -> &BTreeMap<FkShape, usize> {
         &self.touches
     }
 
-    /// Fail when no statement wrote to a table of a shape that applies to
-    /// the dialect.
+    /// Fail when no statement wrote to a table of a shape.
     fn check(&self) -> Result<()> {
         let untouched: Vec<String> = self
             .touches
@@ -77,9 +77,7 @@ impl FkCoverage {
             .collect();
         if !untouched.is_empty() {
             bail!(
-                "no statement wrote to a table of these foreign key shapes, which apply to \
-                 {:?}: {}",
-                self.dialect,
+                "no statement wrote to a table of these foreign key shapes: {}",
                 untouched.join(", ")
             );
         }
@@ -139,7 +137,7 @@ mod tests {
     #[test]
     fn writes_to_a_shape_table_count_and_satisfy_the_check_for_that_shape() {
         let schema = self_referencing_schema();
-        let mut coverage = FkCoverage::new(Dialect::Sqlite);
+        let mut coverage = FkCoverage::new();
         coverage.record(&schema, Some("other"));
         coverage.record(&schema, None);
         let message = coverage.check().unwrap_err().to_string();
@@ -148,14 +146,13 @@ mod tests {
         coverage.record(&schema, Some("aux.t"));
         assert_eq!(coverage.touches()[&FkShape::SelfReference], 1);
         assert_eq!(coverage.touches()[&FkShape::CascadeChain], 0);
-        assert!(!coverage.touches().contains_key(&FkShape::CrossSchema));
         let message = coverage.check().unwrap_err().to_string();
         assert!(!message.contains("SelfReference"), "{message}");
     }
 
     #[test]
     fn the_check_names_every_untouched_shape() {
-        let coverage = FkCoverage::new(Dialect::Sqlite);
+        let coverage = FkCoverage::new();
         let message = coverage.check().unwrap_err().to_string();
         assert!(message.contains("CascadeChain"), "{message}");
         assert!(message.contains("MutualReference"), "{message}");

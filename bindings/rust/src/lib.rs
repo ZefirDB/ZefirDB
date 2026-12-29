@@ -43,9 +43,6 @@ mod rows;
 pub mod transaction;
 pub mod value;
 
-#[cfg(feature = "sync")]
-pub mod sync;
-
 pub use batch::{BatchResult, BatchStatement, IntoBatchStatement};
 pub use connection::Connection;
 use turso_sdk_kit::rsapi::TursoError;

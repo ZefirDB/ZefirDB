@@ -8,26 +8,16 @@ use crate::error::GenError;
 use crate::functions::FunctionDef;
 use crate::generate::literal::generate_literal;
 use crate::generate::select::{generate_exists_select, generate_in_select, generate_simple_select};
-use crate::generate::typed::{
-    choose_operand_type, choose_stored_pg_literal, generate_column_pg_literal, generate_typed_expr,
-    pg_like_pattern, stored_literal_table_key,
-};
-use crate::policy::Dialect;
 use crate::schema::{ColumnDef, DataType};
 use crate::trace::{ExprKind, Origin};
 use sql_gen_macros::trace_gen;
 
-/// Generate an expression. In the PostgreSQL dialect, the expression has the
-/// type of a column in scope or another PostgreSQL type.
+/// Generate an expression.
 pub(super) fn generate_expr<C: Capabilities>(
     generator: &SqlGen<C>,
     ctx: &mut Context,
     depth: usize,
 ) -> Result<Expr, GenError> {
-    if generator.policy().dialect == Dialect::Postgres {
-        let want = choose_operand_type(ctx);
-        return generate_typed_expr(generator, ctx, depth, want);
-    }
     let candidates = build_expr_candidates::<C>(generator, ctx, depth)?;
 
     let expr_type = generator
@@ -424,7 +414,7 @@ pub(super) fn literal_pattern_source(lit: &Literal) -> Option<String> {
     match lit {
         Literal::Text(s) => Some(s.clone()),
         Literal::Integer(i) => Some(i.to_string()),
-        Literal::Null | Literal::Real(_) | Literal::Blob(_) | Literal::Boolean(_) => None,
+        Literal::Null | Literal::Real(_) | Literal::Blob(_) => None,
     }
 }
 
@@ -809,9 +799,7 @@ pub(super) fn generate_condition<C: Capabilities>(
             return Ok(condition);
         }
     }
-    if generator.policy().dialect == Dialect::Postgres {
-        return generate_typed_expr(generator, ctx, 0, DataType::Boolean);
-    }
+
     generate_expr(generator, ctx, 0)
 }
 
@@ -881,20 +869,12 @@ fn indexed_column_lists<C: Capabilities>(
                 .map_while(|name| usable_column(name))
                 .collect();
             if !columns.is_empty() {
-                lists.push((
-                    stored_literal_table_key(generator.policy(), table),
-                    qualifier.clone(),
-                    columns,
-                ));
+                lists.push((table.name.clone(), qualifier.clone(), columns));
             }
         }
         for column in &table.columns {
             if column.primary_key || column.unique {
-                lists.push((
-                    stored_literal_table_key(generator.policy(), table),
-                    qualifier.clone(),
-                    vec![column.clone()],
-                ));
+                lists.push((table.name.clone(), qualifier.clone(), vec![column.clone()]));
             }
         }
     }
@@ -929,8 +909,7 @@ fn generate_indexed_column_term<C: Capabilities>(
         }
         2 if weights.weight_for(ExprKind::IsNull) > 0 => Expr::is_null(ctx, column_ref, false),
         3 if column.data_type == DataType::Text => {
-            let postgres = generator.policy().dialect == Dialect::Postgres;
-            let op = if postgres || ctx.gen_bool_with_prob(0.5) {
+            let op = if ctx.gen_bool_with_prob(0.5) {
                 BinOp::Like
             } else {
                 BinOp::Glob
@@ -940,11 +919,6 @@ fn generate_indexed_column_term<C: Capabilities>(
                 .and_then(|lit| literal_pattern_source(&lit))
                 .unwrap_or_default();
             let pattern = build_pattern(ctx, &source, op, None);
-            let pattern = if postgres {
-                pg_like_pattern(pattern, None)
-            } else {
-                pattern
-            };
             let pattern = Expr::literal(ctx, Literal::Text(pattern));
             Expr::pattern_match(ctx, column_ref, op, pattern, None)
         }
@@ -968,23 +942,13 @@ fn generate_column_literal<C: Capabilities>(
     table_name: &str,
     column: &ColumnDef,
 ) -> Expr {
-    let postgres = generator.policy().dialect == Dialect::Postgres;
     let stored = if ctx.gen_bool_with_prob(0.5) {
-        if postgres {
-            choose_stored_pg_literal(ctx, table_name, column)
-        } else {
-            ctx.choose_stored_literal(table_name, &column.name)
-        }
+        ctx.choose_stored_literal(table_name, &column.name)
     } else {
         None
     };
-    let literal = stored.unwrap_or_else(|| {
-        if postgres {
-            generate_column_pg_literal(ctx, generator.policy(), table_name, column)
-        } else {
-            generate_literal(ctx, column.data_type, generator.policy())
-        }
-    });
+    let literal =
+        stored.unwrap_or_else(|| generate_literal(ctx, column.data_type, generator.policy()));
     Expr::literal(ctx, literal)
 }
 

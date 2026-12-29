@@ -15,7 +15,7 @@
 # default linker, because -fuse-ld=lld skips the Nix linker wrapper, which
 # adds the path of the Nix dynamic linker to each binary.
 #
-# The test binaries of the Node.js bindings (turso_node and turso_sync_js)
+# The test binaries of the Node.js bindings (turso_node)
 # refer to Node-API symbols that only the node process defines. GNU ld with
 # --warn-unresolved-symbols (see .cargo/config.toml) resolves these symbols
 # to 0. LLD puts them into the dynamic symbol table, and because the binaries
@@ -29,7 +29,7 @@
 # keeps these sections, and this option makes LLD keep them too.
 
 case "$CARGO_PKG_NAME" in
-  turso_node | turso_sync_js) exec cc "$@" ;;
+  turso_node) exec cc "$@" ;;
 esac
 
 if [ -z "$NIX_CC" ] && lld=$(command -v rust-lld) && [ -x "${lld%/*}/gcc-ld/ld.lld" ]; then

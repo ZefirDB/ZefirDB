@@ -40,7 +40,6 @@ use turso_core::{
 };
 use turso_parser::complete::CompletionScanner;
 use turso_sqlite::SqliteDialect;
-use turso_sync_engine::sync_encryption::SyncEncryption;
 
 #[derive(Parser, Debug)]
 #[command(name = "Turso")]
@@ -79,37 +78,6 @@ pub struct Opts {
     tracing_output: Option<String>,
     #[clap(long, help = "Start MCP server instead of interactive shell")]
     pub(crate) mcp: bool,
-    #[clap(
-        long,
-        help = "Start sync server instead of interactive shell and listen at given address (e.g. 0.0.0.0:8080)"
-    )]
-    pub(crate) sync_server: Option<String>,
-    #[clap(long, requires_all = ["sync_server", "sync_encryption_key_file"], help = "Cipher for encrypted sync databases (e.g. aes256gcm)")]
-    sync_encryption_cipher: Option<String>,
-    #[clap(long, requires_all = ["sync_server", "sync_encryption_cipher"], help = "File containing the hex-encoded cloud database key")]
-    sync_encryption_key_file: Option<PathBuf>,
-    #[clap(
-        long,
-        requires = "sync_server",
-        conflicts_with = "database",
-        help = "Serve every database under PATH over the sync server, addressed as /db/{name}"
-    )]
-    pub(crate) sync_dir: Option<PathBuf>,
-    #[clap(
-        long,
-        requires = "sync_dir",
-        default_value_t = 256,
-        help = "Most databases held open at once under --sync-dir, one connection each; more may exist on disk"
-    )]
-    pub(crate) sync_max_databases: usize,
-    #[clap(
-        long,
-        requires = "sync_server",
-        default_value_t = default_sync_workers(),
-        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=MAX_SYNC_WORKERS),
-        help = "Threads handling sync server requests at once; requests to the same database still run one at a time"
-    )]
-    pub(crate) sync_workers: usize,
     #[clap(long, help = "Enable experimental encryption feature")]
     experimental_encryption: bool,
     #[clap(long, help = "Enable experimental index method feature")]
@@ -142,16 +110,6 @@ pub struct Opts {
     unsafe_testing: bool,
 }
 
-const MAX_SYNC_WORKERS: u64 = 1024;
-
-fn default_sync_workers() -> usize {
-    const MAX_DEFAULT_WORKERS: usize = 16;
-    std::thread::available_parallelism()
-        .map(|cores| cores.get())
-        .unwrap_or(1)
-        .clamp(1, MAX_DEFAULT_WORKERS)
-}
-
 const PROMPT: &str = "turso> ";
 
 pub struct Limbo {
@@ -163,7 +121,6 @@ pub struct Limbo {
     input_buff: ManuallyDrop<String>,
     pub(crate) opts: Settings,
     pub(crate) db_opts: turso_core::DatabaseOpts,
-    pub(crate) sync_encryption: Option<SyncEncryption>,
     read_state: CompletionScanner,
     rl: Option<Editor<LimboHelper, DefaultHistory>>,
     config: Option<Config>,
@@ -269,23 +226,6 @@ impl Limbo {
     pub fn new() -> anyhow::Result<(Self, WorkerGuard)> {
         let mut opts = Opts::parse();
         let guard = Self::init_tracing(&opts)?;
-        let sync_encryption = opts
-            .sync_encryption_cipher
-            .as_deref()
-            .map(|cipher| -> anyhow::Result<_> {
-                Ok(SyncEncryption::from_local_options(
-                    &turso_core::EncryptionOpts {
-                        cipher: cipher.to_string(),
-                        hexkey: std::fs::read_to_string(
-                            opts.sync_encryption_key_file
-                                .as_ref()
-                                .expect("clap requires key file"),
-                        )?,
-                    },
-                )?)
-            })
-            .transpose()?;
-
         let db_file = opts
             .database
             .as_ref()
@@ -294,7 +234,7 @@ impl Limbo {
         let db_opts = turso_core::DatabaseOpts::new()
             .with_views(opts.experimental_views)
             .with_custom_types(opts.experimental_custom_types)
-            .with_encryption(opts.experimental_encryption || sync_encryption.is_some())
+            .with_encryption(opts.experimental_encryption)
             .with_index_method(opts.experimental_index_method)
             .with_autovacuum(opts.experimental_autovacuum)
             .with_vacuum(opts.experimental_vacuum)
@@ -305,10 +245,6 @@ impl Limbo {
             .with_unsafe_testing(opts.unsafe_testing);
 
         let (io, conn) = if let Some(uri) = database_uri(&db_file) {
-            anyhow::ensure!(
-                sync_encryption.is_none(),
-                "use a database path, not a file URI, with --sync-encryption-cipher"
-            );
             Connection::from_uri(&uri, db_opts, Arc::new(SqliteDialect))?
         } else {
             let flags = open_flags(opts.readonly);
@@ -317,15 +253,10 @@ impl Limbo {
                 opts.vfs.as_ref(),
                 flags,
                 db_opts.turso_cli(),
-                sync_encryption
-                    .as_ref()
-                    .and_then(SyncEncryption::local_options),
+                None,
                 Arc::new(SqliteDialect),
             )?;
-            let conn = db.connect(sync_encryption.as_ref().map_or_else(
-                || ConnectOpts::new(SessionRole::Superuser),
-                SyncEncryption::connect_options,
-            ))?;
+            let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
             (io, conn)
         };
         unsafe {
@@ -360,7 +291,6 @@ impl Limbo {
             read_state: CompletionScanner::default(),
             opts: Settings::from(opts),
             db_opts,
-            sync_encryption,
             rl: None,
             config: Some(config),
             had_query_error: false,
@@ -386,8 +316,8 @@ impl Limbo {
     }
 
     fn first_run(&mut self, has_sql: bool, quiet: bool) -> Result<(), LimboError> {
-        // Skip startup messages and SQL execution in MCP/SyncServer mode
-        if self.is_mcp_mode() || self.is_sync_server_mode() {
+        // Skip startup messages and SQL execution in MCP mode
+        if self.is_mcp_mode() {
             return Ok(());
         }
 
@@ -500,10 +430,6 @@ impl Limbo {
 
     pub(crate) fn is_mcp_mode(&self) -> bool {
         self.opts.mcp
-    }
-
-    pub(crate) fn is_sync_server_mode(&self) -> bool {
-        self.opts.sync_server_address.is_some()
     }
 
     pub fn get_io(&self) -> Arc<dyn turso_core::IO> {
@@ -2753,22 +2679,6 @@ mod tests {
              |  `--SCAN s\n\
              `--SCAN users\n"
         );
-    }
-
-    #[test]
-    fn sync_workers_above_the_maximum_are_rejected_at_parse_time() {
-        let parse = |workers: &str| {
-            Opts::try_parse_from([
-                "tursodb",
-                "--sync-server",
-                "127.0.0.1:0",
-                "--sync-workers",
-                workers,
-            ])
-        };
-        assert_eq!(parse("1024").unwrap().sync_workers, 1024);
-        assert!(parse("1025").is_err());
-        assert!(parse("18446744073709551615").is_err());
     }
 
     #[test]

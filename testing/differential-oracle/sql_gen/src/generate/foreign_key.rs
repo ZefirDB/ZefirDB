@@ -11,16 +11,9 @@ use crate::ast::{BinOp, ColumnDefStmt, Expr, ForeignKeyClause, Literal, TableCon
 use crate::capabilities::Capabilities;
 use crate::context::Context;
 use crate::generate::literal::generate_literal;
-use crate::generate::stmt::{
-    changed_by_triggers, choose_pg_type_name, is_trigger_write_target, pg_format_type,
-};
-use crate::generate::typed::{
-    child_type_holds_parent, foreign_key_child_type_name, generate_column_pg_literal,
-    known_pg_type_name, pg_limited_type_names, pg_type_names, stored_literal_table_key,
-    table_literal_key,
-};
+use crate::generate::stmt::{changed_by_triggers, is_trigger_write_target};
 use crate::known_gap::KnownGap;
-use crate::policy::{Dialect, ForeignKeyConfig, Policy};
+use crate::policy::{ForeignKeyConfig, Policy};
 use crate::schema::{
     ColumnDef, DataType, FkAction, ForeignKey, Schema, Table, repeated_index_matches,
 };
@@ -230,39 +223,6 @@ fn key_column(name: String, data_type: DataType) -> ColumnDefStmt {
     }
 }
 
-/// Whether a foreign key of a table other than `table` references `table`.
-pub(super) fn is_referenced_by_another_table(schema: &Schema, table: &Table) -> bool {
-    schema.tables.iter().any(|other| {
-        (other.name != table.name || other.database != table.database)
-            && other
-                .foreign_keys
-                .iter()
-                .any(|fk| fk.parent_table == table.name && fk.parent_database == table.database)
-    })
-}
-
-/// Whether a UNIQUE constraint, an index or a foreign key of `table`, or a
-/// foreign key that references `table`, uses `column`.
-pub(super) fn is_constrained_column(schema: &Schema, table: &Table, column: &str) -> bool {
-    let named = |columns: &[String]| columns.iter().any(|c| c == column);
-    let referenced = schema.tables.iter().any(|other| {
-        other.foreign_keys.iter().any(|fk| {
-            fk.parent_table == table.name
-                && fk.parent_database == table.database
-                && named(&fk.parent_columns)
-        })
-    });
-    table.columns.iter().any(|c| c.name == column && c.unique)
-        || table.unique_keys.iter().any(|key| named(key))
-        || table.foreign_keys.iter().any(|fk| named(&fk.columns))
-        || schema.indexes.iter().any(|index| {
-            index.table_name == table.name
-                && index.database == table.database
-                && named(&index.columns)
-        })
-        || referenced
-}
-
 /// The table that a CREATE TABLE builds, as far as foreign key generation
 /// changes it.
 pub(super) struct NewTable<'a> {
@@ -284,10 +244,6 @@ impl NewTable<'_> {
     pub(super) fn owns(&self, key: &ParentKey) -> bool {
         key.database.as_deref() == self.database && key.table == self.name
     }
-
-    fn table_ref(&self) -> TableRef {
-        (self.database.map(str::to_string), self.name.to_string())
-    }
 }
 
 /// A parent key that a new foreign key can reference.
@@ -308,10 +264,6 @@ impl ParentKey {
     pub(super) fn is_rowid(&self) -> bool {
         self.is_primary_key && matches!(self.columns.as_slice(), [(_, DataType::Integer)])
     }
-
-    fn table_ref(&self) -> TableRef {
-        (self.database.clone(), self.table.clone())
-    }
 }
 
 /// How `declare_foreign_key` declares a foreign key. `None` omits an
@@ -319,7 +271,7 @@ impl ParentKey {
 pub(super) struct FkOptions {
     pub(super) on_delete: Option<FkAction>,
     on_update: Option<FkAction>,
-    /// `DEFERRABLE INITIALLY DEFERRED`. Only the SQLite dialect sets it.
+    /// `DEFERRABLE INITIALLY DEFERRED`.
     pub(super) deferred: bool,
     /// Give every child column that can have one another type than its
     /// parent column (see `FkShape::CrossType`), instead of drawing the type
@@ -373,10 +325,7 @@ pub(super) fn generate_foreign_key<C: Capabilities>(
         let mut options = FkOptions {
             on_delete: choose_fk_action(ctx, config, &earlier_deletes),
             on_update: choose_fk_action(ctx, config, &earlier_updates),
-            deferred: match policy.dialect {
-                Dialect::Sqlite => ctx.gen_bool_with_prob(config.deferred_probability),
-                Dialect::Postgres => false,
-            },
+            deferred: ctx.gen_bool_with_prob(config.deferred_probability),
             cross_type: false,
         };
         declare_foreign_key(generator, ctx, table, &parent, &mut options);
@@ -425,23 +374,10 @@ pub(super) fn declare_foreign_key<C: Capabilities>(
     let mut drops_old_key_actions = false;
     let mut child_columns = Vec::with_capacity(parent.columns.len());
     for (parent_column, parent_type) in &parent.columns {
-        let (data_type, type_name) = if options.cross_type {
-            cross_child_type(generator, ctx, table, parent, parent_column, *parent_type)
+        let data_type = if options.cross_type {
+            sqlite_cross_type(ctx, *parent_type)
         } else {
-            let data_type = choose_child_type(ctx, config, policy.dialect, *parent_type);
-            // PostgreSQL reads REAL as float4, so a child column needs a
-            // PostgreSQL type name of its family, such as double precision.
-            let type_name = match policy.dialect {
-                Dialect::Sqlite => None,
-                Dialect::Postgres => {
-                    let drawn = choose_pg_type_name(ctx, data_type, policy);
-                    let parent_type_name =
-                        parent_type_name(ctx, policy, parent, parent_column, table);
-
-                    foreign_key_child_type_name(ctx, policy, data_type, drawn, parent_type_name)
-                }
-            };
-            (data_type, type_name)
+            choose_child_type(ctx, config, *parent_type)
         };
         let data_type = if keeps_parent_types && data_type != *parent_type {
             ctx.record_avoided_gap(own_key_gap);
@@ -466,7 +402,7 @@ pub(super) fn declare_foreign_key<C: Capabilities>(
             let lit = generate_set_default_value(
                 ctx,
                 policy,
-                &table_literal_key(policy, parent.database.as_deref(), &parent.table),
+                &parent.table.to_string(),
                 parent_column,
                 data_type,
             );
@@ -477,7 +413,7 @@ pub(super) fn declare_foreign_key<C: Capabilities>(
         table.columns.push(ColumnDefStmt {
             name: name.clone(),
             data_type,
-            type_name,
+            type_name: None,
             primary_key: false,
             not_null: false,
             unique: false,
@@ -510,22 +446,8 @@ pub(super) fn declare_foreign_key<C: Capabilities>(
     let deferred = choose_deferral(ctx, policy, &mut table.deferral, options.deferred);
     let as_column =
         child_columns.len() == 1 && ctx.gen_bool_with_prob(config.column_constraint_probability);
-    let per_row_gap = KnownGap::TursopgRunsKeyActionsPerRow;
-    if policy.avoids(per_row_gap) && table.owns(parent) && changes_children(options.on_update) {
-        options.on_update = Some(FkAction::NoAction);
-        ctx.record_avoided_gap(per_row_gap);
-    }
-    if policy.avoids(KnownGap::TursopgChecksRestrictFirst) {
-        keep_restrict_apart_from_actions(generator.schema(), ctx, table, parent, options);
-    }
-    if policy.avoids(KnownGap::TursopgChecksNoActionAtStatementEnd) {
-        keep_no_action_apart_from_cascades(generator.schema(), ctx, table, parent, options);
-    }
+
     let references = ForeignKeyClause {
-        parent_schema: match policy.dialect {
-            Dialect::Sqlite => None,
-            Dialect::Postgres => parent.database.clone(),
-        },
         parent_table: parent.table.clone(),
         parent_columns,
         on_delete: options.on_delete,
@@ -539,193 +461,6 @@ pub(super) fn declare_foreign_key<C: Capabilities>(
             references,
         }),
     }
-}
-
-/// Keep a new foreign key of `table` to `parent` out of
-/// [`KnownGap::TursopgChecksRestrictFirst`]. PostgreSQL first changes all
-/// rows of a statement, and then runs the RI triggers of the rows in the
-/// order in which the statement's plan visits the rows. So the result of a
-/// RESTRICT key depends on the actions of every key of the same child and
-/// parent tables for the same event, in both orders of declaration, and on
-/// the CASCADE keys that a DELETE runs before it. One key of each such pair
-/// gets NO ACTION: a new RESTRICT key when a key of the same parent table
-/// has an action for its event, when it references its own table, or when
-/// one DELETE can delete rows of the parent and, through CASCADE keys, rows
-/// of the new table; and a new key with an action when a key of the same
-/// parent table is RESTRICT for that event, or when its ON DELETE CASCADE
-/// would make such a DELETE for a RESTRICT key.
-fn keep_restrict_apart_from_actions(
-    schema: &Schema,
-    ctx: &mut Context,
-    table: &NewTable,
-    parent: &ParentKey,
-    options: &mut FkOptions,
-) {
-    let gap = KnownGap::TursopgChecksRestrictFirst;
-    let keys = declared_keys(table);
-    let parent_table = parent.table_ref();
-    let self_reference = table.owns(parent);
-    let same_parent: Vec<[Option<FkAction>; 2]> = keys
-        .iter()
-        .filter(|key| key.parent == parent_table)
-        .map(|key| key.actions)
-        .collect();
-    for (event, action) in [&mut options.on_delete, &mut options.on_update]
-        .into_iter()
-        .enumerate()
-    {
-        let conflicts = if *action == Some(FkAction::Restrict) {
-            self_reference
-                || same_parent.iter().any(|old| changes_children(old[event]))
-                || (event == ON_DELETE && delete_reaches_both(schema, table, &keys, &parent_table))
-        } else if changes_children(*action) {
-            same_parent
-                .iter()
-                .any(|old| old[event] == Some(FkAction::Restrict))
-                || (*action == Some(FkAction::Cascade)
-                    && event == ON_DELETE
-                    && new_cascade_reaches_checked_key(schema, table, &keys, &parent_table, |a| {
-                        a == Some(FkAction::Restrict)
-                    }))
-        } else {
-            false
-        };
-        if conflicts {
-            *action = Some(FkAction::NoAction);
-            ctx.record_avoided_gap(gap);
-        }
-    }
-}
-
-/// Keep a new foreign key of `table` to `parent` out of
-/// [`KnownGap::TursopgChecksNoActionAtStatementEnd`]. PostgreSQL checks an
-/// ON DELETE NO ACTION or SET DEFAULT key when its RI trigger runs, which
-/// can be before a CASCADE deletes the child row. The new key gets ON
-/// DELETE SET NULL, which does not check, when it is such a key to a table
-/// whose DELETE can also delete rows of the new table through CASCADE keys,
-/// or when its ON DELETE CASCADE would make such a DELETE for a key of the
-/// new table that checks.
-fn keep_no_action_apart_from_cascades(
-    schema: &Schema,
-    ctx: &mut Context,
-    table: &NewTable,
-    parent: &ParentKey,
-    options: &mut FkOptions,
-) {
-    let keys = declared_keys(table);
-    let parent_table = parent.table_ref();
-    let conflicts = if checks_on_delete(options.on_delete) {
-        delete_reaches_both(schema, table, &keys, &parent_table)
-    } else if options.on_delete == Some(FkAction::Cascade) {
-        new_cascade_reaches_checked_key(schema, table, &keys, &parent_table, checks_on_delete)
-    } else {
-        false
-    };
-    if conflicts {
-        options.on_delete = Some(FkAction::SetNull);
-        ctx.record_avoided_gap(KnownGap::TursopgChecksNoActionAtStatementEnd);
-    }
-}
-
-/// Whether an ON DELETE action checks, when its RI trigger runs, that no
-/// child row references the deleted parent row: NO ACTION, also when the
-/// clause is left out, and SET DEFAULT after it writes the default.
-fn checks_on_delete(action: Option<FkAction>) -> bool {
-    match action {
-        None | Some(FkAction::NoAction | FkAction::SetDefault) => true,
-        Some(FkAction::Cascade | FkAction::SetNull | FkAction::Restrict) => false,
-    }
-}
-
-/// The index of the ON DELETE action in [`DeclaredKey::actions`].
-const ON_DELETE: usize = 0;
-
-/// Whether a new ON DELETE CASCADE key of `table` to `parent` makes one
-/// DELETE reach both rows of `table` and the parent rows of a key of
-/// `keys`, the keys that `table` declares so far, whose ON DELETE action
-/// `checks` accepts (see [`delete_reaches_both`]).
-fn new_cascade_reaches_checked_key(
-    schema: &Schema,
-    table: &NewTable,
-    keys: &[DeclaredKey],
-    parent: &TableRef,
-    checks: impl Fn(Option<FkAction>) -> bool,
-) -> bool {
-    let mut with_new = keys.to_vec();
-    with_new.push(DeclaredKey {
-        parent: parent.clone(),
-        actions: [Some(FkAction::Cascade), None],
-    });
-    keys.iter().any(|key| {
-        checks(key.actions[ON_DELETE]) && delete_reaches_both(schema, table, &with_new, &key.parent)
-    })
-}
-
-/// Whether one DELETE can delete rows of `parent` and, through ON DELETE
-/// CASCADE keys, rows of the new table `table`, whose keys are `keys`. That
-/// is so when a table is a cascade ancestor of both `parent` and a parent
-/// of a CASCADE key of `table`. PostgreSQL runs the triggers of the rows
-/// that a cascade deletes after the triggers of the rows that the statement
-/// deletes, so it checks a key of `table` to `parent` before such a
-/// cascade, where Turso runs the cascade first.
-fn delete_reaches_both(
-    schema: &Schema,
-    table: &NewTable,
-    keys: &[DeclaredKey],
-    parent: &TableRef,
-) -> bool {
-    let parent_ancestors = cascade_ancestors(schema, table, keys, parent);
-    cascade_parents(schema, table, keys, &table.table_ref())
-        .iter()
-        .any(|cascade_parent| {
-            !cascade_ancestors(schema, table, keys, cascade_parent).is_disjoint(&parent_ancestors)
-        })
-}
-
-/// The tables whose DELETE can delete rows of `start`: `start`, the parents
-/// of its ON DELETE CASCADE keys, their parents, and so on. The keys of the
-/// new table `table` are `keys`.
-fn cascade_ancestors(
-    schema: &Schema,
-    table: &NewTable,
-    keys: &[DeclaredKey],
-    start: &TableRef,
-) -> HashSet<TableRef> {
-    let mut ancestors = HashSet::from([start.clone()]);
-    let mut pending = vec![start.clone()];
-    while let Some(child) = pending.pop() {
-        for parent in cascade_parents(schema, table, keys, &child) {
-            if ancestors.insert(parent.clone()) {
-                pending.push(parent);
-            }
-        }
-    }
-    ancestors
-}
-
-/// The parents of the ON DELETE CASCADE keys of `child`. The keys of the
-/// new table `table` are `keys`.
-fn cascade_parents(
-    schema: &Schema,
-    table: &NewTable,
-    keys: &[DeclaredKey],
-    child: &TableRef,
-) -> Vec<TableRef> {
-    if *child == table.table_ref() {
-        return keys
-            .iter()
-            .filter(|key| key.actions[ON_DELETE] == Some(FkAction::Cascade))
-            .map(|key| key.parent.clone())
-            .collect();
-    }
-    schema
-        .tables
-        .iter()
-        .filter(|t| t.database == child.0 && t.name == child.1)
-        .flat_map(|t| &t.foreign_keys)
-        .filter(|fk| fk.on_delete == FkAction::Cascade)
-        .map(|fk| (fk.parent_database.clone(), fk.parent_table.clone()))
-        .collect()
 }
 
 /// Keep a new foreign key of `table` to `parent` out of
@@ -754,7 +489,7 @@ fn keep_set_null_checks(
     let mut table_changed = is_trigger_write_target(schema, table.name);
     let mut sets_null_on_itself = false;
     for key in declared_keys(table) {
-        let (_, parent_table) = &key.parent;
+        let parent_table = &key.parent_table;
         if parent_table == table.name {
             sets_null_on_itself |= key.actions.contains(&Some(FkAction::SetNull));
         } else if key.actions.into_iter().any(changes_children)
@@ -788,14 +523,10 @@ fn keep_set_null_checks(
     }
 }
 
-/// A table, as its database or schema (with the convention of
-/// `Table::database`) and its name.
-type TableRef = (Option<String>, String);
-
 /// A foreign key that a new table declares.
 #[derive(Clone)]
 struct DeclaredKey {
-    parent: TableRef,
+    parent_table: String,
     /// The ON DELETE and ON UPDATE actions. `None` means NO ACTION.
     actions: [Option<FkAction>; 2],
 }
@@ -816,7 +547,7 @@ fn declared_keys(table: &NewTable) -> Vec<DeclaredKey> {
     column_keys
         .chain(constraint_keys)
         .map(|clause| DeclaredKey {
-            parent: (clause.parent_schema.clone(), clause.parent_table.clone()),
+            parent_table: clause.parent_table.clone(),
             actions: [clause.on_delete, clause.on_update],
         })
         .collect()
@@ -848,11 +579,7 @@ fn finds_children_by_old_key(action: Option<FkAction>) -> bool {
 /// affinity.
 fn has_numeric_affinity(data_type: DataType) -> bool {
     match data_type {
-        DataType::Integer
-        | DataType::Real
-        | DataType::Numeric
-        | DataType::Null
-        | DataType::Boolean => true,
+        DataType::Integer | DataType::Real | DataType::Numeric | DataType::Null => true,
         DataType::Text | DataType::Blob | DataType::Any => false,
     }
 }
@@ -878,32 +605,9 @@ fn choose_deferral(
     mode
 }
 
-/// The declared type name of `column` of the parent key `parent`, as one of
-/// the names that the dialect writes.
-fn parent_type_name(
-    ctx: &Context,
-    policy: &Policy,
-    parent: &ParentKey,
-    column: &str,
-    table: &NewTable,
-) -> Option<&'static str> {
-    if table.owns(parent) {
-        return table
-            .columns
-            .iter()
-            .find(|c| c.name == column)
-            .and_then(|c| c.type_name);
-    }
-
-    let parent_table = table_literal_key(policy, parent.database.as_deref(), &parent.table);
-
-    ctx.column_type_name(&parent_table, column)
-        .and_then(known_pg_type_name)
-}
-
 /// Every key that a new foreign key of `table` can reference: the keys of
-/// the existing tables the dialect allows as parents, and the keys of the
-/// new table itself. While the policy avoids
+/// the existing tables that can be parents, and the keys of the new table
+/// itself. While the policy avoids
 /// [`KnownGap::RepeatedParentColumnChecksOneChildColumnInSqlite`], a key
 /// that lists a column twice, or that a unique index listing a column
 /// twice matches, is not a parent key.
@@ -918,15 +622,8 @@ pub(super) fn parent_key_candidates<C: Capabilities>(
     let repeated_column_gap = KnownGap::RepeatedParentColumnChecksOneChildColumnInSqlite;
     let mut candidates = Vec::new();
     for parent in &schema.tables {
-        // SQLite looks the parent up in the child's database. PostgreSQL
-        // allows any schema, but a temporary table and a permanent table
-        // cannot reference each other.
-        let allowed = match policy.dialect {
-            Dialect::Sqlite => parent.database.as_deref() == target_db,
-            Dialect::Postgres => {
-                (parent.database.as_deref() == Some("temp")) == (target_db == Some("temp"))
-            }
-        };
+        // SQLite looks the parent up in the child's database.
+        let allowed = parent.database.as_deref() == target_db;
         if !allowed {
             continue;
         }
@@ -1108,24 +805,19 @@ fn choose_fk_action(
 }
 
 /// The type of a child column whose parent column has type `parent_type`.
-/// In PostgreSQL the child keeps the type family of its parent. SQLite
-/// compares the values after applying the parent's affinity, so with
+/// SQLite compares the values after applying the parent's affinity, so with
 /// `cross_type_probability` a TEXT or REAL child references an INTEGER
 /// parent, or an INTEGER child a TEXT or REAL parent.
 fn choose_child_type(
     ctx: &mut Context,
     config: &ForeignKeyConfig,
-    dialect: Dialect,
     parent_type: DataType,
 ) -> DataType {
-    match dialect {
-        Dialect::Postgres => parent_type,
-        Dialect::Sqlite => {
-            if !ctx.gen_bool_with_prob(config.cross_type_probability) {
-                return parent_type;
-            }
-            sqlite_cross_type(ctx, parent_type)
+    {
+        if !ctx.gen_bool_with_prob(config.cross_type_probability) {
+            return parent_type;
         }
+        sqlite_cross_type(ctx, parent_type)
     }
 }
 
@@ -1139,83 +831,17 @@ fn sqlite_cross_type(ctx: &mut Context, parent_type: DataType) -> DataType {
             .choose(&[DataType::Text, DataType::Real])
             .unwrap_or(&DataType::Text),
         DataType::Text | DataType::Real => DataType::Integer,
-        DataType::Blob | DataType::Null | DataType::Numeric | DataType::Any | DataType::Boolean => {
-            parent_type
-        }
+        DataType::Blob | DataType::Null | DataType::Numeric | DataType::Any => parent_type,
     }
 }
 
 /// Whether a child column can have another type than a parent column of
 /// type `parent_type`, in the sense of `FkShape::CrossType`.
-pub(super) fn can_cross_type(dialect: Dialect, parent_type: DataType) -> bool {
-    match dialect {
-        Dialect::Sqlite => matches!(
-            parent_type,
-            DataType::Integer | DataType::Text | DataType::Real
-        ),
-        Dialect::Postgres => !pg_limited_type_names(parent_type).is_empty(),
-    }
-}
-
-/// The type, and in PostgreSQL the type name, of a child column whose type
-/// differs from its parent column `parent_column` of `parent`, when that
-/// column's type allows it (`can_cross_type`). In PostgreSQL the family
-/// stays and the declared type changes, such as bigint for smallint; the
-/// choice then goes through `foreign_key_child_type_name`, which applies
-/// the known gaps of child types.
-fn cross_child_type<C: Capabilities>(
-    generator: &SqlGen<C>,
-    ctx: &mut Context,
-    table: &NewTable,
-    parent: &ParentKey,
-    parent_column: &str,
-    parent_type: DataType,
-) -> (DataType, Option<&'static str>) {
-    let policy = generator.policy();
-    match policy.dialect {
-        Dialect::Sqlite => (sqlite_cross_type(ctx, parent_type), None),
-        Dialect::Postgres => {
-            let parent_declared =
-                parent_declared_type(generator.schema(), table, parent, parent_column);
-            let parent_name = parent_type_name(ctx, policy, parent, parent_column, table);
-            let others: Vec<&'static str> = pg_type_names(parent_type)
-                .filter(|name| Some(pg_format_type(name)) != parent_declared)
-                .filter(|name| child_type_holds_parent(policy, Some(name), parent_name))
-                .collect();
-            let drawn = match ctx.choose(&others) {
-                Some(name) => Some(*name),
-                None => choose_pg_type_name(ctx, parent_type, policy),
-            };
-            let type_name =
-                foreign_key_child_type_name(ctx, policy, parent_type, drawn, parent_name);
-
-            (parent_type, type_name)
-        }
-    }
-}
-
-/// The PostgreSQL type of `column` of `parent` as `format_type` prints it.
-fn parent_declared_type(
-    schema: &Schema,
-    table: &NewTable,
-    parent: &ParentKey,
-    column: &str,
-) -> Option<String> {
-    if table.owns(parent) {
-        return table
-            .columns
-            .iter()
-            .find(|c| c.name == column)
-            .and_then(|c| c.type_name)
-            .map(pg_format_type);
-    }
-    schema
-        .table_in_database(&parent.table, parent.database.as_deref())?
-        .columns
-        .iter()
-        .find(|c| c.name == column)?
-        .declared_type
-        .clone()
+pub(super) fn can_cross_type(parent_type: DataType) -> bool {
+    matches!(
+        parent_type,
+        DataType::Integer | DataType::Text | DataType::Real
+    )
 }
 
 /// The DEFAULT of a SET DEFAULT child column: often a value that the parent
@@ -1243,7 +869,7 @@ fn generate_set_default_value(
 /// is known to hold, sometimes NULL. A key column often gets a value from the
 /// small key range, so that keys collide. A key value is sometimes written in
 /// another form of the same number (`in_number_like_form`). Without foreign
-/// key settings this is `generate_plain_value`, and it uses the RNG in the
+/// key settings this is `generate_literal`, and it uses the RNG in the
 /// same way.
 pub(super) fn generate_column_value<C: Capabilities>(
     generator: &SqlGen<C>,
@@ -1257,7 +883,7 @@ pub(super) fn generate_column_value<C: Capabilities>(
         && config.parent_value_probability <= 0.0
         && config.null_value_probability <= 0.0
     {
-        return generate_plain_value(ctx, policy, table, column);
+        return generate_literal(ctx, column.data_type, policy);
     }
     let schema = generator.schema();
     if let Some((fk, position)) = table.foreign_key_of_column(&column.name) {
@@ -1265,8 +891,7 @@ pub(super) fn generate_column_value<C: Capabilities>(
             return Literal::Null;
         }
         if ctx.gen_bool_with_prob(config.parent_value_probability) {
-            let parent_key =
-                table_literal_key(policy, fk.parent_database.as_deref(), &fk.parent_table);
+            let parent_key = fk.parent_table.to_string();
             let parent_value = schema
                 .referenced_columns(fk)
                 .and_then(|columns| columns.get(position).cloned())
@@ -1276,34 +901,14 @@ pub(super) fn generate_column_value<C: Capabilities>(
             }
         }
     } else if !is_key_column(schema, table, &column.name) {
-        return generate_plain_value(ctx, policy, table, column);
+        return generate_literal(ctx, column.data_type, policy);
     }
     let lit = if ctx.gen_bool_with_prob(config.key_value_probability) {
         generate_key_literal(ctx, column.data_type, policy)
     } else {
-        generate_plain_value(ctx, policy, table, column)
+        generate_literal(ctx, column.data_type, policy)
     };
     in_number_like_form(ctx, policy, column.data_type, lit)
-}
-
-/// A random literal for `column` of `table` in the policy's dialect. In
-/// PostgreSQL it fits the column's declared type, such as the range of a
-/// smallint or the length of a varchar.
-pub(super) fn generate_plain_value(
-    ctx: &mut Context,
-    policy: &Policy,
-    table: &Table,
-    column: &ColumnDef,
-) -> Literal {
-    match policy.dialect {
-        Dialect::Sqlite => generate_literal(ctx, column.data_type, policy),
-        Dialect::Postgres => generate_column_pg_literal(
-            ctx,
-            policy,
-            &stored_literal_table_key(policy, table),
-            column,
-        ),
-    }
 }
 
 /// Whether a write gives a column whose type SQLite checks for each row
@@ -1488,7 +1093,7 @@ fn checked_type_of(strict: bool, is_rowid: bool, data_type: DataType) -> Option<
         }
         // A STRICT table cannot declare these types, except ANY, which has
         // no type check.
-        DataType::Null | DataType::Numeric | DataType::Any | DataType::Boolean => None,
+        DataType::Null | DataType::Numeric | DataType::Any => None,
     }
 }
 
@@ -1513,7 +1118,7 @@ fn accepts_every_value(target: DataType, source: Option<DataType>) -> bool {
 fn accepts(data_type: DataType, lit: &Literal) -> bool {
     match data_type {
         DataType::Integer => match lit {
-            Literal::Null | Literal::Integer(_) | Literal::Boolean(_) => true,
+            Literal::Null | Literal::Integer(_) => true,
             Literal::Real(real) => is_whole(*real),
             Literal::Text(text) => {
                 !text.contains(['e', 'E']) && numeric_text(text).is_some_and(is_whole)
@@ -1521,26 +1126,20 @@ fn accepts(data_type: DataType, lit: &Literal) -> bool {
             Literal::Blob(_) => false,
         },
         DataType::Real => match lit {
-            Literal::Null | Literal::Integer(_) | Literal::Boolean(_) => true,
+            Literal::Null | Literal::Integer(_) => true,
             Literal::Real(real) => real.is_finite(),
             Literal::Text(text) => numeric_text(text).is_some(),
             Literal::Blob(_) => false,
         },
         DataType::Text => match lit {
-            Literal::Null
-            | Literal::Integer(_)
-            | Literal::Real(_)
-            | Literal::Text(_)
-            | Literal::Boolean(_) => true,
+            Literal::Null | Literal::Integer(_) | Literal::Real(_) | Literal::Text(_) => true,
             Literal::Blob(_) => false,
         },
         DataType::Blob => match lit {
             Literal::Null | Literal::Blob(_) => true,
-            Literal::Integer(_) | Literal::Real(_) | Literal::Text(_) | Literal::Boolean(_) => {
-                false
-            }
+            Literal::Integer(_) | Literal::Real(_) | Literal::Text(_) => false,
         },
-        DataType::Null | DataType::Numeric | DataType::Any | DataType::Boolean => {
+        DataType::Null | DataType::Numeric | DataType::Any => {
             unreachable!("checked_type_of gives only INTEGER, REAL, TEXT or BLOB")
         }
     }
@@ -1591,9 +1190,7 @@ fn generate_key_literal(ctx: &mut Context, data_type: DataType, policy: &Policy)
         }
         DataType::Real => Literal::Real(ctx.gen_i64_range(1, max) as f64),
         DataType::Text => Literal::Text(ctx.gen_i64_range(1, max).to_string()),
-        DataType::Blob | DataType::Null | DataType::Boolean => {
-            generate_literal(ctx, data_type, policy)
-        }
+        DataType::Blob | DataType::Null => generate_literal(ctx, data_type, policy),
     }
 }
 
@@ -1612,7 +1209,7 @@ fn in_number_like_form(
     lit: Literal,
 ) -> Literal {
     let probability = policy.foreign_key_config.number_like_key_probability;
-    if policy.dialect != Dialect::Sqlite || probability <= 0.0 {
+    if probability <= 0.0 {
         return lit;
     }
     let Some(number) = integral_value(&lit) else {
@@ -1634,7 +1231,7 @@ fn integral_value(lit: &Literal) -> Option<i64> {
         Literal::Integer(n) => *n,
         Literal::Real(r) => real_to_integer(*r)?,
         Literal::Text(text) => real_to_integer(text.trim().parse::<f64>().ok()?)?,
-        Literal::Null | Literal::Blob(_) | Literal::Boolean(_) => return None,
+        Literal::Null | Literal::Blob(_) => return None,
     };
     (-EXACT < number && number < EXACT).then_some(number)
 }
@@ -1662,7 +1259,7 @@ fn number_like_forms(number: i64, data_type: DataType) -> Vec<Literal> {
             ]
         }
         DataType::Text => vec![Literal::Integer(number)],
-        DataType::Blob | DataType::Null | DataType::Boolean => Vec::new(),
+        DataType::Blob | DataType::Null => Vec::new(),
     }
 }
 
@@ -1687,11 +1284,10 @@ pub(super) fn generate_key_condition<C: Capabilities>(
         .cloned()
         .collect();
     let column = ctx.choose(&key_columns)?.clone();
-    let value =
-        match ctx.choose_stored_literal(&stored_literal_table_key(policy, table), &column.name) {
-            Some(lit) => lit,
-            None => generate_key_literal(ctx, column.data_type, policy),
-        };
+    let value = match ctx.choose_stored_literal(&table.name.clone(), &column.name) {
+        Some(lit) => lit,
+        None => generate_key_literal(ctx, column.data_type, policy),
+    };
     let value = in_number_like_form(ctx, policy, column.data_type, value);
     let column_ref = Expr::column_ref(ctx, None, column.name);
     let value = Expr::literal(ctx, value);
@@ -1784,7 +1380,6 @@ mod tests {
                 None => (None, stmt.table.as_str()),
             };
             for (columns, references) in foreign_keys_of(&stmt) {
-                assert_eq!(references.parent_schema, None, "{stmt}");
                 deferred += usize::from(references.deferred);
                 if references.parent_table == table {
                     continue;
@@ -1808,41 +1403,6 @@ mod tests {
         }
         assert!(deferred > 0, "no DEFERRABLE foreign key in 300 tables");
         assert!(cross_type > 0, "no cross-type foreign key in 300 tables");
-    }
-
-    #[test]
-    fn postgres_foreign_keys_have_equal_types_and_no_deferral() {
-        let mut policy = Policy::default()
-            .with_dialect(Dialect::Postgres)
-            .with_foreign_keys();
-        policy.create_table_config.foreign_key_probability = 1.0;
-        let schema = parent_schema();
-        let mut qualified = 0;
-        for stmt in create_tables(policy, 0..300) {
-            for (columns, references) in foreign_keys_of(&stmt) {
-                assert!(!references.deferred, "{stmt}");
-                let Some(parent) = schema.tables.iter().find(|t| {
-                    t.name == references.parent_table && t.database == references.parent_schema
-                }) else {
-                    continue;
-                };
-                qualified += usize::from(references.parent_schema.is_some());
-                let key = if references.parent_columns.is_empty() {
-                    vec!["id".to_string()]
-                } else {
-                    references.parent_columns.clone()
-                };
-                for (child, parent_column) in columns.iter().zip(&key) {
-                    let child = stmt.columns.iter().find(|c| &c.name == child).unwrap();
-                    let parent = parent.columns.iter().find(|c| &c.name == parent_column);
-                    assert_eq!(parent.map(|c| c.data_type), Some(child.data_type), "{stmt}");
-                }
-            }
-        }
-        assert!(
-            qualified > 0,
-            "no foreign key to a parent in another schema"
-        );
     }
 
     #[test]

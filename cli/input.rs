@@ -3,7 +3,6 @@ use clap::ValueEnum;
 use std::{
     fmt::{Display, Formatter},
     io::{self, Write},
-    path::PathBuf,
     sync::Arc,
 };
 use turso_core::{LimboError, OpenFlags};
@@ -92,12 +91,6 @@ pub struct Settings {
     pub(crate) timer: bool,
     pub(crate) headers: bool,
     pub(crate) mcp: bool,
-    pub(crate) sync_server_address: Option<String>,
-    pub(crate) sync_dir: Option<PathBuf>,
-    pub(crate) sync_max_databases: usize,
-    pub(crate) sync_workers: usize,
-    pub(crate) vfs: Option<String>,
-    pub(crate) flags: OpenFlags,
     pub(crate) stats: bool,
 }
 
@@ -132,12 +125,6 @@ impl From<Opts> for Settings {
             timer: false,
             headers: false,
             mcp: opts.mcp,
-            sync_server_address: opts.sync_server,
-            sync_dir: opts.sync_dir,
-            sync_max_databases: opts.sync_max_databases,
-            sync_workers: opts.sync_workers,
-            flags: open_flags(opts.readonly),
-            vfs: opts.vfs,
             stats: false,
         }
     }

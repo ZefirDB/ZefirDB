@@ -5,8 +5,8 @@
 //! B-trees, the `sqlite_schema` table itself, bytecode — and consults the
 //! dialect wherever the meaning of SQL text is dialect-specific: parsing
 //! statements into the engine AST and interpreting persisted schema text.
-//! The frontends live in their own crates: the SQLite dialect in
-//! `turso_sqlite` and the PostgreSQL dialect in `turso_pg`. Both compose
+//! Frontends live in their own crates, such as the SQLite dialect in
+//! `turso_sqlite`. A frontend composes
 //! with what ships with every Turso build: the built-in functions
 //! ([`resolve_builtin_function`], [`call_builtin_scalar`]) and the catalog
 //! tables (`pragma_*`, `json_each`/`json_tree`, `sqlite_dbpage`,

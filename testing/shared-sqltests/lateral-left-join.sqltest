@@ -2,8 +2,6 @@
 @skip-file-if sqlite "SQLite does not support LATERAL"
 
 # LEFT JOIN LATERAL: rows of the left side without a match get NULLs.
-# The statements run through both frontends.
-# PostgreSQL 16 gave every expected result.
 
 setup data {
     CREATE TABLE t1(a INT, b TEXT);

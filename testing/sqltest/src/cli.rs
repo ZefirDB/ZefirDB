@@ -1,10 +1,8 @@
-use crate::gap::GapReport;
 use crate::{
     BackendError, DefaultDatabaseResolver, FileResult, Format, LoadedTests, OutputFormat,
     ParseError, RunnerConfig, SnapshotUpdateMode, SqlBackend, TestRunner,
-    backends::cli::CliBackend, backends::js::JsBackend, backends::postgres::PostgresBackend,
-    backends::tursopg::TursopgBackend, create_output, find_all_pending_snapshots, load_test_files,
-    summarize, tcl_converter,
+    backends::cli::CliBackend, backends::js::JsBackend, create_output, find_all_pending_snapshots,
+    load_test_files, summarize, tcl_converter,
 };
 use async_trait::async_trait;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
@@ -91,41 +89,9 @@ enum Commands {
         #[arg(long)]
         cross_check_binary: Option<PathBuf>,
 
-        /// URL of the PostgreSQL server for --backend postgres, for example
-        /// postgres://postgres@127.0.0.1:5432/postgres. Each test gets a new
-        /// database on this server, so the user in the URL must be able to
-        /// create and drop databases.
-        #[arg(long)]
-        postgres_dsn: Option<String>,
         /// Stop at the first failed test or error
         #[arg(long)]
         fail_fast: bool,
-
-        /// Turn on the gap lints, which the PostgreSQL suites need; without
-        /// them a `@compat-gap` test does not parse.
-        #[arg(long)]
-        compat_gaps: bool,
-    },
-
-    /// Print the gap-test counts of test files as Markdown tables, without
-    /// running the tests. The gap lints are on.
-    Gaps {
-        /// Test files or directories
-        #[arg(required = true)]
-        paths: Vec<PathBuf>,
-    },
-
-    /// Fail when a gap test of the base tree is gone from the head tree: deleted,
-    /// renamed, or converted into a plain test with other SQL, setups or
-    /// PostgreSQL answer
-    GapRemovals {
-        /// Test directory in the base tree, for example the target branch
-        #[arg(long)]
-        base: PathBuf,
-
-        /// The same test directory in the head tree
-        #[arg(long)]
-        head: PathBuf,
     },
 
     /// Validate test file syntax and check for pending snapshots
@@ -133,11 +99,6 @@ enum Commands {
         /// Test files or directories
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-
-        /// Turn on the gap lints, which the PostgreSQL suites need; without
-        /// them a `@compat-gap` test does not parse.
-        #[arg(long)]
-        compat_gaps: bool,
     },
 
     /// Convert Tcl .test files to .sqltest format
@@ -181,9 +142,8 @@ enum Commands {
     },
 }
 
-/// What differs between the runner binaries: each binary links one SQL
-/// dialect, so the backends and database generators that need a dialect
-/// frontend come from the binary.
+/// What a runner binary adds to the shared CLI: the backends and database
+/// generators that need a SQL frontend linked into the process.
 #[async_trait(?Send)]
 pub trait Flavor {
     /// The name of the runner binary.
@@ -260,7 +220,7 @@ impl BackendRun<'_> {
 }
 
 /// The backends that every runner binary has.
-const COMMON_BACKENDS: &[&str] = &["cli", "js", "tursopg", "postgres"];
+const COMMON_BACKENDS: &[&str] = &["cli", "js"];
 
 fn backend_names(flavor: &dyn Flavor) -> Vec<&'static str> {
     [flavor.extra_backends(), COMMON_BACKENDS].concat()
@@ -302,9 +262,7 @@ pub async fn run(flavor: &dyn Flavor) -> ExitCode {
             snapshot_mode,
             snapshot_filter,
             cross_check_binary,
-            postgres_dsn,
             fail_fast,
-            compat_gaps,
         } => {
             let backend = backend.unwrap_or_else(|| flavor.default_backend().to_string());
             run_tests(
@@ -322,15 +280,11 @@ pub async fn run(flavor: &dyn Flavor) -> ExitCode {
                 snapshot_mode,
                 snapshot_filter,
                 cross_check_binary,
-                postgres_dsn,
                 fail_fast,
-                compat_gaps,
             )
             .await
         }
-        Commands::Check { paths, compat_gaps } => check_files(paths, compat_gaps).await,
-        Commands::Gaps { paths } => print_gaps(paths).await,
-        Commands::GapRemovals { base, head } => check_gap_removals(base, head).await,
+        Commands::Check { paths } => check_files(paths).await,
         Commands::Convert {
             paths,
             output_dir,
@@ -366,27 +320,8 @@ async fn run_tests(
     snapshot_mode: SnapshotUpdateMode,
     snapshot_filter: Option<String>,
     cross_check_binary: Option<PathBuf>,
-    postgres_dsn: Option<String>,
     fail_fast: bool,
-    compat_gaps: bool,
 ) -> ExitCode {
-    match (&postgres_dsn, backend_type.as_str()) {
-        (None, "postgres") => {
-            eprintln!("Error: --backend postgres needs --postgres-dsn");
-            eprintln!("postgres/conformance/with-postgres.sh starts a server in Docker");
-            return ExitCode::from(2);
-        }
-        (Some(_), backend) if backend != "postgres" => {
-            eprintln!("Error: --postgres-dsn works only with --backend postgres");
-            return ExitCode::from(2);
-        }
-        _ => {}
-    }
-    if mvcc && backend_type == "tursopg-embedded" {
-        eprintln!("Error: --mvcc does not work with --backend tursopg-embedded");
-        return ExitCode::from(2);
-    }
-
     // Resolve paths, trying to add .sqltest extension if missing
     let mut resolved_paths = Vec::new();
     let mut missing = Vec::new();
@@ -425,23 +360,12 @@ async fn run_tests(
     };
 
     // Load and parse test files
-    let loaded = match load_test_files(&paths, &crate::gap::lint(compat_gaps)).await {
+    let loaded = match load_test_files(&paths).await {
         Ok(loaded) => loaded,
         Err(e) => {
             eprintln!("Error loading test files: {e}");
             return ExitCode::from(1);
         }
-    };
-
-    let gap_report = if compat_gaps {
-        GapReport::from_files(
-            loaded
-                .files
-                .iter()
-                .map(|(path, file)| (path.as_path(), file)),
-        )
-    } else {
-        GapReport::default()
     };
 
     let resolver = match flavor.prepare_databases(&loaded, mvcc).await {
@@ -543,50 +467,6 @@ async fn run_tests(
                 })
                 .await
         }
-        "tursopg" => {
-            // --binary defaults to tursodb for the cli backend; for tursopg the
-            // server binary is tursopg, so rewrite an untouched default.
-            let binary = if binary == PathBuf::from("tursodb") {
-                PathBuf::from("tursopg")
-            } else {
-                binary
-            };
-            let mut backend =
-                TursopgBackend::new(&binary).with_timeout(Duration::from_secs(timeout));
-            if let Some(resolver) = resolver {
-                backend = backend.with_default_db_resolver(resolver);
-            }
-            let runner = TestRunner::new(backend).with_config(config);
-            runner
-                .run_loaded_tests(loaded, |result| {
-                    output.write_test(result);
-                    output.flush();
-                })
-                .await
-        }
-        "postgres" => {
-            let dsn = postgres_dsn.expect("--postgres-dsn is checked above");
-            let backend = match PostgresBackend::connect(&dsn, Duration::from_secs(timeout)).await {
-                Ok(backend) => backend,
-                Err(e) => {
-                    eprintln!("Error: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            let role_cleanup = backend.role_cleanup();
-            let runner = TestRunner::new(backend).with_config(config);
-            let results = runner
-                .run_loaded_tests(loaded, |result| {
-                    output.write_test(result);
-                    output.flush();
-                })
-                .await;
-            if let Err(e) = role_cleanup.drop_roles_created_by_the_run().await {
-                eprintln!("Error: cannot drop the roles that the tests created: {e}");
-                return ExitCode::from(2);
-            }
-            results
-        }
         other => {
             let run = BackendRun {
                 resolver,
@@ -622,10 +502,6 @@ async fn run_tests(
     output.write_summary(&summary);
     output.flush();
 
-    if output_format == "pretty" && !gap_report.is_empty() {
-        println!();
-        println!("{}", gap_report.to_markdown());
-    }
     // Return appropriate exit code
     if summary.is_success() {
         ExitCode::SUCCESS
@@ -634,63 +510,7 @@ async fn run_tests(
     }
 }
 
-/// Prints the gap report of the test files as Markdown, for the `gaps`
-/// command. The tests are parsed but not run.
-async fn print_gaps(paths: Vec<PathBuf>) -> ExitCode {
-    let loaded = match load_test_files(&paths, &crate::gap::lint(true)).await {
-        Ok(loaded) => loaded,
-        Err(e) => {
-            eprintln!("Error loading test files: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    // A file that does not parse would be left out of the counts, so the
-    // command fails instead of printing counts that are too low.
-    if !loaded.errors.is_empty() {
-        for error in &loaded.errors {
-            eprintln!(
-                "Error: {} does not parse; run `sqltest check` on it",
-                error.file.display()
-            );
-        }
-        return ExitCode::from(1);
-    }
-    let report = GapReport::from_files(
-        loaded
-            .files
-            .iter()
-            .map(|(path, file)| (path.as_path(), file)),
-    );
-    println!("{}", report.to_markdown());
-    ExitCode::SUCCESS
-}
-
-/// Checks that the head tree keeps every gap test of the base tree, for the
-/// `gap-removals` command.
-async fn check_gap_removals(base: PathBuf, head: PathBuf) -> ExitCode {
-    let mut trees = Vec::new();
-    for (root, is_base) in [(&base, true), (&head, false)] {
-        match crate::gap_removals::load_tree(root, is_base).await {
-            Ok(files) => trees.push(files),
-            Err(e) => {
-                eprintln!("Error: {e}");
-                return ExitCode::from(2);
-            }
-        }
-    }
-    let errors = crate::gap_removals::removed_gaps(&trees[0], &trees[1]);
-    for error in &errors {
-        eprintln!("{} {error}", "Removed gap:".red().bold());
-    }
-    if errors.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
-    }
-}
-
-async fn check_files(paths: Vec<PathBuf>, compat_gaps: bool) -> ExitCode {
-    let lint = crate::gap::lint(compat_gaps);
+async fn check_files(paths: Vec<PathBuf>) -> ExitCode {
     let mut has_errors = false;
 
     // Check for pending snapshot files
@@ -736,7 +556,7 @@ async fn check_files(paths: Vec<PathBuf>, compat_gaps: bool) -> ExitCode {
                     for entry in entries {
                         match entry {
                             Ok(file_path) => {
-                                if !check_single_file(&file_path, &lint) {
+                                if !check_single_file(&file_path) {
                                     has_errors = true;
                                 }
                             }
@@ -753,7 +573,7 @@ async fn check_files(paths: Vec<PathBuf>, compat_gaps: bool) -> ExitCode {
                 }
             }
         } else if path.is_file() {
-            if !check_single_file(path, &lint) {
+            if !check_single_file(path) {
                 has_errors = true;
             }
         } else {
@@ -769,9 +589,9 @@ async fn check_files(paths: Vec<PathBuf>, compat_gaps: bool) -> ExitCode {
     }
 }
 
-fn check_single_file(path: &PathBuf, lint: crate::parser::TestLint<'_>) -> bool {
+fn check_single_file(path: &PathBuf) -> bool {
     match std::fs::read_to_string(path) {
-        Ok(content) => match crate::parser::parse_with_lint(&content, lint) {
+        Ok(content) => match crate::parser::parse(&content) {
             Ok(file) => {
                 let snapshots_str = if file.snapshots.is_empty() {
                     String::new()
