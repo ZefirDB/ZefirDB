@@ -1,19 +1,19 @@
 use crate::assertions::{AssertColumn, Cell};
-use crate::common::{limbo_exec_rows, rng_from_time_or_env, TempDatabase};
+use crate::common::{rng_from_time_or_env, zefirdb_exec_rows, TempDatabase};
 use crate::queued_io::QueuedIo;
 use asserting::prelude::*;
 use rand::Rng;
 use rusqlite::types::Value as RValue;
 use std::sync::Arc;
-use turso_core::{
-    ConnectOpts, Connection, Database, IOResult, LimboError, SessionRole, StepResult, StorageStats,
-    Value,
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, IOResult, SessionRole, StepResult, StorageStats, Value,
+    ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_module_list_returns_list(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let mut module_list = conn.query("PRAGMA module_list;").unwrap();
 
@@ -28,23 +28,23 @@ fn test_pragma_module_list_returns_list(db: TempDatabase) {
     assert!(counter > 0)
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_module_list_generate_series(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "SELECT * FROM generate_series(1, 3);"
     ))
     .is_equal_to(vec![row![1], row![2], row![3]]);
 
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA module_list;"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA module_list;"))
         .named("module_list")
         .column(0)
         .contains(Cell::from("generate_series"));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_page_sizes_without_writes_persists(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
@@ -53,26 +53,26 @@ fn test_pragma_page_sizes_without_writes_persists(db: TempDatabase) {
     for test_page_size in [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536] {
         let db = builder.clone().build();
         {
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             let pragma_query = format!("PRAGMA page_size={test_page_size}");
             conn.execute(&pragma_query).unwrap();
             conn.execute("PRAGMA user_version=1").unwrap(); // even sqlite behavior is that just changing page_size pragma doesn't persist it, so we do this to make a minimal persistent change
         }
 
-        let conn = db.connect_limbo();
-        assert_that!(limbo_exec_rows(&conn, "PRAGMA page_size"))
+        let conn = db.connect_zefirdb();
+        assert_that!(zefirdb_exec_rows(&conn, "PRAGMA page_size"))
             .is_equal_to(vec![row![test_page_size]]);
 
         // Reopen database and verify page size
         let db = builder.clone().with_db_path(&db.path).build();
-        let conn = db.connect_limbo();
-        assert_that!(limbo_exec_rows(&conn, "PRAGMA page_size"))
+        let conn = db.connect_zefirdb();
+        assert_that!(zefirdb_exec_rows(&conn, "PRAGMA page_size"))
             .named("page_size after reopen")
             .is_equal_to(vec![row![test_page_size]]);
     }
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
@@ -82,7 +82,7 @@ fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
         let db = builder.clone().build();
         {
             {
-                let conn = db.connect_limbo();
+                let conn = db.connect_zefirdb();
                 let pragma_query = format!("PRAGMA page_size={test_page_size}");
                 conn.execute(&pragma_query).unwrap();
 
@@ -99,7 +99,7 @@ fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
             } // Connection is dropped here
 
             // Reopen database and verify page size and data
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             // Check page size is still test_page_size
             assert_that!(conn.pragma_query("page_size").unwrap())
@@ -107,7 +107,7 @@ fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
                 .is_equal_to(vec![row![test_page_size]]);
 
             // Verify data can still be read
-            assert_that!(limbo_exec_rows(
+            assert_that!(zefirdb_exec_rows(
                 &conn,
                 "SELECT value FROM test WHERE id = 1"
             ))
@@ -116,7 +116,7 @@ fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
 
         // Drop the db and reopen it, and verify the same
         let db = builder.clone().with_db_path(&db.path).build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         assert_that!(conn.pragma_query("page_size").unwrap())
             .named("page_size after reopen")
             .is_equal_to(vec![row![test_page_size]]);
@@ -124,55 +124,55 @@ fn test_pragma_page_sizes_with_writes_persists(db: TempDatabase) {
 }
 
 #[cfg(target_vendor = "apple")]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_fullfsync(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a test table
     conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
         .unwrap();
 
     // Query default value (should be 0/off)
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA fullfsync"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA fullfsync"))
         .named("fullfsync default")
         .is_equal_to(vec![row![0]]);
 
     // Enable fullfsync
     conn.execute("PRAGMA fullfsync=1").unwrap();
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA fullfsync"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA fullfsync"))
         .named("enabled fullfsync")
         .is_equal_to(vec![row![1]]);
 
     // Do an insert with fullfsync enabled
     conn.execute("INSERT INTO test (id, value) VALUES (1, 'with fullfsync')")
         .unwrap();
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA fullfsync"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA fullfsync"))
         .named("fullfsync after an insert")
         .is_equal_to(vec![row![1]]);
 
     // Disable fullfsync
     conn.execute("PRAGMA fullfsync=0").unwrap();
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA fullfsync"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA fullfsync"))
         .named("disabled fullfsync")
         .is_equal_to(vec![row![0]]);
 
     // Do an insert with fullfsync disabled
     conn.execute("INSERT INTO test (id, value) VALUES (2, 'without fullfsync')")
         .unwrap();
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA fullfsync"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA fullfsync"))
         .named("fullfsync after an insert")
         .is_equal_to(vec![row![0]]);
 
     // Verify both rows exist
-    assert_that!(limbo_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
         .named("row count")
         .is_equal_to(vec![row![2]]);
 }
 
 #[cfg(not(target_vendor = "apple"))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_fullfsync(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a test table
     conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -182,9 +182,9 @@ fn test_pragma_fullfsync(db: TempDatabase) {
     conn.execute("PRAGMA fullfsync=1").unwrap();
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_synchronous_normal(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a test table
     conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -200,7 +200,7 @@ fn test_pragma_synchronous_normal(db: TempDatabase) {
         .unwrap();
 
     // Verify data is there
-    assert_that!(limbo_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
         .named("row count with synchronous=NORMAL")
         .is_equal_to(vec![row![2]]);
 
@@ -208,7 +208,7 @@ fn test_pragma_synchronous_normal(db: TempDatabase) {
     conn.execute("PRAGMA synchronous=FULL").unwrap();
     conn.execute("INSERT INTO test (id, value) VALUES (3, 'third')")
         .unwrap();
-    assert_that!(limbo_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
         .named("row count with synchronous=FULL")
         .is_equal_to(vec![row![3]]);
 
@@ -216,7 +216,7 @@ fn test_pragma_synchronous_normal(db: TempDatabase) {
     conn.execute("PRAGMA synchronous=OFF").unwrap();
     conn.execute("INSERT INTO test (id, value) VALUES (4, 'fourth')")
         .unwrap();
-    assert_that!(limbo_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
         .named("row count with synchronous=OFF")
         .is_equal_to(vec![row![4]]);
 
@@ -231,14 +231,14 @@ fn test_pragma_synchronous_normal(db: TempDatabase) {
     conn.execute("INSERT INTO test (id, value) VALUES (7, 'seventh')")
         .unwrap();
 
-    assert_that!(limbo_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM test"))
         .named("row count with numeric synchronous values")
         .is_equal_to(vec![row![7]]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_cache_size_min_value(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Verify it doesn't panic on i64::MIN
     let min_val = i64::MIN;
@@ -246,12 +246,12 @@ fn test_pragma_cache_size_min_value(db: TempDatabase) {
     conn.execute(&query).unwrap();
 
     // Check the value was reset to default (0 in this implementation's logic for overflow)
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA cache_size")).is_equal_to(vec![row![200]]);
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA cache_size")).is_equal_to(vec![row![200]]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_cache_size_i32_min_order_by(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Regression test for issue #7150: setting cache_size to i32::MIN and then
     // running an ORDER BY query used to panic in op_sorter_open due to i32::abs()
@@ -262,20 +262,20 @@ fn test_pragma_cache_size_i32_min_order_by(db: TempDatabase) {
 
     // Sanity check: the connection must actually hold i32::MIN, otherwise the
     // ORDER BY below no longer exercises the overflow path in op_sorter_open.
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA cache_size"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA cache_size"))
         .is_equal_to(vec![row![min_val as i64]]);
 
     conn.execute("CREATE TABLE items (id TEXT)").unwrap();
     conn.execute("INSERT INTO items VALUES ('b'), ('a')")
         .unwrap();
 
-    assert_that!(limbo_exec_rows(&conn, "SELECT id FROM items ORDER BY id"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT id FROM items ORDER BY id"))
         .is_equal_to(vec![row!["a"], row!["b"]]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_pragma_wal_checkpoint_targets_attached_database(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Attach an in-memory database
     conn.execute("ATTACH ':memory:' AS aux").unwrap();
@@ -289,7 +289,7 @@ fn test_pragma_wal_checkpoint_targets_attached_database(db: TempDatabase) {
     // Checkpoint the attached database — before the fix, this would target the
     // main pager instead. The aux pager should have WAL frames, so the returned
     // frame counts must be non-zero.
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA aux.wal_checkpoint"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA aux.wal_checkpoint"))
         .named("aux.wal_checkpoint")
         .single_element()
         .satisfies_with_message(
@@ -307,16 +307,16 @@ fn test_pragma_wal_checkpoint_targets_attached_database(db: TempDatabase) {
         );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_pragma_wal_autocheckpoint_zero_keeps_every_frame_in_the_wal(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA wal_autocheckpoint = 0").unwrap();
     conn.execute("CREATE TABLE t1(a)").unwrap();
     conn.execute("INSERT INTO t1 SELECT randomblob(4000) FROM generate_series(1, 1500)")
         .unwrap();
     conn.execute("INSERT INTO t1 VALUES (1)").unwrap();
 
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA wal_checkpoint"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA wal_checkpoint"))
         .single_element()
         .satisfies_with_message(
             "keep a frame for each of the 1500 rows in the WAL",
@@ -324,16 +324,16 @@ fn test_pragma_wal_autocheckpoint_zero_keeps_every_frame_in_the_wal(db: TempData
         );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_pragma_wal_autocheckpoint_small_threshold_checkpoints_after_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA wal_autocheckpoint = 10").unwrap();
     conn.execute("CREATE TABLE t1(a)").unwrap();
     conn.execute("INSERT INTO t1 SELECT randomblob(4000) FROM generate_series(1, 20)")
         .unwrap();
     conn.execute("INSERT INTO t1 VALUES (1)").unwrap();
 
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA wal_checkpoint"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA wal_checkpoint"))
         .single_element()
         .satisfies_with_message(
             "restart the WAL after the 20 rows were checkpointed",
@@ -341,13 +341,13 @@ fn test_pragma_wal_autocheckpoint_small_threshold_checkpoints_after_commit(db: T
         );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_pragma_wal_autocheckpoint_is_per_connection(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
-    let conn2 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
+    let conn2 = db.connect_zefirdb();
     conn1.execute("PRAGMA wal_autocheckpoint = 0").unwrap();
 
-    assert_that!(limbo_exec_rows(&conn2, "PRAGMA wal_autocheckpoint"))
+    assert_that!(zefirdb_exec_rows(&conn2, "PRAGMA wal_autocheckpoint"))
         .is_equal_to(vec![row![1000]]);
 }
 
@@ -356,9 +356,9 @@ fn test_pragma_wal_autocheckpoint_is_per_connection(db: TempDatabase) {
 // left the connection's implicit read transaction open, so every subsequent
 // write on that connection reported success but was never committed.
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_vtab_query_does_not_break_subsequent_writes(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b TEXT)").unwrap();
 
     // Full scan of a pragma virtual table.
@@ -378,15 +378,15 @@ fn test_pragma_vtab_query_does_not_break_subsequent_writes(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 'one')").unwrap();
 
     // A second connection only sees committed data.
-    let conn2 = db.connect_limbo();
-    assert_that!(limbo_exec_rows(&conn2, "SELECT a, b FROM t"))
+    let conn2 = db.connect_zefirdb();
+    assert_that!(zefirdb_exec_rows(&conn2, "SELECT a, b FROM t"))
         .named("rows committed after a pragma vtab query")
         .is_equal_to(vec![row![1, "one"]]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_function_list_then_create_and_insert(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let mut stmt = conn
         .query("SELECT name FROM pragma_function_list()")
@@ -402,15 +402,15 @@ fn test_pragma_function_list_then_create_and_insert(db: TempDatabase) {
     conn.execute("CREATE TABLE t (x)").unwrap();
     conn.execute("INSERT INTO t VALUES (42)").unwrap();
 
-    let conn2 = db.connect_limbo();
-    assert_that!(limbo_exec_rows(&conn2, "SELECT x FROM t"))
+    let conn2 = db.connect_zefirdb();
+    assert_that!(zefirdb_exec_rows(&conn2, "SELECT x FROM t"))
         .named("rows committed after a pragma_function_list query")
         .is_equal_to(vec![row![42]]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_vtab_partial_scan_does_not_break_subsequent_writes(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b TEXT, c REAL)")
         .unwrap();
 
@@ -428,15 +428,15 @@ fn test_pragma_vtab_partial_scan_does_not_break_subsequent_writes(db: TempDataba
     conn.execute("INSERT INTO t VALUES (1, 'one', 1.5)")
         .unwrap();
 
-    let conn2 = db.connect_limbo();
-    assert_that!(limbo_exec_rows(&conn2, "SELECT a FROM t"))
+    let conn2 = db.connect_zefirdb();
+    assert_that!(zefirdb_exec_rows(&conn2, "SELECT a FROM t"))
         .named("rows committed after an abandoned pragma vtab scan")
         .is_equal_to(vec![row![1]]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_pragma_vtab_query_with_limit_then_write(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b TEXT, c REAL)")
         .unwrap();
 
@@ -452,8 +452,8 @@ fn test_pragma_vtab_query_with_limit_then_write(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (2, 'two', 2.5)")
         .unwrap();
 
-    let conn2 = db.connect_limbo();
-    assert_that!(limbo_exec_rows(&conn2, "SELECT a FROM t"))
+    let conn2 = db.connect_zefirdb();
+    assert_that!(zefirdb_exec_rows(&conn2, "SELECT a FROM t"))
         .named("rows committed after a pragma vtab query with LIMIT")
         .is_equal_to(vec![row![2]]);
 }
@@ -521,11 +521,11 @@ fn test_storage_stats_returns_io_and_matches_pragmas() -> anyhow::Result<()> {
 
 /// After any writes and a checkpoint, the used bytes and the free bytes
 /// add up to the file bytes, and the database file has that size.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_storage_stats_sizes_add_up_to_the_database_file(db: TempDatabase) {
     let (mut rng, seed) = rng_from_time_or_env();
     println!("seed: {seed}");
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, b)")
         .unwrap();
     for step in 0..20 {
@@ -559,7 +559,7 @@ fn test_storage_stats_sizes_add_up_to_the_database_file(db: TempDatabase) {
 #[test]
 fn test_storage_stats_of_a_database_without_pages_are_zero() {
     let db = TempDatabase::new_empty();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let stats = read_storage_stats(&db, &conn).unwrap();
 
     assert_eq!(stats.page_count(), 0);
@@ -571,9 +571,9 @@ fn test_storage_stats_of_a_database_without_pages_are_zero() {
 
 /// A DELETE leaves its pages in the database file, so their bytes move
 /// from the used bytes to the free bytes.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_storage_stats_count_the_pages_of_deleted_rows_as_free(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(b)").unwrap();
     conn.execute("INSERT INTO t VALUES (randomblob(100000))")
         .unwrap();
@@ -598,7 +598,7 @@ fn test_storage_stats_count_the_pages_of_deleted_rows_as_free(db: TempDatabase) 
 #[test]
 fn test_storage_stats_count_mvcc_rows_as_used_after_a_checkpoint() {
     let db = TempDatabase::new_with_mvcc("storage-stats-mvcc.db");
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(b)").unwrap();
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     let before = read_storage_stats(&db, &conn).unwrap();
@@ -625,11 +625,11 @@ fn test_storage_stats_count_mvcc_rows_as_used_after_a_checkpoint() {
 /// pages, or more, is damaged. The read reports the damage, and gives no
 /// size.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_storage_stats_refuses_as_many_free_pages_as_pages(db: TempDatabase) {
     use std::io::{Seek, SeekFrom, Write};
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a)").unwrap();
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     let page_count = read_storage_stats(&db, &conn).unwrap().page_count();
@@ -649,10 +649,10 @@ fn test_storage_stats_refuses_as_many_free_pages_as_pages(db: TempDatabase) {
         drop(file);
 
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         let error = read_storage_stats(&db, &conn).unwrap_err();
         assert!(
-            matches!(error, turso_core::LimboError::Corrupt(_)),
+            matches!(error, zefirdb_core::ZefirError::Corrupt(_)),
             "{free_pages} free pages in {page_count} pages: {error}"
         );
     }
@@ -662,7 +662,7 @@ fn test_storage_stats_refuses_as_many_free_pages_as_pages(db: TempDatabase) {
 fn read_storage_stats(
     db: &TempDatabase,
     conn: &Arc<Connection>,
-) -> turso_core::Result<StorageStats> {
+) -> zefirdb_core::Result<StorageStats> {
     let mut read = conn.storage_stats();
     loop {
         match read.read()? {
@@ -703,14 +703,14 @@ fn test_pragma_vtab_waits_for_io() -> anyhow::Result<()> {
 /// SQLite refuses a write in query_only mode when the write transaction starts,
 /// and not when it compiles the statement. So a write statement prepares, and
 /// EXPLAIN of a write runs.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn query_only_refuses_a_write_when_it_runs(db: TempDatabase) -> anyhow::Result<()> {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a)")?;
     conn.execute("PRAGMA query_only = 1")?;
     let mut stmt = conn.prepare("INSERT INTO t VALUES (1)")?;
     let err = stmt.run_ignore_rows().unwrap_err();
-    assert!(matches!(err, LimboError::ReadOnly), "{err:?}");
+    assert!(matches!(err, ZefirError::ReadOnly), "{err:?}");
     conn.prepare("EXPLAIN INSERT INTO t VALUES (1)")?
         .run_ignore_rows()?;
     Ok(())

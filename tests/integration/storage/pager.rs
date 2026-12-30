@@ -1,11 +1,11 @@
-use crate::common::{limbo_exec_rows, TempDatabase};
-use turso_core::io::MemoryIO;
-use turso_core::io::IO;
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::sqlite3_ondisk::PageSize;
-use turso_core::sync::Arc;
-use turso_core::DatabaseOpts;
-use turso_sqlite::SqliteDialect;
+use crate::common::{zefirdb_exec_rows, TempDatabase};
+use zefirdb_core::io::MemoryIO;
+use zefirdb_core::io::IO;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::sqlite3_ondisk::PageSize;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 #[should_panic(expected = "rollback must discard pages while holding the WAL write lock")]
@@ -80,7 +80,7 @@ fn rollback_drops_pages_spilled_to_the_wal() {
     let mut integrity_check = conn.prepare("PRAGMA integrity_check").unwrap();
     assert_eq!(
         integrity_check.run_collect_rows().unwrap(),
-        vec![vec![turso_core::Value::build_text("ok")]]
+        vec![vec![zefirdb_core::Value::build_text("ok")]]
     );
     drop(db);
 }
@@ -145,7 +145,7 @@ fn check_savepoint_rollback_rewind(db_opts: DatabaseOpts) {
     let path = dir.path().join("savepoint-rollback-rewind.db");
     let db = open_platform_database(&path, db_opts);
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     conn.execute("PRAGMA cache_size = 200").unwrap();
     // Keep every frame in the WAL, so the recovery check at the end reads them.
@@ -273,16 +273,16 @@ fn check_savepoint_rollback_rewind(db_opts: DatabaseOpts) {
     .unwrap();
     let copy_db = open_platform_database(&copy_path, db_opts);
     let copy_conn = copy_db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&copy_conn, "PRAGMA integrity_check"),
+        zefirdb_exec_rows(&copy_conn, "PRAGMA integrity_check"),
         vec![vec![rusqlite::types::Value::Text("ok".to_string())]]
     );
     let all_rows = "SELECT id, x FROM t ORDER BY id";
     assert_eq!(
-        limbo_exec_rows(&copy_conn, all_rows),
-        limbo_exec_rows(&conn, all_rows)
+        zefirdb_exec_rows(&copy_conn, all_rows),
+        zefirdb_exec_rows(&conn, all_rows)
     );
 }
 
@@ -295,8 +295,8 @@ fn check_savepoint_rollback_rewind(db_opts: DatabaseOpts) {
 #[should_panic(expected = "savepoint WAL position must be from the current WAL generation")]
 fn rollback_to_a_savepoint_from_an_older_wal_generation_panics() {
     let tmp_db = TempDatabase::new("stale-savepoint-generation.db");
-    let conn = tmp_db.connect_limbo();
-    let other_conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other_conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'a')").unwrap();
@@ -331,11 +331,13 @@ fn rollback_to_a_savepoint_from_an_older_wal_generation_panics() {
     conn.execute("ROLLBACK TO sp").unwrap();
 }
 
-fn open_memory_database(path: &str) -> (Arc<turso_core::Database>, Arc<turso_core::Connection>) {
+fn open_memory_database(
+    path: &str,
+) -> (Arc<zefirdb_core::Database>, Arc<zefirdb_core::Connection>) {
     let io: Arc<dyn IO> = Arc::new(MemoryIO::new());
-    let db = turso_core::Database::open_file(io, path, Arc::new(SqliteDialect)).unwrap();
+    let db = zefirdb_core::Database::open_file(io, path, Arc::new(SqliteDialect)).unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     (db, conn)
 }
@@ -345,12 +347,12 @@ fn open_memory_database(path: &str) -> (Arc<turso_core::Database>, Arc<turso_cor
 fn open_platform_database(
     path: &std::path::Path,
     db_opts: DatabaseOpts,
-) -> Arc<turso_core::Database> {
-    let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
-    turso_core::Database::open_file_with_flags(
+) -> Arc<zefirdb_core::Database> {
+    let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
+    zefirdb_core::Database::open_file_with_flags(
         io,
         path.to_str().unwrap(),
-        turso_core::OpenFlags::default(),
+        zefirdb_core::OpenFlags::default(),
         db_opts,
         None,
         Arc::new(SqliteDialect),
@@ -358,19 +360,19 @@ fn open_platform_database(
     .unwrap()
 }
 
-fn root_page(conn: &Arc<turso_core::Connection>, table: &str) -> usize {
+fn root_page(conn: &Arc<zefirdb_core::Connection>, table: &str) -> usize {
     query_i64(
         conn,
         &format!("SELECT rootpage FROM sqlite_schema WHERE name = '{table}'"),
     ) as usize
 }
 
-fn query_i64(conn: &Arc<turso_core::Connection>, sql: &str) -> i64 {
+fn query_i64(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> i64 {
     let mut stmt = conn.prepare(sql).unwrap();
     let rows = stmt.run_collect_rows().unwrap();
     match rows.as_slice() {
         [row] => match row.as_slice() {
-            [turso_core::Value::Numeric(turso_core::Numeric::Integer(value))] => *value,
+            [zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(value))] => *value,
             other => panic!("expected one integer, got {other:?}"),
         },
         other => panic!("expected one row, got {other:?}"),

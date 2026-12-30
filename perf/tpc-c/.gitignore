@@ -6,5 +6,5 @@ tpcc.db
 /results/*.log
 /results/*.txt
 tpcc_*
-tmp-turso
+tmp-zefirdb
 src/*.o

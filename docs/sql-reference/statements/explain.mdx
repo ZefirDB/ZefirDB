@@ -6,7 +6,7 @@ sidebarTitle: EXPLAIN
 
 # EXPLAIN
 
-The EXPLAIN statement displays information about how Turso executes a SQL statement. There are two forms: `EXPLAIN` shows the virtual machine bytecode, and `EXPLAIN QUERY PLAN` shows the high-level query execution strategy.
+The EXPLAIN statement displays information about how ZefirDB executes a SQL statement. There are two forms: `EXPLAIN` shows the virtual machine bytecode, and `EXPLAIN QUERY PLAN` shows the high-level query execution strategy.
 
 ## Syntax
 
@@ -21,7 +21,7 @@ EXPLAIN QUERY PLAN statement;
 
 ## EXPLAIN
 
-The `EXPLAIN` prefix causes Turso to return the sequence of virtual machine (VDBE) opcodes that would be used to execute the statement, rather than executing the statement itself.
+The `EXPLAIN` prefix causes ZefirDB to return the sequence of virtual machine (VDBE) opcodes that would be used to execute the statement, rather than executing the statement itself.
 
 ```sql
 EXPLAIN SELECT * FROM users WHERE id = 1;

@@ -1,17 +1,17 @@
 use std::sync::{atomic::AtomicUsize, Arc};
 
-use turso_core::{Statement, StepResult};
+use zefirdb_core::{Statement, StepResult};
 
 use crate::common::{maybe_setup_tracing, TempDatabase};
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_schema_reprepare(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.execute("CREATE TABLE t(x, y, z)").unwrap();
     conn1
         .execute("INSERT INTO t VALUES (1, 2, 3), (10, 20, 30)")
         .unwrap();
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     let mut stmt = conn2.prepare("SELECT y, z FROM t").unwrap();
     let mut stmt2 = conn2.prepare("SELECT x, z FROM t").unwrap();
     conn1.execute("ALTER TABLE t DROP COLUMN x").unwrap();
@@ -39,7 +39,7 @@ fn test_schema_reprepare(tmp_db: TempDatabase) {
     assert_eq!(row, (20, 30));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 #[ignore]
 fn test_create_multiple_connections(tmp_db: TempDatabase) -> anyhow::Result<()> {
     maybe_setup_tracing();
@@ -54,7 +54,7 @@ fn test_create_multiple_connections(tmp_db: TempDatabase) -> anyhow::Result<()> 
                 .build(),
         );
         {
-            let conn = tmp_db.connect_limbo();
+            let conn = tmp_db.connect_zefirdb();
             conn.execute("CREATE TABLE t (x)").unwrap();
         }
 
@@ -62,7 +62,7 @@ fn test_create_multiple_connections(tmp_db: TempDatabase) -> anyhow::Result<()> 
         for i in 0..10 {
             let tmp_db_ = tmp_db.clone();
             threads.push(std::thread::spawn(move || {
-                let conn = tmp_db_.connect_limbo();
+                let conn = tmp_db_.connect_zefirdb();
                 'outer: loop {
                     let mut stmt = conn
                         .prepare(format!("INSERT INTO t VALUES ({i})").as_str())
@@ -97,7 +97,7 @@ fn test_create_multiple_connections(tmp_db: TempDatabase) -> anyhow::Result<()> 
             thread.join().unwrap();
         }
 
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         let mut stmt = conn.prepare("SELECT * FROM t").unwrap();
         let mut rows = Vec::new();
         stmt.run_with_row_callback(|row| {
@@ -112,7 +112,7 @@ fn test_create_multiple_connections(tmp_db: TempDatabase) -> anyhow::Result<()> 
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 #[ignore]
 fn test_reader_writer(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let tries = 10;
@@ -126,7 +126,7 @@ fn test_reader_writer(tmp_db: TempDatabase) -> anyhow::Result<()> {
                 .build(),
         );
         {
-            let conn = tmp_db.connect_limbo();
+            let conn = tmp_db.connect_zefirdb();
             conn.execute("CREATE TABLE t (x)").unwrap();
         }
 
@@ -137,7 +137,7 @@ fn test_reader_writer(tmp_db: TempDatabase) -> anyhow::Result<()> {
             let tmp_db = tmp_db.clone();
             let current_written_rows = current_written_rows.clone();
             threads.push(std::thread::spawn(move || {
-                let conn = tmp_db.connect_limbo();
+                let conn = tmp_db.connect_zefirdb();
                 for i in 0..number_of_writers {
                     conn.execute(format!("INSERT INTO t VALUES ({i})").as_str())
                         .unwrap();
@@ -148,7 +148,7 @@ fn test_reader_writer(tmp_db: TempDatabase) -> anyhow::Result<()> {
         {
             let current_written_rows = current_written_rows.clone();
             threads.push(std::thread::spawn(move || {
-                let conn = tmp_db.connect_limbo();
+                let conn = tmp_db.connect_zefirdb();
                 loop {
                     let current_written_rows =
                         current_written_rows.load(std::sync::atomic::Ordering::Relaxed);
@@ -180,12 +180,12 @@ fn test_reader_writer(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_schema_reprepare_write(tmp_db: TempDatabase) {
     maybe_setup_tracing();
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.execute("CREATE TABLE t(x, y, z)").unwrap();
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     let mut stmt = conn2.prepare("INSERT INTO t(y, z) VALUES (1, 2)").unwrap();
     let mut stmt2 = conn2.prepare("INSERT INTO t(y, z) VALUES (3, 4)").unwrap();
     conn1.execute("ALTER TABLE t DROP COLUMN x").unwrap();
@@ -210,11 +210,11 @@ fn advance(stmt: &mut Statement) -> anyhow::Result<()> {
 
 /// Regression test detected by whopper
 // TODO: cannot run with mvcc as we don't support indexes
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_interleaved_transactions(tmp_db: TempDatabase) -> anyhow::Result<()> {
     maybe_setup_tracing();
     {
-        let bootstrap_conn = tmp_db.connect_limbo();
+        let bootstrap_conn = tmp_db.connect_zefirdb();
         bootstrap_conn.execute("CREATE TABLE table_0 (id INTEGER,col_1 REAL,col_2 INTEGER,col_3 REAL,col_4 TEXT,col_5 REAL,col_6 TEXT)")?;
         bootstrap_conn.execute("CREATE INDEX idx_table_0_0 ON table_0 (col_4 ASC)")?;
         bootstrap_conn.execute("CREATE INDEX idx_table_0_1 ON table_0 (id DESC)")?;
@@ -223,10 +223,10 @@ fn test_interleaved_transactions(tmp_db: TempDatabase) -> anyhow::Result<()> {
     }
 
     let conn = [
-        tmp_db.connect_limbo(),
-        tmp_db.connect_limbo(),
-        tmp_db.connect_limbo(),
-        tmp_db.connect_limbo(),
+        tmp_db.connect_zefirdb(),
+        tmp_db.connect_zefirdb(),
+        tmp_db.connect_zefirdb(),
+        tmp_db.connect_zefirdb(),
     ];
 
     let mut statement0 = conn[0].prepare("BEGIN")?;

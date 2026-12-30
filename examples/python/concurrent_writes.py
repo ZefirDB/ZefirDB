@@ -13,7 +13,7 @@ import os
 import random
 import tempfile
 
-import turso
+import zefirdb
 
 
 def is_retryable(e: Exception) -> bool:
@@ -24,7 +24,7 @@ def is_retryable(e: Exception) -> bool:
 def write_worker(db_path: str) -> int:
     """Open a connection, insert one random value using BEGIN CONCURRENT."""
     val = random.randint(1, 100)
-    conn = turso.connect(db_path)
+    conn = zefirdb.connect(db_path)
     try:
         conn.execute("PRAGMA journal_mode = 'mvcc'").fetchone()
         while True:
@@ -49,7 +49,7 @@ async def main() -> None:
         db_path = tmp.name
 
     try:
-        setup = turso.connect(db_path)
+        setup = zefirdb.connect(db_path)
         setup.execute("PRAGMA journal_mode = 'mvcc'").fetchone()
         setup.execute("CREATE TABLE hits (val INTEGER)")
         setup.commit()
@@ -61,7 +61,7 @@ async def main() -> None:
         for val in results:
             print(f"inserted val={val}")
 
-        final = turso.connect(db_path)
+        final = zefirdb.connect(db_path)
         final.execute("PRAGMA journal_mode = 'mvcc'").fetchone()
         cur = final.execute("SELECT COUNT(*) FROM hits")
         row = cur.fetchone()

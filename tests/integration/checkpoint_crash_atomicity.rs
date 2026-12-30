@@ -25,13 +25,13 @@
 
 use std::sync::Arc;
 
-use turso_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags};
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::unreliable_io::{SyncFailure, UnreliableIo};
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
-fn query_rows(conn: &Arc<turso_core::Connection>, sql: &str) -> anyhow::Result<Vec<String>> {
+fn query_rows(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> anyhow::Result<Vec<String>> {
     let mut stmt = conn.prepare(sql)?;
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {
@@ -113,7 +113,7 @@ fn run_checkpoint_crash_scenario(sync_pragma: &str) -> anyhow::Result<()> {
     }
 
     let recovered_db = Database::open_file(
-        Arc::new(turso_core::PlatformIO::new()?),
+        Arc::new(zefirdb_core::PlatformIO::new()?),
         db_path.to_str().unwrap(),
         Arc::new(SqliteDialect),
     )?;
@@ -345,14 +345,14 @@ fn savepoint_spill_crash_image_matches_sqlite_recovery() -> anyhow::Result<()> {
     std::fs::write(&sqlite_db_path, durable_db)?;
     std::fs::write(sqlite_dir.path().join("recovered.db-wal"), durable_wal)?;
 
-    let (_turso_dir, turso_recovered) = io.crash_now_and_recover(db_path_sim)?;
+    let (_zefirdb_dir, zefirdb_recovered) = io.crash_now_and_recover(db_path_sim)?;
     let table_sql = format!("SELECT COUNT(*) FROM t NOT INDEXED WHERE v = CAST('{new}' AS BLOB)");
     let index_sql =
         format!("SELECT COUNT(*) FROM t INDEXED BY t_anchor_idx WHERE v = CAST('{new}' AS BLOB)");
-    let turso_result = (
-        query_rows(&turso_recovered, "PRAGMA integrity_check")?,
-        query_rows(&turso_recovered, &table_sql)?,
-        query_rows(&turso_recovered, &index_sql)?,
+    let zefirdb_result = (
+        query_rows(&zefirdb_recovered, "PRAGMA integrity_check")?,
+        query_rows(&zefirdb_recovered, &table_sql)?,
+        query_rows(&zefirdb_recovered, &index_sql)?,
     );
 
     let sqlite = rusqlite::Connection::open(sqlite_db_path)?;
@@ -372,12 +372,12 @@ fn savepoint_spill_crash_image_matches_sqlite_recovery() -> anyhow::Result<()> {
     );
 
     assert_eq!(
-        turso_result, sqlite_result,
-        "Turso and SQLite recovered different states from identical durable files"
+        zefirdb_result, sqlite_result,
+        "ZefirDB and SQLite recovered different states from identical durable files"
     );
     assert_eq!(
         sqlite_result, expected,
-        "SQLite rejected Turso's acknowledged commit from the durable WAL"
+        "SQLite rejected ZefirDB's acknowledged commit from the durable WAL"
     );
     Ok(())
 }

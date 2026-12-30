@@ -1,4 +1,4 @@
-# turso
+# zefirdb
 
 The next evolution of SQLite: A high-performance, SQLite-compatible database library for Rust
 
@@ -14,11 +14,13 @@ The next evolution of SQLite: A high-performance, SQLite-compatible database lib
 
 ## Installation
 
+ZefirDB is pre-alpha: not for production. Packages are not published yet; build from this repository.
+
 Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-turso = "0.4.3"
+zefirdb = { git = "https://github.com/ZefirDB/ZefirDB" }
 tokio = { version = "1.0", features = ["full"] }
 ```
 
@@ -27,10 +29,10 @@ tokio = { version = "1.0", features = ["full"] }
 ### In-Memory Database
 
 ```rust
-use turso::Builder;
+use zefirdb::Builder;
 
 #[tokio::main]
-async fn main() -> turso::Result<()> {
+async fn main() -> zefirdb::Result<()> {
     // Create an in-memory database
     let db = Builder::new_local(":memory:").build().await?;
     let conn = db.connect()?;
@@ -73,10 +75,10 @@ async fn main() -> turso::Result<()> {
 ### File-Based Database
 
 ```rust
-use turso::Builder;
+use zefirdb::Builder;
 
 #[tokio::main] 
-async fn main() -> turso::Result<()> {
+async fn main() -> zefirdb::Result<()> {
     // Create or open a database file
     let db = Builder::new_local("my-database.db").build().await?;
     let conn = db.connect()?;
@@ -150,9 +152,8 @@ while let Some(row) = rows.try_next().await? {
 
 ## License
 
-MIT
+Apache-2.0 AND MIT. See [LICENSE](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE) and [LICENSE-MIT-TURSO](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE-MIT-TURSO).
 
 ## Support
 
-- [GitHub Issues](https://github.com/tursodatabase/turso/issues)
-- [Discord Community](https://tur.so/discord)
+- [GitHub Issues](https://github.com/ZefirDB/ZefirDB/issues)

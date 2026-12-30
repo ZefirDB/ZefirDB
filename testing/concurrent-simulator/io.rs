@@ -6,9 +6,9 @@ use std::fs::{File as StdFile, OpenOptions};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tracing::{debug, warn};
-use turso_core::{
-    Clock, Completion, CompletionError, File, IO, LimboError, MonotonicInstant, OpenFlags, Result,
-    WallClockInstant,
+use zefirdb_core::{
+    Clock, Completion, CompletionError, File, IO, MonotonicInstant, OpenFlags, Result,
+    WallClockInstant, ZefirError,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -48,12 +48,12 @@ const INJECTED_READ_ERROR: &str = "injected pread";
 pub(crate) const INJECTED_WRITE_ERROR: &str = "injected pwrite";
 
 /// True if `err` is an I/O error that `SimulatorIO` injected.
-pub(crate) fn is_injected_io_error(err: &LimboError) -> bool {
+pub(crate) fn is_injected_io_error(err: &ZefirError) -> bool {
     const INJECTED: [&str; 2] = [INJECTED_READ_ERROR, INJECTED_WRITE_ERROR];
     match err {
-        LimboError::CompletionError(CompletionError::IOError(_, op)) => INJECTED.contains(op),
+        ZefirError::CompletionError(CompletionError::IOError(_, op)) => INJECTED.contains(op),
         // A checkpoint keeps only the text of the I/O error that stopped it.
-        LimboError::CheckpointFailed(message) => INJECTED.iter().any(|op| message.contains(op)),
+        ZefirError::CheckpointFailed(message) => INJECTED.iter().any(|op| message.contains(op)),
         _ => false,
     }
 }
@@ -70,7 +70,7 @@ struct IOErrorInjector {
 
 /// How an injected error reaches the engine.
 enum InjectedError {
-    OnIssue(LimboError),
+    OnIssue(ZefirError),
     InCompletion(CompletionError),
 }
 
@@ -263,8 +263,8 @@ impl IO for SimulatorIO {
         Ok(file as Arc<dyn File>)
     }
 
-    fn file_id(&self, path: &str) -> Result<turso_core::io::FileId> {
-        Ok(turso_core::io::FileId::from_path_hash(path))
+    fn file_id(&self, path: &str) -> Result<zefirdb_core::io::FileId> {
+        Ok(zefirdb_core::io::FileId::from_path_hash(path))
     }
 
     fn remove_file(&self, path: &str) -> Result<()> {
@@ -502,7 +502,7 @@ impl File for SimulatorFile {
     fn pwrite(
         &self,
         pos: u64,
-        buffer: Arc<turso_core::Buffer>,
+        buffer: Arc<zefirdb_core::Buffer>,
         c: Completion,
     ) -> Result<Completion> {
         let injected = self.roll_write_error();
@@ -533,7 +533,7 @@ impl File for SimulatorFile {
     fn pwritev(
         &self,
         pos: u64,
-        buffers: Vec<Arc<turso_core::Buffer>>,
+        buffers: Vec<Arc<zefirdb_core::Buffer>>,
         c: Completion,
     ) -> Result<Completion> {
         let injected = self.roll_write_error();
@@ -573,7 +573,11 @@ impl File for SimulatorFile {
         self.finish_call(c, None, total_written as i32)
     }
 
-    fn sync(&self, c: Completion, _sync_type: turso_core::io::FileSyncType) -> Result<Completion> {
+    fn sync(
+        &self,
+        c: Completion,
+        _sync_type: zefirdb_core::io::FileSyncType,
+    ) -> Result<Completion> {
         // No-op for memory files. Whopper does not inject sync errors: a failed fsync
         // stops the process on purpose (`assert_sync_error_may_retry`).
         self.finish_call(c, None, 0)
@@ -632,7 +636,7 @@ mod tests {
             let path = path.to_str().unwrap();
             let file = io.open_file(path, OpenFlags::default(), false).unwrap();
             assert_ne!(canonical_key(path), path);
-            let buffer = Arc::new(turso_core::Buffer::new_temporary(bytes.len()));
+            let buffer = Arc::new(zefirdb_core::Buffer::new_temporary(bytes.len()));
             buffer.as_mut_slice().copy_from_slice(bytes);
             let completion = file
                 .pwrite(0, buffer, Completion::new_write(|_| {}))

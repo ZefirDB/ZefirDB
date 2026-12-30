@@ -1,7 +1,7 @@
-# TPC-C Benchmark for SQLite and Turso
+# TPC-C Benchmark for SQLite and ZefirDB
 
 A TPC-C benchmark harness adapted for SQLite-compatible databases. Supports both
-system SQLite3 and [Turso](https://github.com/tursodatabase/turso) (a SQLite
+system SQLite3 and [ZefirDB](https://github.com/ZefirDB/ZefirDB) (a SQLite
 rewrite in Rust), with a comparison script that runs both back-to-back and
 generates a report.
 
@@ -13,19 +13,19 @@ Run the full comparison benchmark:
 ./run_bench.sh
 ```
 
-The script auto-detects how to find turso:
+The script auto-detects how to find zefirdb:
 
-- **Inside the turso repo** (e.g. at `perf/tpc-c/`): uses the parent turso tree directly.
-- **Standalone**: clones turso into `tmp-turso/` on first run.
+- **Inside the zefirdb repo** (e.g. at `perf/tpc-c/`): uses the parent zefirdb tree directly.
+- **Standalone**: clones zefirdb into `tmp-zefirdb/` on first run.
 
-You can also override the turso root explicitly via the Makefile:
+You can also override the zefirdb root explicitly via the Makefile:
 ```bash
-make -C src all TURSO_ROOT=/path/to/turso
+make -C src all ZEFIRDB_ROOT=/path/to/zefirdb
 ```
 
 The script will:
-1. Build turso's sqlite3 library (release mode)
-2. Build both turso and sqlite3 versions of the benchmark
+1. Build zefirdb's sqlite3 library (release mode)
+2. Build both zefirdb and sqlite3 versions of the benchmark
 3. Load TPC-C data and run the benchmark for each
 4. Print a side-by-side comparison report
 
@@ -54,11 +54,11 @@ Reports and logs are saved to `results/`.
 
 ## Building Individually
 
-Build for turso (default, expects turso at `../tmp-turso` or override with `TURSO_ROOT`):
+Build for zefirdb (default, expects zefirdb at `../tmp-zefirdb` or override with `ZEFIRDB_ROOT`):
 
 ```bash
 cd src && make all
-cd src && make all TURSO_ROOT=/path/to/turso   # explicit path
+cd src && make all ZEFIRDB_ROOT=/path/to/zefirdb   # explicit path
 ```
 
 Build for system sqlite3:
@@ -67,7 +67,7 @@ Build for system sqlite3:
 cd src && make all BACKEND=sqlite
 ```
 
-This produces separate binaries: `tpcc_load`/`tpcc_start` (turso) and
+This produces separate binaries: `tpcc_load`/`tpcc_start` (zefirdb) and
 `tpcc_load-sqlite`/`tpcc_start-sqlite` (system sqlite3). Each uses its own
 database file (`tpcc.db` vs `tpcc-sqlite.db`).
 
@@ -117,5 +117,5 @@ Per-interval lines during measurement:
 
 - C compiler (gcc/clang)
 - System sqlite3 library and CLI (`libsqlite3-dev`, `sqlite3`)
-- Rust toolchain (for building turso)
-- Git (for cloning turso on first run)
+- Rust toolchain (for building zefirdb)
+- Git (for cloning zefirdb on first run)

@@ -4,7 +4,7 @@ mod temp_table_fuzz_tests {
 
     use crate::helpers;
     use core_tester::common::{
-        do_flush, limbo_exec_rows, limbo_exec_rows_fallible, sqlite_exec_rows, TempDatabase,
+        do_flush, sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase,
     };
     use rand::seq::IndexedRandom;
     use rand::Rng;
@@ -12,7 +12,7 @@ mod temp_table_fuzz_tests {
     use rusqlite::types::Value;
 
     struct ConnPair {
-        limbo: Arc<turso_core::Connection>,
+        zefirdb: Arc<zefirdb_core::Connection>,
         sqlite: rusqlite::Connection,
         temp_store: &'static str,
         next_temp_id: i64,
@@ -125,10 +125,10 @@ mod temp_table_fuzz_tests {
         ];
 
         for (label, query) in queries {
-            let limbo_rows = limbo_exec_rows(&pair.limbo, query);
+            let zefirdb_rows = zefirdb_exec_rows(&pair.zefirdb, query);
             let sqlite_rows = sqlite_exec_rows(&pair.sqlite, query);
             similar_asserts::assert_eq!(
-                Turso: limbo_rows,
+                ZefirDB: zefirdb_rows,
                 Sqlite: sqlite_rows,
                 "temp-table differential mismatch\nconnection: {conn_idx}\ntemp_store: {}\n{context}\nquery[{label}]: {query}",
                 pair.temp_store,
@@ -314,7 +314,7 @@ mod temp_table_fuzz_tests {
                 returns_rows: false,
             },
             // NOTE: `UPDATE OR FAIL/ABORT/ROLLBACK ... SET v = NULL` is intentionally
-            // omitted here.  Turso has a known bug where NOT NULL enforcement on
+            // omitted here.  ZefirDB has a known bug where NOT NULL enforcement on
             // temp-table UPDATE does not raise the expected constraint error.
             // Testing those paths causes spurious fuzzer failures unrelated to
             // temp triggers.  Use non-null conflict-clause UPDATEs instead.
@@ -572,19 +572,19 @@ mod temp_table_fuzz_tests {
         }
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn temp_table_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("temp_table_differential_fuzz");
 
-        let limbo_db = helpers::builder_from_db(&db)
+        let zefirdb_db = helpers::builder_from_db(&db)
             .with_db_name(format!("temp_tables_fuzz_{seed}.db"))
             .build();
-        let sqlite_path = limbo_db.path.with_extension("sqlite");
+        let sqlite_path = zefirdb_db.path.with_extension("sqlite");
 
         let num_connections = rng.random_range(2..=4);
         let iterations = helpers::fuzz_iterations(300);
 
-        let limbo_root = limbo_db.connect_limbo();
+        let zefirdb_root = zefirdb_db.connect_zefirdb();
         let sqlite_root = rusqlite::Connection::open(&sqlite_path).unwrap();
 
         let create_main = "CREATE TABLE main.shared(\
@@ -594,13 +594,13 @@ mod temp_table_fuzz_tests {
             tag TEXT,\
             note TEXT NOT NULL DEFAULT 'main_note'\
         )";
-        limbo_root.execute(create_main).unwrap();
+        zefirdb_root.execute(create_main).unwrap();
         sqlite_root.execute_batch(create_main).unwrap();
-        do_flush(&limbo_root, &limbo_db).unwrap();
+        do_flush(&zefirdb_root, &zefirdb_db).unwrap();
 
         let mut pairs = Vec::with_capacity(num_connections);
         for conn_idx in 0..num_connections {
-            let limbo = limbo_db.connect_limbo();
+            let zefirdb = zefirdb_db.connect_zefirdb();
             let sqlite = rusqlite::Connection::open(&sqlite_path).unwrap();
             let temp_store = if rng.random_bool(0.5) {
                 "MEMORY"
@@ -609,7 +609,7 @@ mod temp_table_fuzz_tests {
             };
 
             let pragma = format!("PRAGMA temp_store = {temp_store}");
-            limbo.execute(&pragma).unwrap();
+            zefirdb.execute(&pragma).unwrap();
             sqlite.execute_batch(&pragma).unwrap();
 
             for stmt in [
@@ -622,7 +622,7 @@ mod temp_table_fuzz_tests {
                 "CREATE INDEX shadow_idx_v ON shared(v)",
                 "CREATE UNIQUE INDEX shadow_idx_tag ON shared(tag)",
             ] {
-                limbo.execute(stmt).unwrap();
+                zefirdb.execute(stmt).unwrap();
                 sqlite.execute_batch(stmt).unwrap();
             }
 
@@ -647,9 +647,9 @@ mod temp_table_fuzz_tests {
                     conn_idx,
                     seed_row
                 );
-                limbo.execute(&temp_stmt).unwrap();
+                zefirdb.execute(&temp_stmt).unwrap();
                 sqlite.execute_batch(&temp_stmt).unwrap();
-                limbo.execute(&shadow_stmt).unwrap();
+                zefirdb.execute(&shadow_stmt).unwrap();
                 sqlite.execute_batch(&shadow_stmt).unwrap();
             }
             // Create initial temp triggers on the temp tables.
@@ -672,7 +672,7 @@ mod temp_table_fuzz_tests {
                      INSERT INTO trigger_log(trig, op, tbl, row_id) VALUES ('trg_main_del', 'DELETE', 'main.shared', OLD.id); \
                  END",
             ] {
-                limbo.execute(stmt).unwrap();
+                zefirdb.execute(stmt).unwrap();
                 sqlite.execute_batch(stmt).unwrap();
             }
             active_triggers.extend([
@@ -683,10 +683,10 @@ mod temp_table_fuzz_tests {
                 "trg_main_del".to_string(),
             ]);
 
-            do_flush(&limbo, &limbo_db).unwrap();
+            do_flush(&zefirdb, &zefirdb_db).unwrap();
 
             pairs.push(ConnPair {
-                limbo,
+                zefirdb,
                 sqlite,
                 temp_store,
                 next_temp_id: 10,
@@ -708,11 +708,11 @@ mod temp_table_fuzz_tests {
                  VALUES ({next_main_id}, {conn_idx}, {}, 'seed_main_{conn_idx}', 'seed_main_note_{conn_idx}')",
                 rng.random_range(1..=50),
             );
-            limbo_root.execute(&stmt).unwrap();
+            zefirdb_root.execute(&stmt).unwrap();
             sqlite_root.execute_batch(&stmt).unwrap();
             next_main_id += 1;
         }
-        do_flush(&limbo_root, &limbo_db).unwrap();
+        do_flush(&zefirdb_root, &zefirdb_db).unwrap();
 
         let mut history = vec![create_main.to_string()];
 
@@ -734,19 +734,19 @@ mod temp_table_fuzz_tests {
                     );
                     let sqlite_res =
                         execute_sqlite_statement_fallible(&pairs[conn_idx].sqlite, &trigger_spec);
-                    let limbo_res = limbo_exec_rows_fallible(
-                        &limbo_db,
-                        &pairs[conn_idx].limbo,
+                    let zefirdb_res = zefirdb_exec_rows_fallible(
+                        &zefirdb_db,
+                        &pairs[conn_idx].zefirdb,
                         &trigger_spec.sql,
                     );
                     helpers::assert_outcome_parity(
                         &sqlite_res,
-                        &limbo_res,
+                        &zefirdb_res,
                         &trigger_spec.sql,
                         &trig_context,
                     );
-                    if sqlite_res.is_ok() && limbo_res.is_ok() {
-                        do_flush(&pairs[conn_idx].limbo, &limbo_db).unwrap();
+                    if sqlite_res.is_ok() && zefirdb_res.is_ok() {
+                        do_flush(&pairs[conn_idx].zefirdb, &zefirdb_db).unwrap();
                     }
                 }
             }
@@ -770,17 +770,17 @@ mod temp_table_fuzz_tests {
 
             let pair = &pairs[conn_idx];
             let sqlite_res = execute_sqlite_statement_fallible(&pair.sqlite, &spec);
-            let limbo_res = limbo_exec_rows_fallible(&limbo_db, &pair.limbo, &spec.sql);
-            helpers::assert_outcome_parity(&sqlite_res, &limbo_res, &spec.sql, &context);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&zefirdb_db, &pair.zefirdb, &spec.sql);
+            helpers::assert_outcome_parity(&sqlite_res, &zefirdb_res, &spec.sql, &context);
 
-            if let (Ok(sqlite_rows), Ok(limbo_rows)) = (&sqlite_res, &limbo_res) {
+            if let (Ok(sqlite_rows), Ok(zefirdb_rows)) = (&sqlite_res, &zefirdb_res) {
                 similar_asserts::assert_eq!(
-                    Turso: limbo_rows,
+                    ZefirDB: zefirdb_rows,
                     Sqlite: sqlite_rows,
                     "statement result mismatch\n{context}\nstmt: {}",
                     spec.sql,
                 );
-                do_flush(&pair.limbo, &limbo_db).unwrap();
+                do_flush(&pair.zefirdb, &zefirdb_db).unwrap();
             }
 
             verify_connection_views(conn_idx, &pairs[conn_idx], &context);
@@ -794,10 +794,10 @@ mod temp_table_fuzz_tests {
             verify_connection_views(observer_idx, &pairs[observer_idx], &context);
 
             let main_query = "SELECT id, owner_conn, v, tag, note FROM main.shared ORDER BY id";
-            let limbo_main = limbo_exec_rows(&pairs[observer_idx].limbo, main_query);
+            let zefirdb_main = zefirdb_exec_rows(&pairs[observer_idx].zefirdb, main_query);
             let sqlite_main = sqlite_exec_rows(&pairs[observer_idx].sqlite, main_query);
             similar_asserts::assert_eq!(
-                Turso: limbo_main,
+                ZefirDB: zefirdb_main,
                 Sqlite: sqlite_main,
                 "shared main-state mismatch across observer connection\n{context}\nobserver_conn: {observer_idx}",
             );
@@ -807,10 +807,10 @@ mod temp_table_fuzz_tests {
     /// Two connections to the same database each create a temp table with the
     /// same name and schema. Data written through one connection must never be
     /// visible through the other.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn temp_tables_are_connection_isolated(db: TempDatabase) {
-        let conn_a = db.connect_limbo();
-        let conn_b = db.connect_limbo();
+        let conn_a = db.connect_zefirdb();
+        let conn_b = db.connect_zefirdb();
 
         let schema = "CREATE TEMP TABLE t(id INTEGER PRIMARY KEY, v TEXT)";
         conn_a.execute(schema).unwrap();
@@ -831,8 +831,8 @@ mod temp_table_fuzz_tests {
         do_flush(&conn_b, &db).unwrap();
 
         // Each connection should only see its own rows.
-        let rows_a = limbo_exec_rows(&conn_a, "SELECT id, v FROM t ORDER BY id");
-        let rows_b = limbo_exec_rows(&conn_b, "SELECT id, v FROM t ORDER BY id");
+        let rows_a = zefirdb_exec_rows(&conn_a, "SELECT id, v FROM t ORDER BY id");
+        let rows_b = zefirdb_exec_rows(&conn_b, "SELECT id, v FROM t ORDER BY id");
 
         assert_eq!(rows_a.len(), 1, "conn_a should see exactly 1 row");
         assert_eq!(
@@ -857,8 +857,8 @@ mod temp_table_fuzz_tests {
         conn_a.execute("DELETE FROM t").unwrap();
         do_flush(&conn_a, &db).unwrap();
 
-        let rows_a_after = limbo_exec_rows(&conn_a, "SELECT count(*) FROM t");
-        let rows_b_after = limbo_exec_rows(&conn_b, "SELECT count(*) FROM t");
+        let rows_a_after = zefirdb_exec_rows(&conn_a, "SELECT count(*) FROM t");
+        let rows_b_after = zefirdb_exec_rows(&conn_b, "SELECT count(*) FROM t");
         assert_eq!(
             rows_a_after[0][0],
             Value::Integer(0),
@@ -874,7 +874,7 @@ mod temp_table_fuzz_tests {
         conn_a.execute("DROP TABLE t").unwrap();
         do_flush(&conn_a, &db).unwrap();
 
-        let rows_b_still = limbo_exec_rows(&conn_b, "SELECT id, v FROM t ORDER BY id");
+        let rows_b_still = zefirdb_exec_rows(&conn_b, "SELECT id, v FROM t ORDER BY id");
         assert_eq!(
             rows_b_still.len(),
             2,

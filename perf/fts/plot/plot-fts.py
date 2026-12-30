@@ -12,8 +12,8 @@ import numpy as np
 QUERIES = ("rare", "common", "and", "or", "phrase", "ranked")
 SERIES = {
     ("sqlite", "wal"): ("SQLite FTS5 (WAL)", "#E69F00", ""),
-    ("turso", "wal"): ("Turso (WAL)", "#0072B2", ""),
-    ("turso", "mvcc"): ("Turso (MVCC)", "#0072B2", "///"),
+    ("zefirdb", "wal"): ("ZefirDB (WAL)", "#0072B2", ""),
+    ("zefirdb", "mvcc"): ("ZefirDB (MVCC)", "#0072B2", "///"),
 }
 CONFIGURATION = (
     "benchmark",
@@ -124,8 +124,8 @@ def read_measurement(row, percentile):
     if row["benchmark"] != "memory":
         seconds = positive_number(row["seconds"])
     if row["benchmark"] == "memory":
-        if row["engine"] != "turso" or queries != int(row["requested_queries"]) * int(row["connections"]):
-            raise ValueError("heap results require Turso and the requested queries per connection")
+        if row["engine"] != "zefirdb" or queries != int(row["requested_queries"]) * int(row["connections"]):
+            raise ValueError("heap results require ZefirDB and the requested queries per connection")
         value = float(row["peak_heap_bytes"]) / (1024 * 1024)
     elif row["benchmark"] == "search":
         if not 0 < int(row["connections"]) <= queries or queries != int(row["requested_queries"]):

@@ -25,7 +25,7 @@ import numpy as np
 # by its marker shape as well as its colour.
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00", "marker": "s"},
-    "turso": {"name": "Turso", "color": "#0072B2", "marker": "o"},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2", "marker": "o"},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 FALLBACK_MARKERS = ["^", "D", "v"]
@@ -48,7 +48,7 @@ def main():
                         help="output file; repeat for several formats "
                              "(default response-times.png)")
     parser.add_argument("--name", action="append", default=[], metavar="ENGINE=NAME",
-                        help="legend name for an engine, e.g. turso=Limbo")
+                        help="legend name for an engine, e.g. zefirdb=ZefirDB")
     parser.add_argument("--subscribers", type=int, required=True,
                         help="database size to draw; runs of other sizes are left out")
     args = parser.parse_args()

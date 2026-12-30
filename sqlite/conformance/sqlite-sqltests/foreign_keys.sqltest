@@ -1030,7 +1030,7 @@ expect error {
 
 # An UPDATE that sets the key of a row to its own parent key passes when the
 # affinity of the parent column makes the values equal, as the documented rule
-# and `PRAGMA foreign_key_check` say. For INSERT, Turso copies SQLite: see
+# and `PRAGMA foreign_key_check` say. For INSERT, ZefirDB copies SQLite: see
 # fk-self-unique-parent-affinity-does-not-coerce-same-row-child.
 @skip-if sqlite "SQLite deletes the row's own index entry before it checks the new key, and compares the row's own key without affinity; KnownGap::SelfReferenceUpdateComparesOwnKeyWithoutAffinityInSqlite in testing/differential-oracle/sql_gen/src/known_gap.rs records this"
 @cross-check-integrity

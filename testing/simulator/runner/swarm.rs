@@ -220,7 +220,7 @@ mod tests {
     /// An environment with memory I/O, so that the test writes no database files.
     fn env(seed: u64, args: &[&str], profile: &Profile) -> SimulatorEnv {
         let output = tempfile::tempdir().expect("create a directory for the run");
-        let args = ["limbo_sim", "--io-backend", "memory"]
+        let args = ["zefirdb_sim", "--io-backend", "memory"]
             .iter()
             .chain(args)
             .copied();
@@ -246,7 +246,7 @@ mod tests {
     /// The settings that `--swarm` picks for `seed` when the command line gives no other flag.
     fn swarm(seed: u64, base: &Settings) -> Settings {
         let mut settings = base.clone();
-        let cli_opts = SimulatorCLI::parse_from(["limbo_sim", "--swarm"]);
+        let cli_opts = SimulatorCLI::parse_from(["zefirdb_sim", "--swarm"]);
         apply(
             seed,
             &cli_opts,

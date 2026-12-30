@@ -1,4 +1,4 @@
-/// Whopper CLI - The Turso deterministic simulator
+/// Whopper CLI - The ZefirDB deterministic simulator
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -8,8 +8,8 @@ use clap::{
 use rand::{Rng, RngCore};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 #[cfg(all(any(unix, target_os = "windows"), target_pointer_width = "64"))]
-use turso_whopper::multiprocess::{MultiprocessOpts, MultiprocessWhopper};
-use turso_whopper::{
+use zefirdb_whopper::multiprocess::{MultiprocessOpts, MultiprocessWhopper};
+use zefirdb_whopper::{
     StepResult, Whopper, WhopperOpts,
     chaotic_btree::BtreeRebalanceProfile,
     chaotic_elle::{ChaoticElleProfile, ChaoticWorkloadProfile, ElleModelKind},
@@ -29,8 +29,8 @@ enum ElleModel {
 }
 
 #[derive(Parser)]
-#[command(name = "turso_whopper")]
-#[command(about = "The Turso Whopper Simulator")]
+#[command(name = "zefirdb_whopper")]
+#[command(about = "The ZefirDB Whopper Simulator")]
 struct Args {
     #[command(subcommand)]
     subcommand: Option<SubCmd>,
@@ -98,7 +98,7 @@ struct Args {
     /// Probability of restarting the full worker cohort per step (multiprocess mode only)
     #[arg(long, default_value_t = 0.0)]
     restart_probability: f64,
-    /// Probability of failing a scoped Turso allocation while stepping a statement.
+    /// Probability of failing a scoped ZefirDB allocation while stepping a statement.
     #[arg(long, default_value_t = 0.05)]
     allocation_fault_probability: f64,
     /// Probability that a file read fails. The io-errors mode sets a default.
@@ -150,7 +150,7 @@ fn main() -> anyhow::Result<()> {
     {
         #[cfg(all(any(unix, target_os = "windows"), target_pointer_width = "64"))]
         {
-            return turso_whopper::worker::run_worker(
+            return zefirdb_whopper::worker::run_worker(
                 db_path,
                 *enable_mvcc,
                 *connections_per_process,
@@ -812,7 +812,7 @@ fn is_schema_clone_fault_mode(mode: &str) -> bool {
     mode == "schema-clone-faults"
 }
 
-fn format_stats(stats: &turso_whopper::Stats, elle_mode: bool) -> String {
+fn format_stats(stats: &zefirdb_whopper::Stats, elle_mode: bool) -> String {
     if elle_mode {
         format!("{}/{}", stats.elle_writes, stats.elle_reads)
     } else {

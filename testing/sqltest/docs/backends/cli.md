@@ -1,6 +1,6 @@
 # CLI Backend
 
-The CLI backend executes SQL by spawning the `tursodb` CLI tool as a subprocess.
+The CLI backend executes SQL by spawning the `zefirdb` CLI tool as a subprocess.
 
 ## Overview
 
@@ -12,7 +12,7 @@ The CLI backend executes SQL by spawning the `tursodb` CLI tool as a subprocess.
 │  │  ┌─────────────────────────────┐  │  │
 │  │  │    CliDatabaseInstance      │  │  │
 │  │  │  ┌───────────────────────┐  │  │  │
-│  │  │  │  tursodb subprocess   │  │  │  │
+│  │  │  │  zefirdb subprocess   │  │  │  │
 │  │  │  │  stdin/stdout pipes   │  │  │  │
 │  │  │  └───────────────────────┘  │  │  │
 │  │  └─────────────────────────────┘  │  │
@@ -24,7 +24,7 @@ The CLI backend executes SQL by spawning the `tursodb` CLI tool as a subprocess.
 
 ```rust
 pub struct CliBackend {
-    /// Path to the tursodb binary
+    /// Path to the zefirdb binary
     binary_path: PathBuf,
     /// Working directory for the CLI
     working_dir: Option<PathBuf>,
@@ -36,7 +36,7 @@ pub struct CliBackend {
 ## Usage
 
 ```rust
-let backend = CliBackend::new("./target/debug/tursodb")
+let backend = CliBackend::new("./target/debug/zefirdb")
     .with_timeout(Duration::from_secs(30));
 
 let config = DatabaseConfig {
@@ -59,7 +59,7 @@ db.close().await?;
 
 ### Query Execution
 
-The backend communicates with `tursodb` using:
+The backend communicates with `zefirdb` using:
 
 1. **Mode**: List mode (`-m list`) for pipe-separated output
 2. **Input**: SQL sent via stdin
@@ -87,7 +87,7 @@ Errors are detected by:
 
 ```bash
 # What the backend does internally:
-echo "SELECT 1, 'hello';" | tursodb :memory: -m list
+echo "SELECT 1, 'hello';" | zefirdb :memory: -m list
 
 # Output:
 1|hello
@@ -109,7 +109,7 @@ echo "SELECT 1, 'hello';" | tursodb :memory: -m list
 
 ### Process Management
 
-Each `execute()` call spawns a new `tursodb` process. This ensures:
+Each `execute()` call spawns a new `zefirdb` process. This ensures:
 - Clean state for each query
 - No connection pooling issues
 - Isolation between tests
@@ -158,7 +158,7 @@ pub struct CliDatabaseInstance {
 
 4. **Error Detection Strategy**:
    - Check stderr for "Error" or "error" substrings
-   - Check stdout for error markers like "× " (tursodb error format) or "error:"
+   - Check stdout for error markers like "× " (zefirdb error format) or "error:"
    - Check process exit status
    - Return errors as `QueryResult::error()` rather than `BackendError` to allow error expectation tests
 
@@ -167,7 +167,7 @@ pub struct CliDatabaseInstance {
 ### Builder Pattern
 
 ```rust
-let backend = CliBackend::new("./target/debug/tursodb")
+let backend = CliBackend::new("./target/debug/zefirdb")
     .with_working_dir("/path/to/workdir")
     .with_timeout(Duration::from_secs(60));
 ```

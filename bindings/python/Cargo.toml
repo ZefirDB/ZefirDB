@@ -1,5 +1,5 @@
 [package]
-name = "py-turso"
+name = "py-zefirdb"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -11,12 +11,12 @@ publish = false
 workspace = true
 
 [lib]
-name = "_turso"
+name = "_zefirdb"
 crate-type = ["cdylib"]
 
 [dependencies]
 anyhow = "1.0"
-turso_sdk_kit = { workspace = true, features = ["fts"] }
+zefirdb_sdk_kit = { workspace = true, features = ["fts"] }
 pyo3 = { version = "0.29.0", features = ["anyhow", "abi3-py310"] }
 
 [build-dependencies]

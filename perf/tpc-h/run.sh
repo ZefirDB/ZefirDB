@@ -7,15 +7,15 @@ RELEASE_BUILD_DIR="$("$REPO_ROOT/scripts/cargo-target-dir")/release"
 TPCH_DIR="$REPO_ROOT/perf/tpc-h"
 DB_FILE="$TPCH_DIR/TPC-H.db"
 QUERIES_DIR="$TPCH_DIR/queries"
-LIMBO_BIN="$RELEASE_BUILD_DIR/tursodb"
+ZEFIRDB_BIN="$RELEASE_BUILD_DIR/zefirdb"
 CURRENT_TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 RESULTS_FILE=${RESULTS_FILE:-"$TPCH_DIR/results_${CURRENT_TIMESTAMP}.txt"}
 # The second pass after ANALYZE takes as long as the first. ANALYZE=0 skips it.
 ANALYZE=${ANALYZE:-1}
 
-declare -A LIMBO_TIMES_WITHOUT_ANALYZE
+declare -A ZEFIRDB_TIMES_WITHOUT_ANALYZE
 declare -A SQLITE_TIMES_WITHOUT_ANALYZE
-declare -A LIMBO_TIMES_WITH_ANALYZE
+declare -A ZEFIRDB_TIMES_WITH_ANALYZE
 declare -A SQLITE_TIMES_WITH_ANALYZE
 
 # Install sqlite3 locally if needed
@@ -43,12 +43,12 @@ extract_skip_reason() {
     echo "$skip_line" | sed -E "s/^-- ${directive}:?[[:space:]]*//"
 }
 
-has_limbo_skip() {
-    head -n1 "$1" | grep -q "^-- LIMBO_SKIP: "
+has_zefirdb_skip() {
+    head -n1 "$1" | grep -q "^-- ZEFIRDB_SKIP: "
 }
 
-get_limbo_skip_reason() {
-    head -n1 "$1" | sed 's/^-- LIMBO_SKIP: //'
+get_zefirdb_skip_reason() {
+    head -n1 "$1" | sed 's/^-- ZEFIRDB_SKIP: //'
 }
 
 get_sqlite_skip_line() {
@@ -58,14 +58,14 @@ get_sqlite_skip_line() {
 load_query_sql() {
     local query_file=$1
     # Strip runner directives before execution; they are metadata, not query text.
-    sed -E '/^-- (LIMBO_SKIP|SQLITE_SKIP)(:.*)?$/d' "$query_file"
+    sed -E '/^-- (ZEFIRDB_SKIP|SQLITE_SKIP)(:.*)?$/d' "$query_file"
 }
 
-run_query_with_limbo() {
+run_query_with_zefirdb() {
     local query_file=$1
     local query_sql
     query_sql=$(load_query_sql "$query_file")
-    RUST_LOG=off run_timed "$LIMBO_BIN" "$DB_FILE" --vfs io_uring --quiet --output-mode list -- "$query_sql"
+    RUST_LOG=off run_timed "$ZEFIRDB_BIN" "$DB_FILE" --vfs io_uring --quiet --output-mode list -- "$query_sql"
 }
 
 run_query_with_sqlite() {
@@ -84,12 +84,12 @@ run_timed() {
 }
 
 log_query_outputs() {
-    local limbo_output_lines=$1
+    local zefirdb_output_lines=$1
     local sqlite_output_lines=$2
     local sqlite_skipped=$3
 
-    echo "Limbo output:"
-    echo "$limbo_output_lines"
+    echo "ZefirDB output:"
+    echo "$zefirdb_output_lines"
     if [ "$sqlite_skipped" -eq 1 ]; then
         echo "SQLite3 output: SKIPPED"
         echo "Output comparison: SKIPPED"
@@ -100,7 +100,7 @@ log_query_outputs() {
 }
 
 compare_query_outputs() {
-    local limbo_output_lines=$1
+    local zefirdb_output_lines=$1
     local sqlite_output_lines=$2
     local sqlite_skipped=$3
 
@@ -108,7 +108,7 @@ compare_query_outputs() {
         return 0
     fi
 
-    output_diff=$(diff <(echo "$limbo_output_lines") <(echo "$sqlite_output_lines"))
+    output_diff=$(diff <(echo "$zefirdb_output_lines") <(echo "$sqlite_output_lines"))
     if [ -n "$output_diff" ]; then
         echo "Output difference:"
         echo "$output_diff"
@@ -122,17 +122,17 @@ compare_query_outputs() {
 record_query_times() {
     local mode=$1
     local query_name=$2
-    local limbo_time=$3
+    local zefirdb_time=$3
     local sqlite_time=$4
     local sqlite_skipped=$5
 
     if [ "$mode" = "WITHOUT ANALYZE" ]; then
-        LIMBO_TIMES_WITHOUT_ANALYZE["$query_name"]="$limbo_time"
+        ZEFIRDB_TIMES_WITHOUT_ANALYZE["$query_name"]="$zefirdb_time"
         if [ "$sqlite_skipped" -eq 0 ]; then
             SQLITE_TIMES_WITHOUT_ANALYZE["$query_name"]="$sqlite_time"
         fi
     else
-        LIMBO_TIMES_WITH_ANALYZE["$query_name"]="$limbo_time"
+        ZEFIRDB_TIMES_WITH_ANALYZE["$query_name"]="$zefirdb_time"
         if [ "$sqlite_skipped" -eq 0 ]; then
             SQLITE_TIMES_WITH_ANALYZE["$query_name"]="$sqlite_time"
         fi
@@ -144,7 +144,7 @@ run_queries() {
     local mode=$1
     echo "Running queries in $mode mode..."
     echo "MODE: $mode" >> "$RESULTS_FILE"
-    echo "query,limbo_seconds,sqlite_seconds" >> "$RESULTS_FILE"
+    echo "query,zefirdb_seconds,sqlite_seconds" >> "$RESULTS_FILE"
 
     local mode_exit_code=0
 
@@ -157,18 +157,18 @@ run_queries() {
 
         query_name=$(basename "$query_file")
 
-        if has_limbo_skip "$query_file"; then
-            skip_reason=$(get_limbo_skip_reason "$query_file")
+        if has_zefirdb_skip "$query_file"; then
+            skip_reason=$(get_zefirdb_skip_reason "$query_file")
             echo "Skipping $query_name, reason: $skip_reason"
             echo "-----------------------------------------------------------"
             continue
         fi
 
-        echo "Running $query_name with Limbo..." >&2
+        echo "Running $query_name with ZefirDB..." >&2
         clear_caches
-        limbo_output=$(run_query_with_limbo "$query_file")
-        limbo_non_time_lines=$(echo "$limbo_output" | grep -v -e "^real" -e "^user" -e "^sys")
-        limbo_real_time=$(echo "$limbo_output" | grep "^real" | awk '{print $2}')
+        zefirdb_output=$(run_query_with_zefirdb "$query_file")
+        zefirdb_non_time_lines=$(echo "$zefirdb_output" | grep -v -e "^real" -e "^user" -e "^sys")
+        zefirdb_real_time=$(echo "$zefirdb_output" | grep "^real" | awk '{print $2}')
 
         sqlite_skip_line=$(get_sqlite_skip_line "$query_file")
         sqlite_skipped=0
@@ -191,20 +191,20 @@ run_queries() {
             sqlite_real_time=$(echo "$sqlite_output" | grep "^real" | awk '{print $2}')
         fi
 
-        echo "Limbo real time: $limbo_real_time"
+        echo "ZefirDB real time: $zefirdb_real_time"
         if [ "$sqlite_skipped" -eq 1 ]; then
             echo "SQLite3 real time: SKIPPED"
         else
             echo "SQLite3 real time: $sqlite_real_time"
         fi
-        echo "$query_name,$limbo_real_time,$sqlite_real_time" >> "$RESULTS_FILE"
+        echo "$query_name,$zefirdb_real_time,$sqlite_real_time" >> "$RESULTS_FILE"
 
-        log_query_outputs "$limbo_non_time_lines" "$sqlite_non_time_lines" "$sqlite_skipped"
-        if ! compare_query_outputs "$limbo_non_time_lines" "$sqlite_non_time_lines" "$sqlite_skipped"; then
+        log_query_outputs "$zefirdb_non_time_lines" "$sqlite_non_time_lines" "$sqlite_skipped"
+        if ! compare_query_outputs "$zefirdb_non_time_lines" "$sqlite_non_time_lines" "$sqlite_skipped"; then
             mode_exit_code=1
         fi
 
-        record_query_times "$mode" "$query_name" "$limbo_real_time" "$sqlite_real_time" "$sqlite_skipped"
+        record_query_times "$mode" "$query_name" "$zefirdb_real_time" "$sqlite_real_time" "$sqlite_skipped"
         echo "-----------------------------------------------------------"
     done
 
@@ -212,10 +212,10 @@ run_queries() {
     return $mode_exit_code
 }
 
-# Ensure the Limbo binary exists
-if [ ! -f "$LIMBO_BIN" ]; then
-    echo "Error: Limbo binary not found at $LIMBO_BIN"
-    echo "Please build Limbo first (e.g., by running benchmark.sh or 'cargo build --bin tursodb --release')"
+# Ensure the ZefirDB binary exists
+if [ ! -f "$ZEFIRDB_BIN" ]; then
+    echo "Error: ZefirDB binary not found at $ZEFIRDB_BIN"
+    echo "Please build ZefirDB first (e.g., by running benchmark.sh or 'cargo build --bin zefirdb --release')"
     exit 1
 fi
 
@@ -274,20 +274,20 @@ if [ "$ANALYZE" != 0 ]; then
     fi
 
     echo "DIFF: WITH ANALYZE - WITHOUT ANALYZE" >> "$RESULTS_FILE"
-    echo "query,limbo_delta_seconds,sqlite_delta_seconds" >> "$RESULTS_FILE"
+    echo "query,zefirdb_delta_seconds,sqlite_delta_seconds" >> "$RESULTS_FILE"
     for query_file in $(ls "$QUERIES_DIR"/*.sql | sort -V); do
         if [ -f "$query_file" ]; then
             query_name=$(basename "$query_file")
-            if head -n1 "$query_file" | grep -q "^-- LIMBO_SKIP: "; then
+            if head -n1 "$query_file" | grep -q "^-- ZEFIRDB_SKIP: "; then
                 continue
             fi
-            limbo_with=${LIMBO_TIMES_WITH_ANALYZE["$query_name"]}
-            limbo_without=${LIMBO_TIMES_WITHOUT_ANALYZE["$query_name"]}
+            zefirdb_with=${ZEFIRDB_TIMES_WITH_ANALYZE["$query_name"]}
+            zefirdb_without=${ZEFIRDB_TIMES_WITHOUT_ANALYZE["$query_name"]}
             sqlite_with=${SQLITE_TIMES_WITH_ANALYZE["$query_name"]}
             sqlite_without=${SQLITE_TIMES_WITHOUT_ANALYZE["$query_name"]}
-            limbo_delta=$(awk -v w="$limbo_with" -v wo="$limbo_without" 'BEGIN{if(w==""||wo==""){print "NA"} else {printf "%.6f", w-wo}}')
+            zefirdb_delta=$(awk -v w="$zefirdb_with" -v wo="$zefirdb_without" 'BEGIN{if(w==""||wo==""){print "NA"} else {printf "%.6f", w-wo}}')
             sqlite_delta=$(awk -v w="$sqlite_with" -v wo="$sqlite_without" 'BEGIN{if(w==""||wo==""){print "NA"} else {printf "%.6f", w-wo}}')
-            echo "$query_name,$limbo_delta,$sqlite_delta" >> "$RESULTS_FILE"
+            echo "$query_name,$zefirdb_delta,$sqlite_delta" >> "$RESULTS_FILE"
         fi
     done
 fi

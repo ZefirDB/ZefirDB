@@ -1,7 +1,7 @@
-# Copyright 2024 the Limbo authors. All rights reserved. MIT license.
+# Copyright 2024 the ZefirDB authors. All rights reserved. MIT license.
 
 [package]
-name = "turso_sqlite3"
+name = "zefirdb_sqlite3"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -13,7 +13,7 @@ build = "build.rs"
 capi = []
 lfs = []
 sqlite3 = []
-csv = ["dep:limbo_csv"]
+csv = ["dep:zefirdb_csv"]
 
 [package.metadata.dist]
 dist = true
@@ -26,13 +26,13 @@ doc = false
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
-turso_sqlite = { workspace = true }
+zefirdb_sqlite = { workspace = true }
 env_logger = { workspace = true, default-features = false }
 libc = "0.2.169"
-turso_core = { workspace = true, features = ["conn_raw_api"] }
-turso_ext.workspace = true
-turso_parser.workspace = true
-limbo_csv = { workspace = true, features = ["static"], optional = true }
+zefirdb-core = { workspace = true, features = ["conn_raw_api"] }
+zefirdb_ext.workspace = true
+zefirdb_parser.workspace = true
+zefirdb_csv = { workspace = true, features = ["static"], optional = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }

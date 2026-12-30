@@ -1,6 +1,6 @@
 @database :memory:
 
-# Each case runs against both Turso and SQLite. They cover the nested-loop
+# Each case runs against both ZefirDB and SQLite. They cover the nested-loop
 # shape that SQLite uses for RIGHT JOIN and FULL JOIN: a main loop that records
 # matched right rows, then a pass that emits the unmatched ones.
 

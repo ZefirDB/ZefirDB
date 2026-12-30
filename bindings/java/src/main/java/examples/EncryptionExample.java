@@ -1,10 +1,10 @@
 package examples;
 
-import tech.turso.core.TursoConnection;
-import tech.turso.core.TursoDB;
-import tech.turso.core.TursoEncryptionCipher;
-import tech.turso.core.TursoResultSet;
-import tech.turso.core.TursoStatement;
+import org.zefirdb.core.ZefirConnection;
+import org.zefirdb.core.ZefirDB;
+import org.zefirdb.core.ZefirEncryptionCipher;
+import org.zefirdb.core.ZefirResultSet;
+import org.zefirdb.core.ZefirStatement;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -13,7 +13,7 @@ import java.nio.file.Files;
  * Local Database Encryption Example
  *
  * This example demonstrates how to use local database encryption
- * with the Turso Java SDK.
+ * with the ZefirDB Java SDK.
  *
  * Supported ciphers:
  *   - AES_128_GCM
@@ -31,21 +31,21 @@ public class EncryptionExample {
         "b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327";
 
     public static void main(String[] args) throws Exception {
-        System.out.println("=== Turso Local Encryption Example ===\n");
+        System.out.println("=== ZefirDB Local Encryption Example ===\n");
 
         // Create an encrypted database
         System.out.println("1. Creating encrypted database...");
-        TursoDB db = TursoDB.createWithEncryption(
-            "jdbc:turso:" + DB_PATH,
+        ZefirDB db = ZefirDB.createWithEncryption(
+            "jdbc:zefirdb:" + DB_PATH,
             DB_PATH,
-            TursoEncryptionCipher.AEGIS_256,
+            ZefirEncryptionCipher.AEGIS_256,
             ENCRYPTION_KEY
         );
-        TursoConnection conn = new TursoConnection("jdbc:turso:" + DB_PATH, db);
+        ZefirConnection conn = new ZefirConnection("jdbc:zefirdb:" + DB_PATH, db);
 
         // Create a table and insert sensitive data
         System.out.println("2. Creating table and inserting data...");
-        TursoStatement stmt = conn.prepare("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, ssn TEXT)");
+        ZefirStatement stmt = conn.prepare("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, ssn TEXT)");
         stmt.execute();
         stmt.close();
 
@@ -66,7 +66,7 @@ public class EncryptionExample {
         System.out.println("3. Querying data...");
         stmt = conn.prepare("SELECT * FROM users");
         stmt.execute();
-        TursoResultSet rs = stmt.getResultSet();
+        ZefirResultSet rs = stmt.getResultSet();
         while (rs.next()) {
             System.out.println("   User: id=" + rs.get(1) +
                              ", name=" + rs.get(2) +
@@ -90,16 +90,16 @@ public class EncryptionExample {
 
         // Reopen with the same key
         System.out.println("\n5. Reopening database with correct key...");
-        TursoDB db2 = TursoDB.createWithEncryption(
-            "jdbc:turso:" + DB_PATH,
+        ZefirDB db2 = ZefirDB.createWithEncryption(
+            "jdbc:zefirdb:" + DB_PATH,
             DB_PATH,
-            TursoEncryptionCipher.AEGIS_256,
+            ZefirEncryptionCipher.AEGIS_256,
             ENCRYPTION_KEY
         );
-        TursoConnection conn2 = new TursoConnection("jdbc:turso:" + DB_PATH, db2);
-        TursoStatement stmt2 = conn2.prepare("SELECT name FROM users");
+        ZefirConnection conn2 = new ZefirConnection("jdbc:zefirdb:" + DB_PATH, db2);
+        ZefirStatement stmt2 = conn2.prepare("SELECT name FROM users");
         stmt2.execute();
-        TursoResultSet rs2 = stmt2.getResultSet();
+        ZefirResultSet rs2 = stmt2.getResultSet();
         System.out.print("   Successfully read users: ");
         while (rs2.next()) {
             System.out.print(rs2.get(1) + " ");
@@ -112,14 +112,14 @@ public class EncryptionExample {
         // Demonstrate that wrong key fails
         System.out.println("\n6. Attempting to open with wrong key (should fail)...");
         try {
-            TursoDB db3 = TursoDB.createWithEncryption(
-                "jdbc:turso:" + DB_PATH,
+            ZefirDB db3 = ZefirDB.createWithEncryption(
+                "jdbc:zefirdb:" + DB_PATH,
                 DB_PATH,
-                TursoEncryptionCipher.AEGIS_256,
+                ZefirEncryptionCipher.AEGIS_256,
                 "aaaaaaa4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327"
             );
-            TursoConnection conn3 = new TursoConnection("jdbc:turso:" + DB_PATH, db3);
-            TursoStatement stmt3 = conn3.prepare("SELECT * FROM users");
+            ZefirConnection conn3 = new ZefirConnection("jdbc:zefirdb:" + DB_PATH, db3);
+            ZefirStatement stmt3 = conn3.prepare("SELECT * FROM users");
             stmt3.execute();
             System.out.println("   ERROR: Should have failed with wrong key!");
         } catch (Exception e) {

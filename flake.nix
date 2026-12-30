@@ -34,7 +34,7 @@
 
         cargoArtifacts = craneLib.buildDepsOnly {
           src = ./.;
-          pname = "turso";
+          pname = "zefirdb";
           nativeBuildInputs = with pkgs; [ python3 ];
           # .cargo/config.toml sets scripts/link-with-rust-lld.sh as the
           # linker, but the dummy source of buildDepsOnly has no scripts/
@@ -44,7 +44,7 @@
 
         commonArgs = {
           inherit cargoArtifacts;
-          pname = "turso";
+          pname = "zefirdb";
           src = ./.;
           nativeBuildInputs = with pkgs; [ python3 ];
           strictDeps = true;
@@ -64,10 +64,10 @@
             cargoClippyExtraArgs = "--all-targets";
           });
         };
-        packages.turso_cli = craneLib.buildPackage (commonArgs // {
-          cargoExtraArgs = "--package turso_cli";
+        packages.zefirdb_cli = craneLib.buildPackage (commonArgs // {
+          cargoExtraArgs = "--package zefirdb-cli";
         });
-        packages.default = packages.turso_cli;
+        packages.default = packages.zefirdb_cli;
         devShells.default = with pkgs; mkShell {
           nativeBuildInputs = [
             clang

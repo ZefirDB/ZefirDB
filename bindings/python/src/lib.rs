@@ -1,23 +1,23 @@
-mod turso;
+mod zefirdb;
 
 // TODO: audit thread-safety of wrapped types and Python::attach() usage before removing gil_used
 #[pyo3::pymodule(gil_used = true)]
-mod _turso {
+mod _zefirdb {
     #[allow(non_upper_case_globals)]
     #[pymodule_export]
-    const __version__: &str = turso_sdk_kit::rsapi::TursoDatabase::version();
+    const __version__: &str = zefirdb_sdk_kit::rsapi::ZefirDatabase::version();
 
     // database exports
     #[pymodule_export]
-    use crate::turso::{
-        py_turso_database_open, py_turso_setup, PyTursoConnection, PyTursoDatabase,
-        PyTursoDatabaseConfig, PyTursoEncryptionConfig, PyTursoExecutionResult, PyTursoLog,
-        PyTursoSetupConfig, PyTursoStatement, PyTursoStatusCode,
+    use crate::zefirdb::{
+        py_zefirdb_database_open, py_zefirdb_setup, PyZefirConnection, PyZefirDatabase,
+        PyZefirDatabaseConfig, PyZefirEncryptionConfig, PyZefirExecutionResult, PyZefirLog,
+        PyZefirSetupConfig, PyZefirStatement, PyZefirStatusCode,
     };
 
     // exception exports
     #[pymodule_export]
-    use crate::turso::{
+    use crate::zefirdb::{
         Busy, BusySnapshot, Constraint, Corrupt, DatabaseFull, Error, Interrupt, IoError, Mismatch,
         Misuse, NotAdb, Readonly,
     };

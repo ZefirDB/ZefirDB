@@ -1,7 +1,7 @@
 //! Operations that can be executed on the database.
 
 use rand_chacha::ChaCha8Rng;
-use turso_core::{LimboError, Value};
+use zefirdb_core::{Value, ZefirError};
 
 use crate::{SamplesContainer, SequenceParams, SimulatorFiber, SimulatorState, Stats};
 
@@ -174,7 +174,7 @@ pub enum Operation {
     /// Read all counters of `COUNTER_SIM_TABLE` as `(key, counter)` rows.
     CounterRead,
 }
-pub type OpResult = Result<Vec<Vec<Value>>, LimboError>;
+pub type OpResult = Result<Vec<Vec<Value>>, ZefirError>;
 /// Context passed to Operation::start_op and Operation::finish_op.
 pub struct OpContext<'a> {
     pub(crate) fiber: &'a mut SimulatorFiber,
@@ -387,7 +387,7 @@ impl Operation {
 
     /// Prepare this operation on a connection.
     /// Returns Ok(Statement) on success, or an error.
-    pub(crate) fn init_op(&self, ctx: &mut OpContext) -> Result<(), turso_core::LimboError> {
+    pub(crate) fn init_op(&self, ctx: &mut OpContext) -> Result<(), zefirdb_core::ZefirError> {
         let stmt = ctx.fiber.connection.prepare(self.sql())?;
         ctx.fiber.statement.replace(Some(stmt));
         Ok(())
@@ -528,10 +528,10 @@ impl Operation {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use turso_core::SessionRole;
+    use zefirdb_core::SessionRole;
 
-    use turso_core::{ConnectOpts, Database, DatabaseOpts, MemoryIO, OpenFlags, StepResult};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, MemoryIO, OpenFlags, StepResult};
+    use zefirdb_sqlite::SqliteDialect;
 
     use super::*;
 
@@ -605,7 +605,7 @@ mod tests {
         }
     }
 
-    fn query_one(connection: &Arc<turso_core::Connection>, sql: &str) -> Vec<Value> {
+    fn query_one(connection: &Arc<zefirdb_core::Connection>, sql: &str) -> Vec<Value> {
         let mut statement = connection.prepare(sql).unwrap();
         loop {
             match statement.step().unwrap() {

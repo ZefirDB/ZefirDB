@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-const TURSO_CLI_EXPERIMENTAL_FLAGS: &[&str] = &[
+const ZEFIRDB_CLI_EXPERIMENTAL_FLAGS: &[&str] = &[
     "--experimental-views",
     "--experimental-attach",
     "--experimental-index-method",
@@ -23,9 +23,9 @@ const TURSO_CLI_EXPERIMENTAL_FLAGS: &[&str] = &[
     "--experimental-without-rowid",
 ];
 
-/// CLI backend that executes SQL via the tursodb CLI tool
+/// CLI backend that executes SQL via the zefirdb CLI tool
 pub struct CliBackend {
-    /// Path to the tursodb binary
+    /// Path to the zefirdb binary
     binary_path: PathBuf,
     /// Working directory for the CLI
     working_dir: Option<PathBuf>,
@@ -258,7 +258,7 @@ impl CliDatabaseInstance {
             .ok_or_else(|| {
                 BackendError::Execute("binary path does not contain a file name".to_string())
             })?;
-        let is_turso_cli = file_name.starts_with("tursodb") || file_name.starts_with("turso");
+        let is_zefirdb_cli = file_name.starts_with("zefirdb");
 
         // Set working directory if specified
         if let Some(dir) = &self.working_dir {
@@ -273,12 +273,12 @@ impl CliDatabaseInstance {
             }
         }
 
-        // Only add -q flag for tursodb/turso (not sqlite3 or other CLIs)
-        if is_turso_cli {
+        // Only add -q flag for zefirdb/zefirdb (not sqlite3 or other CLIs)
+        if is_zefirdb_cli {
             cmd.arg(&self.db_path);
             cmd.arg("-q"); // Quiet mode - suppress banner
             cmd.arg("-m").arg("list"); // List mode for pipe-separated output
-            for flag in TURSO_CLI_EXPERIMENTAL_FLAGS {
+            for flag in ZEFIRDB_CLI_EXPERIMENTAL_FLAGS {
                 cmd.arg(flag);
             }
         }
@@ -295,10 +295,10 @@ impl CliDatabaseInstance {
         // Spawn the process
         let mut child = cmd
             .spawn()
-            .map_err(|e| BackendError::Execute(format!("failed to spawn tursodb: {e}")))?;
+            .map_err(|e| BackendError::Execute(format!("failed to spawn zefirdb: {e}")))?;
 
         // Prepend MVCC pragma if enabled (skip for readonly databases; the generated readonly DBs are already in MVCC mode).
-        let sql_to_execute = if self.mvcc && is_turso_cli && !self.readonly {
+        let sql_to_execute = if self.mvcc && is_zefirdb_cli && !self.readonly {
             format!("PRAGMA journal_mode = 'mvcc';\n{sql}")
         } else {
             sql.to_string()
@@ -427,14 +427,14 @@ impl DatabaseInstance for CliDatabaseInstance {
 ///
 /// The sqlite3 shell prints `Parse error near line N: <message>` followed by
 /// source-context lines, and `Runtime error near line N: <message> (<code>)`.
-/// The tursodb shell prints `Runtime error: <message> (<code>)` and renders
+/// The zefirdb shell prints `Runtime error: <message> (<code>)` and renders
 /// prepare-time errors through miette as `× <message>` with `│` continuation
 /// lines when the message wraps.
 fn normalize_cli_error(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().collect();
     for (idx, line) in lines.iter().enumerate() {
         let line = line.trim_start();
-        // Older tursodb shells wrapped everything in a generic "Error: ".
+        // Older zefirdb shells wrapped everything in a generic "Error: ".
         let line = line.strip_prefix("Error: ").unwrap_or(line);
         if let Some(message) = strip_shell_error_prefix(line, "Parse error") {
             return message.to_string();
@@ -471,7 +471,7 @@ fn strip_shell_error_prefix<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
     Some(rest.strip_prefix(':')?.trim_start())
 }
 
-/// Strip a trailing ` (<code>)` result code the sqlite3 and tursodb shells
+/// Strip a trailing ` (<code>)` result code the sqlite3 and zefirdb shells
 /// append after runtime error messages.
 fn strip_result_code(message: &str) -> &str {
     if let Some(open) = message.rfind(" (") {
@@ -560,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_tursodb_runtime_error() {
+    fn normalize_zefirdb_runtime_error() {
         assert_eq!(
             normalize_cli_error("Runtime error: CHECK constraint failed: x<5 (19)"),
             "CHECK constraint failed: x<5"
@@ -568,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_tursodb_miette_error_joins_wrapped_lines() {
+    fn normalize_zefirdb_miette_error_joins_wrapped_lines() {
         assert_eq!(
             normalize_cli_error(
                 "  × Autovacuum is not enabled. Use --experimental-autovacuum flag to enable\n  │ it."
@@ -578,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_tursodb_miette_error() {
+    fn normalize_zefirdb_miette_error() {
         assert_eq!(
             normalize_cli_error("  × no such table: main.nosuch"),
             "no such table: main.nosuch"

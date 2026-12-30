@@ -10,14 +10,14 @@
 //! Each measurement executes one prepared statement on a new WAL database on
 //! `MemoryIO`, including the commit. The setup is not measured.
 //!
-//! Run:  cargo bench -p turso_benches --bench dml_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench dml_benchmark
 
 use divan::{black_box, Bencher};
 use mimalloc::MiMalloc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Database, MemoryIO, SessionRole, Statement};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, MemoryIO, SessionRole, Statement};
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
@@ -42,7 +42,7 @@ const TABLE: &[&str] = &[
 ];
 
 /// The SELECT gives a value for each column of the table.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn insert_complete_rows(bencher: Bencher) {
     bench_statement(
         bencher,
@@ -51,7 +51,7 @@ fn insert_complete_rows(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn insert_into_unique_index(bencher: Bencher) {
     bench_statement(
         bencher,
@@ -60,7 +60,7 @@ fn insert_into_unique_index(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn insert_child_rows(bencher: Bencher) {
     bench_statement(
         bencher,
@@ -73,7 +73,7 @@ fn insert_child_rows(bencher: Bencher) {
 }
 
 /// Each new row conflicts with a row on the primary key.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn upsert_existing_rows(bencher: Bencher) {
     bench_statement(
         bencher,
@@ -88,18 +88,18 @@ fn upsert_existing_rows(bencher: Bencher) {
 }
 
 /// The UPDATE changes the index on `a`, and not the index on `c`.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn update_indexed_column_of_all_rows(bencher: Bencher) {
     bench_statement(bencher, INDEXES, "UPDATE t SET a = a + 1");
 }
 
 /// The UPDATE finds its rows in the index that it changes.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn update_searched_index(bencher: Bencher) {
     bench_statement(bencher, INDEXES, "UPDATE t SET a = a + 1000 WHERE a > 25");
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn update_from_table(bencher: Bencher) {
     bench_statement(
         bencher,
@@ -111,24 +111,24 @@ fn update_from_table(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn delete_rows_of_two_indexes(bencher: Bencher) {
     bench_statement(bencher, INDEXES, "DELETE FROM t WHERE id > 0");
 }
 
 /// The DELETE finds its rows in the index on `a`.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn delete_searched_index(bencher: Bencher) {
     bench_statement(bencher, INDEXES, "DELETE FROM t WHERE a > 25");
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn create_text_index(bencher: Bencher) {
     bench_statement(bencher, &[], "CREATE INDEX t_c ON t(c)");
 }
 
 /// The trigger `outer_ai` calls the trigger `inner_ai` from 200 places.
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn nested_triggers(bencher: Bencher) {
     let inserts: String = (0..200)
         .map(|i| format!("INSERT INTO inner_t VALUES ({i}); "))

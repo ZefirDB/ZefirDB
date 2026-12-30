@@ -1,13 +1,13 @@
 use std::sync::Arc;
-use turso_core::alloc::DynAllocator;
-use turso_core::io::{MemoryIO, PlatformIO, IO};
-use turso_core::mvcc::database::MvStore;
-use turso_core::mvcc::MvccClock;
-use turso_core::{
+use zefirdb_core::alloc::DynAllocator;
+use zefirdb_core::io::{MemoryIO, PlatformIO, IO};
+use zefirdb_core::mvcc::database::MvStore;
+use zefirdb_core::mvcc::MvccClock;
+use zefirdb_core::{
     ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, OpenFlags,
     SessionRole,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// A file-backed MVCC database that a test can close and open again.
 pub struct MvccTestDbNoConn {
@@ -129,12 +129,12 @@ impl MvccTestDbNoConn {
     }
 
     /// Like `restart`, but returns the error of the open instead of panicking.
-    pub(super) fn restart_result(&mut self) -> turso_core::Result<()> {
+    pub(super) fn restart_result(&mut self) -> zefirdb_core::Result<()> {
         self.close();
         self.open()
     }
 
-    fn open(&mut self) -> turso_core::Result<()> {
+    fn open(&mut self) -> zefirdb_core::Result<()> {
         let io: Arc<dyn IO> = if let Some(io) = &self.io {
             io.clone()
         } else if self.in_memory {

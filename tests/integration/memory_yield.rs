@@ -1,18 +1,18 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use turso_core::io::Clock;
-use turso_core::io::File;
-use turso_core::io::IO;
-use turso_core::security::roles::SessionRole;
-use turso_core::vdbe::StepResult;
-use turso_core::ConnectOpts;
-use turso_core::Database;
-use turso_core::IOResult;
-use turso_core::MemoryYieldIO;
-use turso_core::OpenFlags;
-use turso_core::Result;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::io::Clock;
+use zefirdb_core::io::File;
+use zefirdb_core::io::IO;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::vdbe::StepResult;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Database;
+use zefirdb_core::IOResult;
+use zefirdb_core::MemoryYieldIO;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::Result;
+use zefirdb_sqlite::SqliteDialect;
 
 struct StepGuardedIO {
     inner: MemoryYieldIO,
@@ -32,7 +32,7 @@ impl StepGuardedIO {
     }
 }
 
-#[turso_macros::delegate(to = self.inner)]
+#[zefirdb_macros::delegate(to = self.inner)]
 impl Clock for StepGuardedIO {}
 
 impl IO for StepGuardedIO {
@@ -44,7 +44,7 @@ impl IO for StepGuardedIO {
         self.inner.remove_file(path)
     }
 
-    fn file_id(&self, path: &str) -> Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
 
@@ -63,7 +63,7 @@ impl IO for StepGuardedIO {
 
 fn drive_guarded_io<T>(
     io: &StepGuardedIO,
-    mut action: impl FnMut() -> turso_core::types::IOResultOr<T>,
+    mut action: impl FnMut() -> zefirdb_core::types::IOResultOr<T>,
 ) -> (T, usize) {
     let mut io_yields = 0usize;
     loop {
@@ -97,7 +97,7 @@ fn engine_yields_and_round_trips() {
 
     // Step statements manually so we can observe the cooperative-yield path.
     // Returns (rows, number of StepResult::IO yields).
-    let run = |sql: &str| -> (Vec<turso_core::Value>, usize) {
+    let run = |sql: &str| -> (Vec<zefirdb_core::Value>, usize) {
         let mut stmt = conn.prepare(sql).unwrap();
         let mut io_yields = 0usize;
         let mut rows = Vec::new();
@@ -131,8 +131,8 @@ fn engine_yields_and_round_trips() {
     // And the round trip still produces correct results.
     let (rows, _) = run("SELECT x FROM t ORDER BY x");
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0], turso_core::Value::from_i64(1));
-    assert_eq!(rows[2], turso_core::Value::from_i64(3));
+    assert_eq!(rows[0], zefirdb_core::Value::from_i64(1));
+    assert_eq!(rows[2], zefirdb_core::Value::from_i64(3));
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn journal_mode_mvcc_bootstrap_yields_without_internal_step() {
         io_yields > 0,
         "MemoryYieldIO should force PRAGMA journal_mode=mvcc through cooperative yields"
     );
-    assert_eq!(rows, vec![turso_core::Value::build_text("mvcc")]);
+    assert_eq!(rows, vec![zefirdb_core::Value::build_text("mvcc")]);
     assert!(conn.mvcc_enabled());
 }
 
@@ -187,7 +187,7 @@ fn fresh_mvcc_attach_yields_without_internal_step() {
         io.clone(),
         "attach_main_yield.db",
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new().with_attach(true),
+        zefirdb_core::DatabaseOpts::new().with_attach(true),
         None,
         Arc::new(SqliteDialect),
     )
@@ -303,7 +303,7 @@ fn overflow_delete_yields_for_header_validation_without_internal_step() {
 }
 
 /// Local reproduction of the OPFS/WASM "insert hang" reported against
-/// `@tursodatabase/database-wasm`: seeding a database stalls while adding
+/// `@zefirdb/wasm`: seeding a database stalls while adding
 /// records, and a larger page size avoids it.
 ///
 /// This needs no WASM build or browser — it models the exact browser
@@ -318,7 +318,7 @@ fn overflow_delete_yields_for_header_validation_without_internal_step() {
 /// spilling enabled and a single transaction that dirties far more pages
 /// than the cache can hold. The pager spills dirty pages to the WAL via
 /// `WalFile::write_frames_before_commit`, which awaits the write with a blocking
-/// `io.drain_completions(...)` (core/storage/wal.rs) instead of yielding
+/// `io.drain_completions(...)` (crates/zefirdb-core/storage/wal.rs) instead of yielding
 /// `StepResult::IO`. That blocking wait is the bug.
 ///
 /// Run it with:
@@ -383,7 +383,7 @@ fn wasm_opfs_cache_spill_insert_hang() {
             }
             StepResult::Row => {
                 let n = stmt.row().unwrap().get_values().next().unwrap().clone();
-                assert_eq!(n, turso_core::Value::from_i64(500));
+                assert_eq!(n, zefirdb_core::Value::from_i64(500));
             }
             StepResult::Done => break,
             other => panic!("unexpected step result: {other:?}"),
@@ -420,7 +420,7 @@ fn commit_that_waits_for_io_resets_cdc_transaction_id() {
     let (txn_ids, _) = run_to_end(
         &conn,
         io.as_ref(),
-        "SELECT change_txn_id FROM turso_cdc WHERE change_type = 1 ORDER BY change_id",
+        "SELECT change_txn_id FROM zefirdb_cdc WHERE change_type = 1 ORDER BY change_id",
     );
     assert_eq!(txn_ids.len(), 2);
     assert_ne!(
@@ -443,7 +443,7 @@ fn release_that_waits_for_io_removes_main_pager_savepoint() {
         io.clone(),
         "release_removes_savepoint.db",
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new().with_attach(true),
+        zefirdb_core::DatabaseOpts::new().with_attach(true),
         None,
         Arc::new(SqliteDialect),
     )
@@ -476,10 +476,10 @@ fn release_that_waits_for_io_removes_main_pager_savepoint() {
 /// Steps `sql` to the end. Returns the first column of each row and the
 /// number of times that the statement waited for IO.
 fn run_to_end(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     io: &dyn IO,
     sql: &str,
-) -> (Vec<turso_core::Value>, usize) {
+) -> (Vec<zefirdb_core::Value>, usize) {
     let mut stmt = conn.prepare(sql).unwrap();
     let mut rows = Vec::new();
     let mut io_yields = 0;

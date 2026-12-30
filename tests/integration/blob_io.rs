@@ -4,19 +4,19 @@
 //! whole faithful pager-backed path is exercised, including persistence.
 
 use std::sync::Arc;
-use turso_core::namespace::NamespaceId;
-use turso_core::schema::Schema;
-use turso_core::security::roles::RoleId;
-use turso_core::Dialect;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::schema::Schema;
+use zefirdb_core::security::roles::RoleId;
+use zefirdb_core::Dialect;
+use zefirdb_sqlite::SqliteDialect;
 
-use turso_core::ast::Privilege;
-use turso_core::security::roles::SessionRole;
-use turso_core::vdbe::builder::{CursorType, ProgramBuilder, ProgramBuilderOpts, QueryMode};
-use turso_core::vdbe::insn::{Insn, RegisterOrLiteral};
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseOpts, LimboError, MemoryIO, OpenFlags, Statement,
-    Value, IO,
+use zefirdb_core::ast::Privilege;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::vdbe::builder::{CursorType, ProgramBuilder, ProgramBuilderOpts, QueryMode};
+use zefirdb_core::vdbe::insn::{Insn, RegisterOrLiteral};
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseOpts, MemoryIO, OpenFlags, Statement, Value,
+    ZefirError, IO,
 };
 
 fn fresh_db() -> Arc<Connection> {
@@ -70,7 +70,7 @@ fn run_blob_program(
         .unwrap();
     let mut b = ProgramBuilder::new(
         QueryMode::Normal,
-        turso_core::schema::ident::SqliteIdentRules::get(),
+        zefirdb_core::schema::ident::SqliteIdentRules::get(),
         None,
         ProgramBuilderOpts::new(1, 64, 8),
     );
@@ -173,8 +173,8 @@ fn blob_write_local_persists() {
             dest: r_off,
         });
         b.emit_insn(Insn::Blob {
-            value: turso_core::types::value_blob_from_slice(&[0xAA, 0xBB, 0xCC])
-                .expect(turso_core::alloc::ALLOC_ERR_MSG),
+            value: zefirdb_core::types::value_blob_from_slice(&[0xAA, 0xBB, 0xCC])
+                .expect(zefirdb_core::alloc::ALLOC_ERR_MSG),
             dest: r_src,
         });
         let r_ack = b.alloc_register();
@@ -218,8 +218,8 @@ fn blob_read_write_across_overflow() {
     // Write a marker straddling the local/overflow boundary region (offset 3000, which
     // is well past the ~4KB local cap for a page, and spanning into deeper overflow).
     let pattern: Vec<u8> = (0u16..600).map(|i| (i % 251) as u8).collect();
-    let pat_for_move =
-        turso_core::types::value_blob_from_slice(&pattern).expect(turso_core::alloc::ALLOC_ERR_MSG);
+    let pat_for_move = zefirdb_core::types::value_blob_from_slice(&pattern)
+        .expect(zefirdb_core::alloc::ALLOC_ERR_MSG);
     let rows = run_blob_program(&conn, root, move |b, cursor| {
         let r_off = b.alloc_register();
         let r_src = b.alloc_register();
@@ -329,12 +329,12 @@ fn blob_expires_on_own_row_update() {
     exec(&conn, "UPDATE t SET x = 1 WHERE id = 1");
     assert!(matches!(
         blob.read(0, &mut buf),
-        Err(LimboError::BlobHandleExpired)
+        Err(ZefirError::BlobHandleExpired)
     ));
     // Expiry is sticky.
     assert!(matches!(
         blob.read(0, &mut buf),
-        Err(LimboError::BlobHandleExpired)
+        Err(ZefirError::BlobHandleExpired)
     ));
     // Closing an expired handle is not an error, like sqlite3_blob_close.
     blob.close().unwrap();
@@ -350,7 +350,7 @@ fn blob_expires_on_own_row_delete() {
     let mut buf = [0u8; 4];
     assert!(matches!(
         blob.read(0, &mut buf),
-        Err(LimboError::BlobHandleExpired)
+        Err(ZefirError::BlobHandleExpired)
     ));
     blob.close().unwrap();
 }
@@ -366,7 +366,7 @@ fn blob_expires_on_own_row_replace() {
     exec(&conn, "INSERT OR REPLACE INTO t VALUES (1, zeroblob(8))");
     assert!(matches!(
         blob.read(0, &mut buf),
-        Err(LimboError::BlobHandleExpired)
+        Err(ZefirError::BlobHandleExpired)
     ));
     blob.close().unwrap();
 }
@@ -414,7 +414,7 @@ fn blob_survives_splits_from_other_row_inserts() {
 fn blob_write_handle_blocks_other_writers_and_commits_on_close() {
     // Divergence from sqlite's e_blobwrite 3.x: in SQLite a same-connection write
     // statement can expire an open read-write handle, and writes made before the
-    // expiry persist. Turso permits one write statement per connection at a time,
+    // expiry persist. ZefirDB permits one write statement per connection at a time,
     // so while a read-write handle is open, other write statements fail with
     // StatementsInProgress instead — a write handle can never be expired out from
     // under its own connection. Its writes commit when the handle closes.
@@ -428,7 +428,7 @@ fn blob_write_handle_blocks_other_writers_and_commits_on_close() {
     blob.write(0, &[0xAA, 0xBB]).unwrap();
     assert!(matches!(
         conn.execute("UPDATE t SET x = 7 WHERE id = 1"),
-        Err(LimboError::StatementsInProgress(_))
+        Err(ZefirError::StatementsInProgress(_))
     ));
     blob.close().unwrap();
     // After close the write statement slot frees up and the blob write is durable.
@@ -441,7 +441,7 @@ fn blob_write_handle_blocks_other_writers_and_commits_on_close() {
     assert_eq!(blob_bytes(&got[0][0]), vec![0xAA, 0xBB]);
     assert!(matches!(
         got[0][1],
-        Value::Numeric(turso_core::Numeric::Integer(7))
+        Value::Numeric(zefirdb_core::Numeric::Integer(7))
     ));
 }
 
@@ -588,7 +588,7 @@ fn blob_range_and_readonly_errors() {
     assert!(blob.read(9, &mut []).is_err());
     blob.read(0, &mut buf).unwrap();
     // Writing through a read-only handle is refused up front.
-    assert!(matches!(blob.write(0, &[1]), Err(LimboError::ReadOnly)));
+    assert!(matches!(blob.write(0, &[1]), Err(ZefirError::ReadOnly)));
     blob.close().unwrap();
 
     let mut blob = conn.blob_open("t", "data", 1, true).unwrap();
@@ -636,7 +636,7 @@ fn blob_wide_row_header_spills_into_overflow() {
     // Neighboring columns were untouched.
     assert!(matches!(
         got[0][1],
-        Value::Numeric(turso_core::Numeric::Integer(1))
+        Value::Numeric(zefirdb_core::Numeric::Integer(1))
     ));
 }
 
@@ -678,7 +678,7 @@ fn blob_open_maps_around_virtual_generated_columns() {
     assert_eq!(blob_bytes(&got[0][0]), vec![0xAA, 0xBB]);
     assert!(matches!(
         got[0][1],
-        Value::Numeric(turso_core::Numeric::Integer(2))
+        Value::Numeric(zefirdb_core::Numeric::Integer(2))
     ));
     // The generated column itself cannot be opened.
     let err = conn.blob_open("t", "g", 1, false).unwrap_err();
@@ -750,7 +750,7 @@ fn blob_overflow_pin_is_released_on_close() {
     let rows = q.run_collect_rows().unwrap();
     assert!(matches!(
         rows[0][0],
-        Value::Numeric(turso_core::Numeric::Integer(50000))
+        Value::Numeric(zefirdb_core::Numeric::Integer(50000))
     ));
 }
 
@@ -875,7 +875,7 @@ fn blob_boundary_read_write_sweep() {
 /// Every other table may be read by every role, as with the default dialect.
 struct SecretTableDialect;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for SecretTableDialect {
     fn name(&self) -> &'static str {
         "secret-table-test"
@@ -911,11 +911,11 @@ fn blob_open_checks_the_privileges_of_the_current_role() {
     conn.set_current_role(RoleId::from_stored(7));
 
     let err = conn.blob_open("secret", "data", 1, false).unwrap_err();
-    assert!(matches!(err, LimboError::PermissionDenied(_)), "{err:?}");
+    assert!(matches!(err, ZefirError::PermissionDenied(_)), "{err:?}");
     assert_eq!(err.to_string(), "permission denied: read on table secret");
 
     let err = conn.blob_open("shared", "data", 1, true).unwrap_err();
-    assert!(matches!(err, LimboError::PermissionDenied(_)), "{err:?}");
+    assert!(matches!(err, ZefirError::PermissionDenied(_)), "{err:?}");
     assert_eq!(err.to_string(), "permission denied: write on table shared");
 
     let blob = conn.blob_open("shared", "data", 1, false).unwrap();

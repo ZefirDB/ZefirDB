@@ -1,9 +1,9 @@
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
-use turso_core::ast::MAX_QUERY_DEPTH;
-use turso_core::{ConnectOpts, Database, MemoryIO, SessionRole, IO};
-use turso_parser::{MAX_COMPOUND_SELECT, MAX_EXPR_DEPTH, TOO_MANY_COMPOUND_TERMS_MESSAGE};
+use zefirdb_core::ast::MAX_QUERY_DEPTH;
+use zefirdb_core::{ConnectOpts, Database, MemoryIO, SessionRole, IO};
+use zefirdb_parser::{MAX_COMPOUND_SELECT, MAX_EXPR_DEPTH, TOO_MANY_COMPOUND_TERMS_MESSAGE};
 
 struct GenExpr {
     name: &'static str,
@@ -111,14 +111,14 @@ const GEN_EXPRS: &[GenExpr] = &[
 
 const WORKER_STACK: usize = 64 << 20;
 
-fn run_on_big_stack(sql: String) -> turso_core::Result<()> {
+fn run_on_big_stack(sql: String) -> zefirdb_core::Result<()> {
     run_with_stack(WORKER_STACK, vec![sql])
 }
 
-fn run_with_stack(stack_size: usize, statements: Vec<String>) -> turso_core::Result<()> {
+fn run_with_stack(stack_size: usize, statements: Vec<String>) -> zefirdb_core::Result<()> {
     std::thread::Builder::new()
         .stack_size(stack_size)
-        .spawn(move || -> turso_core::Result<()> {
+        .spawn(move || -> zefirdb_core::Result<()> {
             let io: Arc<dyn IO> = Arc::new(MemoryIO::new());
             let db = Database::open_file(io, ":memory:", Arc::new(SqliteDialect))?;
             let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
@@ -384,7 +384,7 @@ fn windows_at_the_query_nesting_limit_complete() {
     run_with_stack(WORKER_STACK, (windows.build)(MAX_QUERY_DEPTH)).unwrap();
 }
 
-/// SQLite's `SQLITE_MAX_TRIGGER_DEPTH`, which Turso also uses.
+/// SQLite's `SQLITE_MAX_TRIGGER_DEPTH`, which ZefirDB also uses.
 const MAX_TRIGGER_DEPTH: usize = 1000;
 
 const TRIGGER_DEPTH_ERROR: &str = "too many levels of trigger recursion";
@@ -732,7 +732,7 @@ fn explain_rows(setup: Vec<String>, explain: &'static str) -> usize {
             for sql in &setup {
                 conn.execute(sql).unwrap();
             }
-            crate::common::limbo_exec_rows(&conn, explain).len()
+            crate::common::zefirdb_exec_rows(&conn, explain).len()
         })
         .expect("failed to spawn worker thread")
         .join()
@@ -764,7 +764,7 @@ fn run_then_count(
     setup: Vec<String>,
     statement: &'static str,
     count: String,
-) -> (turso_core::Result<()>, i64) {
+) -> (zefirdb_core::Result<()>, i64) {
     std::thread::Builder::new()
         .stack_size(stack_size)
         .spawn(move || {
@@ -777,7 +777,7 @@ fn run_then_count(
                 conn.execute(sql).unwrap();
             }
             let result = conn.execute(statement);
-            let rows = crate::common::limbo_exec_rows(&conn, &count);
+            let rows = crate::common::zefirdb_exec_rows(&conn, &count);
             let rusqlite::types::Value::Integer(n) = rows[0][0] else {
                 panic!("{count} did not return an integer: {rows:?}");
             };
@@ -790,7 +790,7 @@ fn run_then_count(
 
 /// SQLite has no limit on the nesting of queries, and it does not count the
 /// terms of a compound whose last term is VALUES. So a database that it wrote
-/// can store views past the limits of Turso. Turso reads the SQL of these views
+/// can store views past the limits of ZefirDB. ZefirDB reads the SQL of these views
 /// with the same limits as the SQL of statements, so such a view is
 /// unavailable, and `ALTER TABLE` stops with the error of the limit. The other
 /// views and tables stay available, and `DROP VIEW` removes such a view.
@@ -812,8 +812,8 @@ fn stored_views_past_the_limits_are_unavailable() {
         );
 
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
-        let rows = crate::common::limbo_exec_rows(&conn, "SELECT count(*) FROM w");
+        let conn = db.connect_zefirdb();
+        let rows = crate::common::zefirdb_exec_rows(&conn, "SELECT count(*) FROM w");
         assert_eq!(
             rows,
             vec![vec![rusqlite::types::Value::Integer(
@@ -860,7 +860,7 @@ fn stored_trigger_past_the_nesting_limit_stops_the_open() {
             ),
         );
 
-        let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let Err(err) = Database::open_file(io, path.to_str().unwrap(), Arc::new(SqliteDialect))
         else {
             panic!("the open must fail");
@@ -940,7 +940,7 @@ fn rows_on_a_small_stack(sql: String) -> Vec<Vec<rusqlite::types::Value>> {
             let conn = db
                 .connect(ConnectOpts::new(SessionRole::Superuser))
                 .unwrap();
-            crate::common::limbo_exec_rows(&conn, &sql)
+            crate::common::zefirdb_exec_rows(&conn, &sql)
         })
         .expect("failed to spawn worker thread")
         .join()

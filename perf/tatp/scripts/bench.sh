@@ -66,7 +66,7 @@ IDLE=${IDLE:-30}
 CHECKPOINTER=${CHECKPOINTER:-1000}
 DURATION=${DURATION:-60}
 WARMUP=${WARMUP:-10}
-# off makes every Turso transaction write and sync the logical log on its
+# off makes every ZefirDB transaction write and sync the logical log on its
 # own instead of sharing a sync with the transactions committing next to it.
 GROUP_COMMIT=${GROUP_COMMIT:-on}
 case "$GROUP_COMMIT" in
@@ -92,7 +92,7 @@ echo "=== sizes \"$SIZES\" connections \"$CONNS\" cache $CACHE_SIZE_MB MiB mix $
 # tee would hide the harness's exit status, so it is passed out by hand.
 status="$OUT/.status"
 for size in $SIZES; do
-  for engine in sqlite turso; do
+  for engine in sqlite zefirdb; do
     populated="$DB_DIR/$engine-s$size-populated.db"
     echo "populating $engine with $size subscribers" | tee -a "$LOG" >&2
     { "$BIN" populate --engine "$engine" --db "$populated" --subscribers "$size"
@@ -121,7 +121,7 @@ for run in $(seq 1 "$REPEATS"); do
   fi
   for size in $sizes; do
     for conns in $conns_order; do
-      for engine in sqlite turso; do
+      for engine in sqlite zefirdb; do
         db="$DB_DIR/$engine-s$size-c$conns-r$run.db"
         cp "$DB_DIR/$engine-s$size-populated.db" "$db"
         sync
@@ -147,4 +147,4 @@ for run in $(seq 1 "$REPEATS"); do
 done
 rm -f "$status"
 
-echo "wrote $OUT/{sqlite,turso}-s<subscribers>-c<connections>-r<run>{,-result,-transactions,-timeline,-checkpoints}.csv; populated databases are under $DB_DIR" >&2
+echo "wrote $OUT/{sqlite,zefirdb}-s<subscribers>-c<connections>-r<run>{,-result,-transactions,-timeline,-checkpoints}.csv; populated databases are under $DB_DIR" >&2

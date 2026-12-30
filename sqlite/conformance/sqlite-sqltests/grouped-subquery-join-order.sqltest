@@ -10,7 +10,7 @@ setup schema {
 }
 
 @setup schema
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test grouped-subquery-scans-before-rowid-seek {
     EXPLAIN QUERY PLAN
     SELECT count(*) FROM t
@@ -24,7 +24,7 @@ expect {
 }
 
 @setup schema
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test multi-column-grouped-cte-keeps-index-lookups {
     EXPLAIN QUERY PLAN
     WITH g AS (SELECT a, b, c, sum(v) total FROM s GROUP BY a, b, c)

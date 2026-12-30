@@ -16,8 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	turso_libs "github.com/tursodatabase/turso-go-platform-libs"
-	turso "turso.tech/database/tursogo"
+	zefirdb "github.com/ZefirDB/ZefirDB/bindings/go"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -120,12 +119,10 @@ func main() {
 		}
 	}
 
-	// Initialize turso library with "system" strategy to load from DYLD_LIBRARY_PATH
-	turso.InitLibrary(turso_libs.LoadTursoLibraryConfig{
-		LoadStrategy: "system",
-	})
+	// Initialize the zefirdb library from ZEFIRDB_GO_LIBRARY
+	zefirdb.InitLibrary(zefirdb.LibraryConfig{})
 
-	// Initialize database with turso driver
+	// Initialize database with zefirdb driver
 	// Use _busy_timeout to wait up to 5 seconds when database is locked
 	dsn := dbPath + "?_busy_timeout=5000"
 	var err error
@@ -134,7 +131,7 @@ func main() {
 	customLogger := &WorkerLogger{}
 
 	db, err = gorm.Open(sqlite.Dialector{
-		DriverName: "turso",
+		DriverName: "zefirdb",
 		DSN:        dsn,
 	}, &gorm.Config{
 		Logger: customLogger,
@@ -145,7 +142,7 @@ func main() {
 
 	// Configure connection pool
 	// Note: busy_timeout PRAGMA only applies to this connection, not pooled connections
-	// The turso driver doesn't support ?_busy_timeout=N in DSN yet
+	// The zefirdb driver doesn't support ?_busy_timeout=N in DSN yet
 	sqlDB, err := db.DB()
 	if err != nil {
 		log.Fatalf("Failed to get underlying sql.DB: %v", err)

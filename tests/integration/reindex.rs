@@ -1,9 +1,9 @@
 use crate::queued_io::{QueuedIo, QueuedIoOpKind};
 use std::sync::{atomic::Ordering, Arc};
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, SessionRole, StepResult,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// Opens a database on `QueuedIo` so tests can control when pending writes complete.
 fn open_queued_db(io: Arc<QueuedIo>, path: &str) -> anyhow::Result<Arc<Database>> {
@@ -79,11 +79,11 @@ fn assert_reindex_fixture_intact(conn: &Arc<Connection>, rows: usize) -> anyhow:
 
 /// REINDEX clears and refills existing index roots, so every target form must
 /// run under statement subtransactions when compiled in write mode.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn reindex_requires_stmt_journal_for_all_target_forms(
     tmp_db: crate::common::TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT COLLATE NOCASE, b INT)")?;
     conn.execute("CREATE INDEX idx_a ON t(a)")?;
     conn.execute("CREATE INDEX idx_b ON t(b)")?;
@@ -97,9 +97,9 @@ fn reindex_requires_stmt_journal_for_all_target_forms(
 
 /// SQLite allows REINDEX under query_only when target resolution finds no
 /// indexes to rebuild, because no write is attempted.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn reindex_query_only_allows_empty_work(tmp_db: crate::common::TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t_without_indexes(a)")?;
 
     conn.execute("PRAGMA query_only = 1")?;
@@ -166,11 +166,11 @@ fn reindex_write_fault_rolls_back_without_emptying_index() -> anyhow::Result<()>
 /// the caller kept the corruption it was trying to repair.
 #[test]
 fn reindex_by_index_name_repairs_even_when_the_name_is_a_locale() {
-    use crate::common::{limbo_exec_rows, TempDatabase};
+    use crate::common::{zefirdb_exec_rows, TempDatabase};
     use rusqlite::types::Value;
 
     let db = TempDatabase::new_empty();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INT, b INT)").unwrap();
     conn.execute("CREATE INDEX de ON t(a)").unwrap();
     conn.execute("INSERT INTO t VALUES (1, 10), (2, 20)")
@@ -189,15 +189,15 @@ fn reindex_by_index_name_repairs_even_when_the_name_is_a_locale() {
     drop(db);
 
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_ne!(
-        limbo_exec_rows(&conn, "PRAGMA integrity_check"),
+        zefirdb_exec_rows(&conn, "PRAGMA integrity_check"),
         vec![vec![Value::Text("ok".into())]],
         "the diverged index must be detected before the repair"
     );
     conn.execute("REINDEX de").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "PRAGMA integrity_check"),
+        zefirdb_exec_rows(&conn, "PRAGMA integrity_check"),
         vec![vec![Value::Text("ok".into())]]
     );
 }

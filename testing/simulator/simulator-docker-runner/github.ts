@@ -35,13 +35,13 @@ export class GithubClient {
   GIT_HASH: string;
   /* Github app ID. */
   GITHUB_APP_ID: string;
-  /* This is the private key of the "Turso Github Handyman" Github App. It's stored in AWS secrets manager and will be injected into the container at runtime. */
+  /* This is the private key of the "ZefirDB Github Handyman" Github App. It's stored in AWS secrets manager and will be injected into the container at runtime. */
   GITHUB_APP_PRIVATE_KEY: string;
-  /* This is the unique installation id of the above app into the tursodatabase organization. */
+  /* This is the unique installation id of the above app into the ZefirDB organization. */
   GITHUB_APP_INSTALLATION_ID: number;
   GITHUB_REPO: string;
-  GITHUB_ORG: string = "tursodatabase";
-  GITHUB_REPO_NAME: string = "limbo";
+  GITHUB_ORG: string = "ZefirDB";
+  GITHUB_REPO_NAME: string = "zefirdb";
   mode: 'real' | 'dry-run';
   app: App | null;
   initialized: boolean = false;
@@ -67,7 +67,7 @@ export class GithubClient {
       owner: this.GITHUB_ORG,
       repo: this.GITHUB_REPO_NAME,
       state: 'open',
-      creator: 'app/turso-github-handyman',
+      creator: 'app/zefirdb-github-handyman',
     });
     return issues.data.map((issue) => ({ title: issue.title, number: issue.number }));
   }
@@ -160,15 +160,15 @@ export class GithubClient {
     const gitShortHash = this.GIT_HASH.substring(0, 7);
     return `- **Seed**: ${fault.seed}
 - **Git Hash**: ${this.GIT_HASH}
-- **Command**: \`limbo-sim ${fault.command}\`
+- **Command**: \`zefirdb-sim ${fault.command}\`
 - **Timestamp**: ${new Date().toISOString()}
 
 ### Run locally with Docker
 
 \`\`\`
 git checkout ${this.GIT_HASH}
-docker buildx build -t limbo-sim:${gitShortHash} -f simulator-docker-runner/Dockerfile.simulator . --build-arg GIT_HASH=$(git rev-parse HEAD)
-docker run --network host limbo-sim:${gitShortHash} ${fault.command}
+docker buildx build -t zefirdb-sim:${gitShortHash} -f simulator-docker-runner/Dockerfile.simulator . --build-arg GIT_HASH=$(git rev-parse HEAD)
+docker run --network host zefirdb-sim:${gitShortHash} ${fault.command}
 \`\`\``;
   }
 

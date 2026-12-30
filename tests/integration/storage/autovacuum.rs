@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{Database, DatabaseOpts, OpenFlags, PlatformIO};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{Database, DatabaseOpts, OpenFlags, PlatformIO};
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn test_autovacuum_readonly_behavior() {
@@ -26,7 +26,7 @@ fn test_autovacuum_readonly_behavior() {
                 .unwrap();
         }
 
-        let io = Arc::new(PlatformIO::new().unwrap()) as Arc<dyn turso_core::IO>;
+        let io = Arc::new(PlatformIO::new().unwrap()) as Arc<dyn zefirdb_core::IO>;
         let opts = DatabaseOpts::new().with_autovacuum(enable_autovacuum_flag);
         let db = Database::open_file_with_flags(
             io,

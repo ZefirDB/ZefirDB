@@ -132,7 +132,7 @@ expect error {
 }
 ```
 
-- `{{expr_depth_limit}}` expands to `turso_parser::MAX_EXPR_DEPTH`
+- `{{expr_depth_limit}}` expands to `zefirdb_parser::MAX_EXPR_DEPTH`
 - `{{repeat:<count-expr>:<text>}}` repeats `<text>` `count-expr` times
 - `count-expr` may be an integer literal or `expr_depth_limit` with `+N` / `-N`
 
@@ -246,7 +246,7 @@ The `@skip-if` decorator supports the following conditions:
 |-----------|-------------|
 | `mvcc` | Skip when MVCC mode is enabled (`--mvcc` flag) |
 | `sqlite` | Skip when running with the sqlite CLI backend |
-| `debug` | Skip when the test runner is a debug build. The Makefile builds `tursodb` with the same profile as the runner, so this also skips a debug build of `tursodb`. |
+| `debug` | Skip when the test runner is a debug build. The Makefile builds `zefirdb` with the same profile as the runner, so this also skips a debug build of `zefirdb`. |
 
 #### Capabilities
 
@@ -503,7 +503,7 @@ empty values become `none`). A matrix may expand to at most 20,000 cases.
 
 Matrix cases have no stored expectations at all. Every expansion runs its
 setups and statement against an in-process **bundled SQLite oracle**
-(rusqlite) in addition to Turso, and the assertion is agreement: the same
+(rusqlite) in addition to ZefirDB, and the assertion is agreement: the same
 rows in the same order, or both engines rejecting the statement (error
 messages are not compared). A failure report shows a unified diff of the
 two engines' rows.
@@ -537,7 +537,7 @@ matrix frame-sums {
 ```
 
 This expands to six cases (`frame-sums[rows][current-row]`, ...), each
-asserting that Turso and the bundled SQLite return identical rows.
+asserting that ZefirDB and the bundled SQLite return identical rows.
 
 ## Grammar (EBNF-like)
 

@@ -5,13 +5,13 @@ use serde::Serialize;
 use std::fmt::Write;
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso::{Connection, Database};
-use turso_core::ConnectOpts;
-use turso_core::IO;
+use zefirdb::{Connection, Database};
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::IO;
 
 use crate::workload::JournalMode;
-use turso_core::SessionRole;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::SessionRole;
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Clone, Copy, Debug, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -363,7 +363,7 @@ impl FtsFixture {
                     write!(body, " x{:016x}", rng.next_u64())?;
                 }
                 insert
-                    .execute(turso::params![id as i64, title, body])
+                    .execute(zefirdb::params![id as i64, title, body])
                     .await?;
             }
             session.conn.execute("COMMIT", ()).await?;
@@ -379,25 +379,25 @@ impl FtsFixture {
     }
 
     fn index_stats(&self, cache_pages: Option<usize>) -> Result<IndexStats> {
-        let io = Arc::new(turso_core::PlatformIO::new()?);
-        let db = turso_core::Database::open(
+        let io = Arc::new(zefirdb_core::PlatformIO::new()?);
+        let db = zefirdb_core::Database::open(
             io.clone(),
             self.directory.path().join("fts.db").to_str().unwrap(),
-            turso_core::OpenOptions::new(Arc::new(SqliteDialect))
-                .db_opts(turso_core::DatabaseOpts::new().with_index_method(true)),
+            zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
+                .db_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true)),
         )?;
         let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         conn.execute("BEGIN")?;
         conn.execute("SELECT count(*) FROM docs")?;
-        let mut dumper = turso_core::index_method::fts::FtsBackingRowDumper::new(
+        let mut dumper = zefirdb_core::index_method::fts::FtsBackingRowDumper::new(
             &conn,
-            turso_core::MAIN_DB_ID,
+            zefirdb_core::MAIN_DB_ID,
             "docs_fts",
         )?;
         loop {
             match dumper.step()? {
-                turso_core::IOResult::Done(()) => break,
-                turso_core::IOResult::IO(completions) => {
+                zefirdb_core::IOResult::Done(()) => break,
+                zefirdb_core::IOResult::IO(completions) => {
                     while !completions.finished() {
                         io.step()?;
                     }
@@ -448,7 +448,7 @@ impl FtsFixture {
 
     async fn open(&self) -> Result<QuerySession> {
         let path = self.directory.path().join("fts.db");
-        let db = turso::Builder::new_local(path.to_str().unwrap())
+        let db = zefirdb::Builder::new_local(path.to_str().unwrap())
             .experimental_index_method(true)
             .build()
             .await?;

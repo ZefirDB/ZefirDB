@@ -2,20 +2,20 @@ use crate::common::TempDatabase;
 use std::sync::Arc;
 use std::task::Waker;
 use tempfile::TempDir;
-use turso_core::security::roles::SessionRole;
-use turso_core::vdbe::{ProgramExecutionState, StepResult};
-use turso_core::ConnectOpts;
-use turso_core::ConstraintKind;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::ErrorAction;
-use turso_core::LimboError;
-use turso_core::MemoryIO;
-use turso_core::OpenFlags;
-use turso_core::StatementStatusCounter;
-use turso_core::Value;
-use turso_core::IO;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::vdbe::{ProgramExecutionState, StepResult};
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::ConstraintKind;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::ErrorAction;
+use zefirdb_core::MemoryIO;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::StatementStatusCounter;
+use zefirdb_core::Value;
+use zefirdb_core::ZefirError;
+use zefirdb_core::IO;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn public_helper_statement_errors_preserve_sqlite_variants() {
@@ -24,7 +24,7 @@ fn public_helper_statement_errors_preserve_sqlite_variants() {
         .prepare_internal("INSERT INTO parent VALUES (1, 'b', 1)")
         .unwrap();
     let error = stmt.run_ignore_rows().unwrap_err();
-    assert!(matches!(error, LimboError::Constraint(_)), "{error:?}");
+    assert!(matches!(error, ZefirError::Constraint(_)), "{error:?}");
     assert_eq!(error.to_string(), "UNIQUE constraint failed: parent.id");
     assert_eq!(error.sqlite_result_code(), 19);
 }
@@ -51,12 +51,12 @@ fn public_constraint_errors_preserve_sqlite_variants() {
             };
             if foreign_key {
                 assert!(
-                    matches!(error, LimboError::ForeignKeyConstraint(_)),
+                    matches!(error, ZefirError::ForeignKeyConstraint(_)),
                     "{sql}: {error:?}"
                 );
             } else {
                 assert!(
-                    matches!(error, LimboError::Constraint(_)),
+                    matches!(error, ZefirError::Constraint(_)),
                     "{sql}: {error:?}"
                 );
             }
@@ -83,7 +83,7 @@ fn public_reset_preserves_sqlite_foreign_key_error() {
     }
     let error = stmt.reset().unwrap_err();
     assert!(
-        matches!(error, LimboError::ForeignKeyConstraint(_)),
+        matches!(error, ZefirError::ForeignKeyConstraint(_)),
         "{error:?}"
     );
     assert_eq!(error.to_string(), "FOREIGN KEY constraint failed");
@@ -96,10 +96,10 @@ fn public_reset_preserves_sqlite_foreign_key_error() {
 /// whatever its action.
 #[test]
 fn errors_with_their_own_action_keep_the_extended_result_code() {
-    let is_raise_abort: fn(&LimboError) -> bool =
-        |error| matches!(error, LimboError::Raise(ErrorAction::Abort, _));
-    let is_violation: fn(&LimboError) -> bool =
-        |error| matches!(error, LimboError::ConstraintViolation(_));
+    let is_raise_abort: fn(&ZefirError) -> bool =
+        |error| matches!(error, ZefirError::Raise(ErrorAction::Abort, _));
+    let is_violation: fn(&ZefirError) -> bool =
+        |error| matches!(error, ZefirError::ConstraintViolation(_));
     for (sql, message, extended_code, has_expected_variant) in [
         (
             "INSERT INTO raise_abort VALUES (1)",
@@ -138,7 +138,7 @@ fn internal_constraint_errors_are_structured() {
         let conn = constraint_test_connection();
         let mut stmt = conn.prepare(sql).unwrap();
         let error = step_until_structured_error(&mut stmt, sql);
-        let LimboError::ConstraintViolation(violation) = &error else {
+        let ZefirError::ConstraintViolation(violation) = &error else {
             panic!("{sql}: {error:?}");
         };
         assert_eq!(violation.kind, kind, "{sql}");
@@ -181,7 +181,7 @@ fn constraint_violations_name_their_table_columns_and_values() {
         let conn = constraint_test_connection();
         let mut stmt = conn.prepare(sql).unwrap();
         let error = step_until_structured_error(&mut stmt, sql);
-        let LimboError::ConstraintViolation(violation) = error else {
+        let ZefirError::ConstraintViolation(violation) = error else {
             panic!("{sql}: expected a structured constraint error, got {error:?}");
         };
         assert_eq!(violation.kind, kind, "{sql}");
@@ -191,7 +191,7 @@ fn constraint_violations_name_their_table_columns_and_values() {
     }
 }
 
-fn step_until_structured_error(stmt: &mut turso_core::Statement, sql: &str) -> LimboError {
+fn step_until_structured_error(stmt: &mut zefirdb_core::Statement, sql: &str) -> ZefirError {
     loop {
         match stmt.step_with_structured_errors() {
             Err(error) => return error,
@@ -299,7 +299,7 @@ fn constraint_error_cases() -> [(&'static str, ConstraintKind, &'static str, boo
     ]
 }
 
-fn constraint_test_connection() -> Arc<turso_core::Connection> {
+fn constraint_test_connection() -> Arc<zefirdb_core::Connection> {
     let conn = open_test_connection().unwrap();
     conn.set_foreign_keys_enabled(true);
     for sql in [
@@ -325,7 +325,7 @@ fn constraint_test_connection() -> Arc<turso_core::Connection> {
     conn
 }
 
-fn open_test_connection() -> turso_core::Result<Arc<turso_core::Connection>> {
+fn open_test_connection() -> zefirdb_core::Result<Arc<zefirdb_core::Connection>> {
     let io: Arc<dyn IO> = Arc::new(MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
@@ -348,7 +348,7 @@ fn test_expanded_sql() {
     // Unbound parameters render as NULL; markers inside string
     // literals and comments are untouched.
     assert_eq!(
-        turso_sqlite::expanded_sql(&stmt),
+        zefirdb_sqlite::expanded_sql(&stmt),
         "SELECT NULL, NULL, ':nm' /* ? */, -- ?\nNULL"
     );
 
@@ -359,19 +359,19 @@ fn test_expanded_sql() {
     stmt.bind_at(3.try_into().unwrap(), Value::from_slice(&[1, 2]).unwrap())
         .unwrap();
     assert_eq!(
-        turso_sqlite::expanded_sql(&stmt),
+        zefirdb_sqlite::expanded_sql(&stmt),
         "SELECT 42, 'it''s', ':nm' /* ? */, -- ?\nx'0102'"
     );
 
     // Bindings survive reset; clear_bindings reverts them to NULL.
     stmt.reset().unwrap();
     assert_eq!(
-        turso_sqlite::expanded_sql(&stmt),
+        zefirdb_sqlite::expanded_sql(&stmt),
         "SELECT 42, 'it''s', ':nm' /* ? */, -- ?\nx'0102'"
     );
     stmt.clear_bindings();
     assert_eq!(
-        turso_sqlite::expanded_sql(&stmt),
+        zefirdb_sqlite::expanded_sql(&stmt),
         "SELECT NULL, NULL, ':nm' /* ? */, -- ?\nNULL"
     );
 
@@ -384,7 +384,7 @@ fn test_expanded_sql() {
         .unwrap();
     stmt.bind_at(4.try_into().unwrap(), Value::from_i64(9))
         .unwrap();
-    assert_eq!(turso_sqlite::expanded_sql(&stmt), "SELECT 7, 'x', 7, 9");
+    assert_eq!(zefirdb_sqlite::expanded_sql(&stmt), "SELECT 7, 'x', 7, 9");
 }
 
 #[test]
@@ -395,7 +395,7 @@ fn a_bound_nan_is_null() {
         stmt.bind_at(1.try_into().unwrap(), Value::from_f64(f64::from_bits(bits)))
             .unwrap();
         assert_eq!(
-            turso_sqlite::expanded_sql(&stmt),
+            zefirdb_sqlite::expanded_sql(&stmt),
             "SELECT NULL, typeof(NULL)"
         );
         assert_eq!(
@@ -426,7 +426,7 @@ fn test_tcl_style_parameter_names_bind_and_expand() {
     stmt.bind_at(k, Value::from_i64(3)).unwrap();
 
     assert_eq!(
-        turso_sqlite::expanded_sql(&stmt),
+        zefirdb_sqlite::expanded_sql(&stmt),
         "SELECT 1, 'two', 3, 1, '$::x'"
     );
     let rows = stmt.run_collect_rows().unwrap();
@@ -557,8 +557,8 @@ fn test_run_with_row_callback_nonblock_collects_all_rows() {
             })
             .unwrap();
         match res {
-            turso_core::IOResult::Done(()) => break,
-            turso_core::IOResult::IO(c) => c.wait(io.as_ref()).unwrap(),
+            zefirdb_core::IOResult::Done(()) => break,
+            zefirdb_core::IOResult::IO(c) => c.wait(io.as_ref()).unwrap(),
         }
     }
     assert_eq!(collected, vec![1, 2, 3, 4, 5]);
@@ -573,8 +573,8 @@ fn test_run_ignore_rows_nonblock_completes() {
     let mut stmt = conn.prepare("INSERT INTO t VALUES (1), (2)").unwrap();
     loop {
         match stmt.run_ignore_rows_nonblock().unwrap() {
-            turso_core::IOResult::Done(()) => break,
-            turso_core::IOResult::IO(c) => c.wait(io.as_ref()).unwrap(),
+            zefirdb_core::IOResult::Done(()) => break,
+            zefirdb_core::IOResult::IO(c) => c.wait(io.as_ref()).unwrap(),
         }
     }
     assert_eq!(stmt.metrics().rows_written, 2);
@@ -666,7 +666,7 @@ fn vm_step_counts_do_not_depend_on_the_progress_handler_interval() {
     let path = temp_dir.path().join("vm_step_counts.db");
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y TEXT)")
             .unwrap();
         conn.execute(
@@ -674,7 +674,7 @@ fn vm_step_counts_do_not_depend_on_the_progress_handler_interval() {
         )
         .unwrap();
     }
-    let counts = |stmt: &turso_core::Statement| {
+    let counts = |stmt: &zefirdb_core::Statement| {
         let metrics = stmt.metrics();
         (
             metrics.vm_steps,
@@ -687,7 +687,7 @@ fn vm_step_counts_do_not_depend_on_the_progress_handler_interval() {
         // A new database for each interval, so that each run reads the
         // pages from the file and waits for the same IO.
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         if interval > 0 {
             conn.set_progress_handler(interval, Some(Box::new(|| false)));
         }
@@ -701,7 +701,7 @@ fn vm_step_counts_do_not_depend_on_the_progress_handler_interval() {
             .prepare("SELECT abs(CASE WHEN x = 600 THEN -9223372036854775808 ELSE x END) FROM t")
             .unwrap();
         let error = failing.run_ignore_rows().unwrap_err();
-        assert!(matches!(error, LimboError::IntegerOverflow), "{error:?}");
+        assert!(matches!(error, ZefirError::IntegerOverflow), "{error:?}");
 
         let mut interrupted = conn.prepare("SELECT y FROM t").unwrap();
         let mut rows = 0;
@@ -755,8 +755,9 @@ fn test_metrics_include_subprogram_writes() {
 #[test]
 fn normal_step_preserves_execution_state_with_and_without_tracing() {
     for trace in [false, true] {
-        let io = Arc::new(turso_core::MemoryIO::new());
-        let db = turso_core::Database::open_file(io, ":memory:", Arc::new(SqliteDialect)).unwrap();
+        let io = Arc::new(zefirdb_core::MemoryIO::new());
+        let db =
+            zefirdb_core::Database::open_file(io, ":memory:", Arc::new(SqliteDialect)).unwrap();
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
@@ -770,7 +771,7 @@ fn normal_step_preserves_execution_state_with_and_without_tracing() {
         assert_eq!(stmt.execution_state(), ProgramExecutionState::Done);
 
         let mut stmt = conn.prepare("SELECT abs(-9223372036854775808)").unwrap();
-        assert!(matches!(stmt.step(), Err(LimboError::IntegerOverflow)));
+        assert!(matches!(stmt.step(), Err(ZefirError::IntegerOverflow)));
         assert_eq!(stmt.execution_state(), ProgramExecutionState::Failed);
 
         conn.set_progress_handler(1, Some(Box::new(|| true)));

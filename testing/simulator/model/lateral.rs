@@ -7,7 +7,7 @@ use sql_generation::model::{
     query::{predicate::Predicate, select::table_qualified_name},
     table::SimValue,
 };
-use turso_core::ast::{
+use zefirdb_core::ast::{
     self,
     fmt::{BlankContext, WriteSql},
 };

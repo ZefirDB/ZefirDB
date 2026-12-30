@@ -1,4 +1,4 @@
-//! End-to-end comparison of Turso FTS and SQLite FTS5.
+//! End-to-end comparison of ZefirDB FTS and SQLite FTS5.
 //!
 //! Both engines receive the same deterministic corpus through identical
 //! batched INSERT statements. SQLite uses an external-content FTS5 table with
@@ -9,22 +9,22 @@
 //! transaction and index maintenance.
 //!
 //! Run with:
-//!   cargo bench -p turso_core --bench fts_comparison_benchmark --features fts
+//!   cargo bench -p zefirdb-core --bench fts_comparison_benchmark --features fts
 //!
 //! Criterion's `change` percentages compare each benchmark ID with its previous
-//! local run; they do not compare Turso with SQLite. For source-change
+//! local run; they do not compare ZefirDB with SQLite. For source-change
 //! regressions, preserve and name the baseline explicitly:
-//!   cargo bench -p turso_core --bench fts_comparison_benchmark --features fts \
+//!   cargo bench -p zefirdb-core --bench fts_comparison_benchmark --features fts \
 //!     -- --save-baseline before
-//!   cargo bench -p turso_core --bench fts_comparison_benchmark --features fts \
+//!   cargo bench -p zefirdb-core --bench fts_comparison_benchmark --features fts \
 //!     -- --baseline before
-//! Compare Turso and SQLite directly using their absolute times from the same run.
+//! Compare ZefirDB and SQLite directly using their absolute times from the same run.
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{
     criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -33,7 +33,7 @@ use codspeed_criterion_compat::{
 
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, SessionRole, StepResult,
 };
 
@@ -62,10 +62,10 @@ const QUERY_ROW_COUNT: usize = 20_000;
 const INGEST_ROW_COUNT: usize = 5_000;
 const INSERT_BATCH_SIZE: usize = 500;
 
-struct TursoDatabase {
+struct ZefirDatabase {
     _temp_dir: TempDir,
     db: Arc<Database>,
-    conn: Arc<turso_core::Connection>,
+    conn: Arc<zefirdb_core::Connection>,
 }
 
 struct SqliteDatabase {
@@ -75,7 +75,7 @@ struct SqliteDatabase {
 
 struct QueryWorkload {
     name: &'static str,
-    turso_sql: &'static str,
+    zefirdb_sql: &'static str,
     sqlite_sql: &'static str,
     expected_hit_count: usize,
 }
@@ -83,7 +83,7 @@ struct QueryWorkload {
 const QUERY_WORKLOADS: &[QueryWorkload] = &[
     QueryWorkload {
         name: "rare_term",
-        turso_sql: "SELECT id, title FROM docs \
+        zefirdb_sql: "SELECT id, title FROM docs \
                     WHERE (title, body) MATCH 'traceidentifier'",
         sqlite_sql: "SELECT rowid, title FROM docs_fts \
                      WHERE docs_fts MATCH 'traceidentifier'",
@@ -91,7 +91,7 @@ const QUERY_WORKLOADS: &[QueryWorkload] = &[
     },
     QueryWorkload {
         name: "common_term",
-        turso_sql: "SELECT id, title FROM docs \
+        zefirdb_sql: "SELECT id, title FROM docs \
                     WHERE (title, body) MATCH 'database'",
         sqlite_sql: "SELECT rowid, title FROM docs_fts \
                      WHERE docs_fts MATCH 'database'",
@@ -99,7 +99,7 @@ const QUERY_WORKLOADS: &[QueryWorkload] = &[
     },
     QueryWorkload {
         name: "phrase",
-        turso_sql: "SELECT id, title FROM docs \
+        zefirdb_sql: "SELECT id, title FROM docs \
                     WHERE (title, body) MATCH '\"distributed systems\"'",
         sqlite_sql: "SELECT rowid, title FROM docs_fts \
                      WHERE docs_fts MATCH '\"distributed systems\"'",
@@ -107,7 +107,7 @@ const QUERY_WORKLOADS: &[QueryWorkload] = &[
     },
     QueryWorkload {
         name: "ranked_top_10",
-        turso_sql: "SELECT id, title, \
+        zefirdb_sql: "SELECT id, title, \
                            fts_score(title, body, 'database') AS score \
                     FROM docs \
                     WHERE fts_match(title, body, 'database') \
@@ -122,10 +122,10 @@ const QUERY_WORKLOADS: &[QueryWorkload] = &[
     },
 ];
 
-fn run_turso_statement(
-    stmt: &mut turso_core::Statement,
+fn run_zefirdb_statement(
+    stmt: &mut zefirdb_core::Statement,
     db: &Arc<Database>,
-) -> turso_core::Result<usize> {
+) -> zefirdb_core::Result<usize> {
     let mut row_count = 0;
     loop {
         match stmt.step()? {
@@ -133,21 +133,21 @@ fn run_turso_statement(
             StepResult::Done => break,
             StepResult::Row => row_count += 1,
             StepResult::Interrupt | StepResult::Busy => {
-                panic!("unexpected Turso step result")
+                panic!("unexpected ZefirDB step result")
             }
         }
     }
     Ok(row_count)
 }
 
-fn execute_turso(db: &Arc<Database>, conn: &Arc<turso_core::Connection>, sql: &str) {
+fn execute_zefirdb(db: &Arc<Database>, conn: &Arc<zefirdb_core::Connection>, sql: &str) {
     let mut stmt = conn.query(sql).unwrap().unwrap();
-    run_turso_statement(&mut stmt, db).unwrap();
+    run_zefirdb_statement(&mut stmt, db).unwrap();
 }
 
-fn query_turso(db: &Arc<Database>, conn: &Arc<turso_core::Connection>, sql: &str) -> usize {
+fn query_zefirdb(db: &Arc<Database>, conn: &Arc<zefirdb_core::Connection>, sql: &str) -> usize {
     let mut stmt = conn.query(sql).unwrap().unwrap();
-    run_turso_statement(&mut stmt, db).unwrap()
+    run_zefirdb_statement(&mut stmt, db).unwrap()
 }
 
 fn query_sqlite(conn: &rusqlite::Connection, sql: &str) -> usize {
@@ -160,9 +160,9 @@ fn query_sqlite(conn: &rusqlite::Connection, sql: &str) -> usize {
     row_count
 }
 
-fn open_turso() -> TursoDatabase {
+fn open_zefirdb() -> ZefirDatabase {
     let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("turso_fts.db");
+    let db_path = temp_dir.path().join("zefirdb_fts.db");
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new().with_index_method(true);
@@ -178,19 +178,19 @@ fn open_turso() -> TursoDatabase {
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
-    execute_turso(&db, &conn, "PRAGMA fts_merge_threshold = 0");
-    execute_turso(
+    execute_zefirdb(&db, &conn, "PRAGMA fts_merge_threshold = 0");
+    execute_zefirdb(
         &db,
         &conn,
         "CREATE TABLE docs (id INTEGER PRIMARY KEY, title TEXT, body TEXT)",
     );
-    execute_turso(
+    execute_zefirdb(
         &db,
         &conn,
         "CREATE INDEX docs_fts ON docs USING fts (title, body)",
     );
 
-    TursoDatabase {
+    ZefirDatabase {
         _temp_dir: temp_dir,
         db,
         conn,
@@ -286,12 +286,12 @@ fn insert_batches(row_count: usize) -> Vec<String> {
         .collect()
 }
 
-fn populate_turso(database: &TursoDatabase, batches: &[String]) {
-    execute_turso(&database.db, &database.conn, "BEGIN");
+fn populate_zefirdb(database: &ZefirDatabase, batches: &[String]) {
+    execute_zefirdb(&database.db, &database.conn, "BEGIN");
     for sql in batches {
-        execute_turso(&database.db, &database.conn, sql);
+        execute_zefirdb(&database.db, &database.conn, sql);
     }
-    execute_turso(&database.db, &database.conn, "COMMIT");
+    execute_zefirdb(&database.db, &database.conn, "COMMIT");
 }
 
 fn populate_sqlite(database: &SqliteDatabase, batches: &[String]) {
@@ -302,9 +302,9 @@ fn populate_sqlite(database: &SqliteDatabase, batches: &[String]) {
     database.conn.execute_batch("COMMIT").unwrap();
 }
 
-fn assert_workload_parity(turso: &TursoDatabase, sqlite: &SqliteDatabase) {
+fn assert_workload_parity(zefirdb: &ZefirDatabase, sqlite: &SqliteDatabase) {
     assert_eq!(
-        query_turso(&turso.db, &turso.conn, "SELECT id FROM docs"),
+        query_zefirdb(&zefirdb.db, &zefirdb.conn, "SELECT id FROM docs"),
         QUERY_ROW_COUNT
     );
     assert_eq!(
@@ -313,11 +313,11 @@ fn assert_workload_parity(turso: &TursoDatabase, sqlite: &SqliteDatabase) {
     );
 
     for workload in QUERY_WORKLOADS {
-        let turso_count = query_turso(&turso.db, &turso.conn, workload.turso_sql);
+        let zefirdb_count = query_zefirdb(&zefirdb.db, &zefirdb.conn, workload.zefirdb_sql);
         let sqlite_count = query_sqlite(&sqlite.conn, workload.sqlite_sql);
         assert_eq!(
-            turso_count, workload.expected_hit_count,
-            "Turso {} hit count",
+            zefirdb_count, workload.expected_hit_count,
+            "ZefirDB {} hit count",
             workload.name
         );
         assert_eq!(
@@ -328,20 +328,20 @@ fn assert_workload_parity(turso: &TursoDatabase, sqlite: &SqliteDatabase) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_bulk_ingest(criterion: &mut Criterion) {
     let batches = insert_batches(INGEST_ROW_COUNT);
     let mut group = criterion.benchmark_group("FTS comparison - bulk ingest");
     group.sampling_mode(SamplingMode::Flat);
     group.throughput(Throughput::Elements(INGEST_ROW_COUNT as u64));
 
-    group.bench_function(BenchmarkId::new("turso", INGEST_ROW_COUNT), |bencher| {
+    group.bench_function(BenchmarkId::new("zefirdb", INGEST_ROW_COUNT), |bencher| {
         iter_custom_or_iter!(bencher, |iterations| {
             let mut total = std::time::Duration::ZERO;
             for _ in 0..iterations {
-                let database = open_turso();
+                let database = open_zefirdb();
                 let start = std::time::Instant::now();
-                populate_turso(&database, &batches);
+                populate_zefirdb(&database, &batches);
                 total += start.elapsed();
             }
             total
@@ -369,28 +369,28 @@ fn bench_bulk_ingest(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_queries(criterion: &mut Criterion) {
     let batches = insert_batches(QUERY_ROW_COUNT);
-    let turso = open_turso();
+    let zefirdb = open_zefirdb();
     let sqlite = open_sqlite();
-    populate_turso(&turso, &batches);
+    populate_zefirdb(&zefirdb, &batches);
     populate_sqlite(&sqlite, &batches);
-    execute_turso(&turso.db, &turso.conn, "OPTIMIZE INDEX docs_fts");
+    execute_zefirdb(&zefirdb.db, &zefirdb.conn, "OPTIMIZE INDEX docs_fts");
     sqlite
         .conn
         .execute("INSERT INTO docs_fts(docs_fts) VALUES ('optimize')", [])
         .unwrap();
-    assert_workload_parity(&turso, &sqlite);
+    assert_workload_parity(&zefirdb, &sqlite);
 
     let mut group = criterion.benchmark_group("FTS comparison - warm queries");
     for workload in QUERY_WORKLOADS {
-        group.bench_function(BenchmarkId::new(workload.name, "turso"), |bencher| {
+        group.bench_function(BenchmarkId::new(workload.name, "zefirdb"), |bencher| {
             iter_custom_or_iter!(bencher, |iterations| {
                 let mut total = std::time::Duration::ZERO;
                 for _ in 0..iterations {
                     let start = std::time::Instant::now();
-                    let row_count = query_turso(&turso.db, &turso.conn, workload.turso_sql);
+                    let row_count = query_zefirdb(&zefirdb.db, &zefirdb.conn, workload.zefirdb_sql);
                     std::hint::black_box(row_count);
                     total += start.elapsed();
                 }

@@ -7,10 +7,10 @@ use std::{
 
 use rand::{seq::SliceRandom, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use turso_core::{Buffer, Completion, File, OpenFlags, PlatformIO, IO};
+use zefirdb_core::{Buffer, Completion, File, OpenFlags, PlatformIO, IO};
 use zerocopy::big_endian::{U16, U32, U64};
 
-use crate::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
 
 #[derive(Debug, Eq, PartialEq)]
 enum BTreePageType {
@@ -441,7 +441,7 @@ fn write_at<F: File + ?Sized>(io: &impl IO, file: &F, offset: usize, data: &[u8]
 }
 
 // TODO: currently fails with MVCC
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_btree(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
     let mut rng = ChaCha8Rng::seed_from_u64(0);
@@ -482,13 +482,13 @@ fn test_btree(tmp_db: TempDatabase) {
                     let conn = rusqlite::Connection::open(&db.path).unwrap();
                     sqlite_exec_rows(&conn, &query)
                 };
-                let limbo_sum = {
-                    let conn = db.connect_limbo();
-                    limbo_exec_rows(&conn, &query)
+                let zefirdb_sum = {
+                    let conn = db.connect_zefirdb();
+                    zefirdb_exec_rows(&conn, &query)
                 };
                 assert_eq!(
-                    limbo_sum, sqlite_sum,
-                    "query={query}, limbo={limbo_sum:?}, sqlite={sqlite_sum:?}"
+                    zefirdb_sum, sqlite_sum,
+                    "query={query}, zefirdb={zefirdb_sum:?}, sqlite={sqlite_sum:?}"
                 );
             }
         }

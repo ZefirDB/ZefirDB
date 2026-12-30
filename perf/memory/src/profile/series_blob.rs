@@ -47,8 +47,8 @@ impl Profile for SeriesBlob {
                 sql: "INSERT INTO bench (data) SELECT zeroblob(?) FROM generate_series(1, ?)"
                     .to_string(),
                 params: vec![
-                    turso::Value::Integer(BLOB_SIZE_BYTES),
-                    turso::Value::Integer(self.batch_size as i64),
+                    zefirdb::Value::Integer(BLOB_SIZE_BYTES),
+                    zefirdb::Value::Integer(self.batch_size as i64),
                 ],
             }]);
         }
@@ -88,8 +88,8 @@ mod tests {
                 "INSERT INTO bench (data) SELECT zeroblob(?) FROM generate_series(1, ?)"
             );
             assert_eq!(item.params.len(), 2);
-            assert_eq!(item.params[0], turso::Value::Integer(BLOB_SIZE_BYTES));
-            assert_eq!(item.params[1], turso::Value::Integer(7));
+            assert_eq!(item.params[0], zefirdb::Value::Integer(BLOB_SIZE_BYTES));
+            assert_eq!(item.params[1], zefirdb::Value::Integer(7));
         }
     }
 

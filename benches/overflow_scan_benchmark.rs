@@ -6,10 +6,10 @@
 //!   - one_column      : SELECT saved_at FROM revisions
 //!   - after_large     : SELECT rev, tail FROM revisions  (tail is stored after the large value)
 //!
-//! Each query runs on turso and on SQLite (set DISABLE_RUSQLITE_BENCHMARK to
+//! Each query runs on zefirdb and on SQLite (set DISABLE_RUSQLITE_BENCHMARK to
 //! skip SQLite).
 //!
-//! Run:  cargo bench -p turso_core --bench overflow_scan_benchmark
+//! Run:  cargo bench -p zefirdb-core --bench overflow_scan_benchmark
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -21,8 +21,8 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole, Statement, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole, Statement, StepResult};
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -41,7 +41,7 @@ const QUERIES: &[(&str, &str)] = &[
     ("after_large", "SELECT rev, tail FROM revisions"),
 ];
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_overflow_scan(criterion: &mut Criterion) {
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
     let dir = seed_db();
@@ -66,10 +66,10 @@ fn bench_overflow_scan(criterion: &mut Criterion) {
     group.warm_up_time(Duration::from_secs(1));
 
     for (label, sql) in QUERIES {
-        group.bench_function(BenchmarkId::new("turso", label), |b| {
+        group.bench_function(BenchmarkId::new("zefirdb", label), |b| {
             let mut stmt = conn.prepare(*sql).unwrap();
-            assert_eq!(drain_turso(&db, &mut stmt), ROWS as usize);
-            b.iter(|| drain_turso(&db, &mut stmt));
+            assert_eq!(drain_zefirdb(&db, &mut stmt), ROWS as usize);
+            b.iter(|| drain_zefirdb(&db, &mut stmt));
         });
 
         if enable_rusqlite {
@@ -127,7 +127,7 @@ fn seed_db() -> TempDir {
     dir
 }
 
-fn drain_turso(db: &Database, stmt: &mut Statement) -> usize {
+fn drain_zefirdb(db: &Database, stmt: &mut Statement) -> usize {
     let mut rows = 0;
     loop {
         match stmt.step().unwrap() {

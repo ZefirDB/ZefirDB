@@ -6,11 +6,11 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tracing::trace;
-use turso_core::{CheckpointMode, ConnectOpts, DatabaseOpts, LimboError, SessionRole, Value};
-use turso_ext::ScalarFunction;
-use turso_ext::Value as ExtValue;
-use turso_sqlite::SqliteDialect;
-use turso_sqlite::{SQLITE_VERSION, SQLITE_VERSION_NUMBER};
+use zefirdb_core::{CheckpointMode, ConnectOpts, DatabaseOpts, SessionRole, Value, ZefirError};
+use zefirdb_ext::ScalarFunction;
+use zefirdb_ext::Value as ExtValue;
+use zefirdb_sqlite::SqliteDialect;
+use zefirdb_sqlite::{SQLITE_VERSION, SQLITE_VERSION_NUMBER};
 
 /// Global flag: when set, all subsequently opened databases enable experimental features.
 static EXPERIMENTAL_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -27,19 +27,19 @@ pub static mut sqlite3_search_count: ffi::c_int = 0;
 /// 9 bytes. Returns the number of bytes written. Not part of the sqlite3
 /// API.
 #[no_mangle]
-pub unsafe extern "C" fn turso_test_put_varint(buf: *mut u8, value: u64) -> ffi::c_int {
+pub unsafe extern "C" fn zefirdb_test_put_varint(buf: *mut u8, value: u64) -> ffi::c_int {
     let buf = unsafe { std::slice::from_raw_parts_mut(buf, 9) };
-    turso_core::storage::sqlite3_ondisk::write_varint(buf, value) as ffi::c_int
+    zefirdb_core::storage::sqlite3_ondisk::write_varint(buf, value) as ffi::c_int
 }
 
 /// Test-only export of core's SQLite varint decoder, the counterpart of
-/// [`turso_test_put_varint`]. `buf` must hold at least 9 readable bytes.
+/// [`zefirdb_test_put_varint`]. `buf` must hold at least 9 readable bytes.
 /// Returns the number of bytes consumed and stores the decoded value in
 /// `*out`, or returns 0 if the bytes are not a valid varint.
 #[no_mangle]
-pub unsafe extern "C" fn turso_test_get_varint(buf: *const u8, out: *mut u64) -> ffi::c_int {
+pub unsafe extern "C" fn zefirdb_test_get_varint(buf: *const u8, out: *mut u64) -> ffi::c_int {
     let buf = unsafe { std::slice::from_raw_parts(buf, 9) };
-    match turso_core::storage::sqlite3_ondisk::read_varint(buf) {
+    match zefirdb_core::storage::sqlite3_ondisk::read_varint(buf) {
         Ok((value, n)) => {
             unsafe { *out = value };
             n as ffi::c_int
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn turso_test_get_varint(buf: *const u8, out: *mut u64) ->
 
 /// Enable all experimental features for databases opened after this call.
 #[no_mangle]
-pub extern "C" fn turso_enable_experimental() {
+pub extern "C" fn zefirdb_enable_experimental() {
     EXPERIMENTAL_ENABLED.store(true, Ordering::Release);
 }
 
@@ -202,9 +202,9 @@ pub struct sqlite3 {
 }
 
 struct sqlite3Inner {
-    pub(crate) _io: Arc<dyn turso_core::IO>,
-    pub(crate) _db: Arc<turso_core::Database>,
-    pub(crate) conn: Arc<turso_core::Connection>,
+    pub(crate) _io: Arc<dyn zefirdb_core::IO>,
+    pub(crate) _db: Arc<zefirdb_core::Database>,
+    pub(crate) conn: Arc<zefirdb_core::Connection>,
     pub(crate) err_code: ffi::c_int,
     pub(crate) err_mask: ffi::c_int,
     pub(crate) malloc_failed: bool,
@@ -233,9 +233,9 @@ impl Drop for sqlite3Inner {
 
 impl sqlite3 {
     pub fn new(
-        io: Arc<dyn turso_core::IO>,
-        db: Arc<turso_core::Database>,
-        conn: Arc<turso_core::Connection>,
+        io: Arc<dyn zefirdb_core::IO>,
+        db: Arc<zefirdb_core::Database>,
+        conn: Arc<zefirdb_core::Connection>,
         filename: CString,
     ) -> Self {
         #[cfg(feature = "csv")]
@@ -284,7 +284,7 @@ struct ColumnStrings {
 
 pub struct sqlite3_stmt {
     pub(crate) db: Arc<sqlite3>,
-    pub(crate) stmt: turso_core::Statement,
+    pub(crate) stmt: zefirdb_core::Statement,
     /// NUL-terminated copy of the statement's SQL, backing sqlite3_sql():
     /// the returned pointer must stay valid until finalize.
     pub(crate) sql: CString,
@@ -312,17 +312,17 @@ pub struct sqlite3_stmt {
 }
 
 #[cfg(feature = "csv")]
-fn register_csv_module(conn: &Arc<turso_core::Connection>) {
+fn register_csv_module(conn: &Arc<zefirdb_core::Connection>) {
     unsafe {
-        let mut api = conn._build_turso_ext();
-        let registered = limbo_csv::register_extension_static(&mut api).is_ok();
+        let mut api = conn._build_zefirdb_ext();
+        let registered = zefirdb_csv::register_extension_static(&mut api).is_ok();
         conn._free_extension_ctx(api);
         assert!(registered, "failed to register the csv module");
     }
 }
 
 impl sqlite3_stmt {
-    pub fn new(db: Arc<sqlite3>, stmt: turso_core::Statement) -> Self {
+    pub fn new(db: Arc<sqlite3>, stmt: zefirdb_core::Statement) -> Self {
         let n_cols = stmt.num_columns();
         let sql = CString::new(stmt.get_sql()).unwrap_or_default();
         let column_strings = column_strings(&stmt);
@@ -363,7 +363,7 @@ impl sqlite3_stmt {
 }
 
 /// Returns the strings of all result columns of `stmt`.
-fn column_strings(stmt: &turso_core::Statement) -> Vec<ColumnStrings> {
+fn column_strings(stmt: &zefirdb_core::Statement) -> Vec<ColumnStrings> {
     (0..stmt.num_columns())
         .map(|idx| ColumnStrings {
             name: column_c_string(&stmt.get_column_name(idx)),
@@ -453,15 +453,15 @@ unsafe fn dispatch_func_bridge(slot_id: usize, argc: i32, argv: *const ExtValue)
 }
 
 // 32 pre-generated bridge functions — one per slot.
-// Each bridges turso_core's ScalarFunction ABI to the C sqlite3_create_function_v2 callback.
+// Each bridges zefirdb_core's ScalarFunction ABI to the C sqlite3_create_function_v2 callback.
 macro_rules! func_bridge {
     ($id:literal, $name:ident) => {
         unsafe extern "C" fn $name(
             _context: usize,
             argc: i32,
             argv: *const ExtValue,
-            _context_destructor: Option<turso_ext::ContextDestructor>,
-            _value_destructor: Option<turso_ext::ValueDestructor>,
+            _context_destructor: Option<zefirdb_ext::ContextDestructor>,
+            _value_destructor: Option<zefirdb_ext::ValueDestructor>,
         ) -> ExtValue {
             dispatch_func_bridge($id, argc, argv)
         }
@@ -579,17 +579,17 @@ pub unsafe extern "C" fn sqlite3_open(
         Ok(s) => s,
         Err(_) => return SQLITE_MISUSE,
     };
-    let io: Arc<dyn turso_core::IO> = match filename_str {
-        ":memory:" => Arc::new(turso_core::MemoryIO::new()),
-        _ => match turso_core::PlatformIO::new() {
+    let io: Arc<dyn zefirdb_core::IO> = match filename_str {
+        ":memory:" => Arc::new(zefirdb_core::MemoryIO::new()),
+        _ => match zefirdb_core::PlatformIO::new() {
             Ok(io) => Arc::new(io),
             Err(_) => return SQLITE_CANTOPEN,
         },
     };
-    match turso_core::Database::open_file_with_flags(
+    match zefirdb_core::Database::open_file_with_flags(
         io.clone(),
         filename_str,
-        turso_core::OpenFlags::default(),
+        zefirdb_core::OpenFlags::default(),
         default_db_opts(),
         None,
         Arc::new(SqliteDialect),
@@ -701,7 +701,7 @@ fn parse_uri_filename(uri: &str) -> Result<(String, bool, bool), ()> {
             match key {
                 "mode" => match value {
                     "memory" => is_memory = true,
-                    "ro" | "rw" | "rwc" => {} // valid modes, no-op (Turso doesn't enforce read-only yet)
+                    "ro" | "rw" | "rwc" => {} // valid modes, no-op (ZefirDB doesn't enforce read-only yet)
                     _ => return Err(()),      // unknown mode -> SQLITE_CANTOPEN
                 },
                 "cache" => {
@@ -773,16 +773,18 @@ pub unsafe extern "C" fn sqlite3_open_v2(
             .map(|m| m.permissions().readonly())
             .unwrap_or(false);
     let file_open_flags = if (flags & SQLITE_OPEN_READONLY) != 0 || file_is_readonly {
-        turso_core::OpenFlags::ReadOnly
+        zefirdb_core::OpenFlags::ReadOnly
     } else {
-        turso_core::OpenFlags::default()
+        zefirdb_core::OpenFlags::default()
     };
 
     let use_shared_memory = use_memory && cache_shared;
 
     let (io, db) = if use_shared_memory {
-        match turso_core::Database::open_shared_memory(&effective_filename, Arc::new(SqliteDialect))
-        {
+        match zefirdb_core::Database::open_shared_memory(
+            &effective_filename,
+            Arc::new(SqliteDialect),
+        ) {
             Ok(db) => (db.io.clone(), db),
             Err(e) => {
                 trace!("error opening shared memory database {effective_filename}: {e:?}");
@@ -790,11 +792,11 @@ pub unsafe extern "C" fn sqlite3_open_v2(
             }
         }
     } else if use_memory {
-        let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
-        match turso_core::Database::open_file_with_flags(
+        let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
+        match zefirdb_core::Database::open_file_with_flags(
             io.clone(),
             ":memory:",
-            turso_core::OpenFlags::default(),
+            zefirdb_core::OpenFlags::default(),
             default_db_opts(),
             None,
             Arc::new(SqliteDialect),
@@ -806,11 +808,11 @@ pub unsafe extern "C" fn sqlite3_open_v2(
             }
         }
     } else {
-        let io: Arc<dyn turso_core::IO> = match turso_core::PlatformIO::new() {
+        let io: Arc<dyn zefirdb_core::IO> = match zefirdb_core::PlatformIO::new() {
             Ok(io) => Arc::new(io),
             Err(_) => return SQLITE_CANTOPEN,
         };
-        match turso_core::Database::open_file_with_flags(
+        match zefirdb_core::Database::open_file_with_flags(
             io.clone(),
             &effective_filename,
             file_open_flags,
@@ -848,7 +850,7 @@ pub unsafe extern "C" fn sqlite3_open_v2(
 fn temp_database_path() -> std::path::PathBuf {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("turso-temp-{}-{n}.db", std::process::id()))
+    std::env::temp_dir().join(format!("zefirdb-temp-{}-{n}.db", std::process::id()))
 }
 
 #[no_mangle]
@@ -1051,12 +1053,12 @@ pub unsafe extern "C" fn sqlite3_db_readonly(
 
 /// Returns 1 if the named database is read-only, 0 if it is writable, and -1
 /// if the connection has no database with that name.
-fn database_readonly(conn: &turso_core::Connection, name: &str) -> ffi::c_int {
+fn database_readonly(conn: &zefirdb_core::Connection, name: &str) -> ffi::c_int {
     let Ok(database_id) = conn.get_database_id_by_name(name) else {
         return -1;
     };
     // Like SQLite, temp is not a database until something creates it.
-    if database_id == turso_core::TEMP_DB_ID && !conn.has_temp_database() {
+    if database_id == zefirdb_core::TEMP_DB_ID && !conn.has_temp_database() {
         return -1;
     }
     conn.is_readonly(database_id) as ffi::c_int
@@ -1095,7 +1097,7 @@ pub type sqlite3_authorizer_callback = unsafe extern "C" fn(
     *const ffi::c_char,
 ) -> ffi::c_int;
 
-/// Refused with SQLITE_ERROR: turso_core has no prepare-time authorization
+/// Refused with SQLITE_ERROR: zefirdb_core has no prepare-time authorization
 /// hook, so a stored callback would never be invoked and callers (e.g. PHP,
 /// which routes its open_basedir checks through the authorizer) would
 /// silently lose the enforcement they registered for. PHP ignores this
@@ -1165,7 +1167,7 @@ pub unsafe extern "C" fn sqlite3_prepare_v2(
         // treats SQL with nothing to compile (empty string, whitespace,
         // comments) as success with *ppStmt set to NULL, while core
         // reports it as an error so the higher-level bindings can throw.
-        Err(LimboError::InvalidArgument(ref msg))
+        Err(ZefirError::InvalidArgument(ref msg))
             if msg == "The supplied SQL string contains no statements" =>
         {
             if !tail.is_null() {
@@ -1206,7 +1208,7 @@ pub unsafe extern "C" fn sqlite3_prepare_v2(
 
 /// sqlite3_prepare_v3 is identical to sqlite3_prepare_v2 but accepts a
 /// `prep_flags` parameter (e.g. SQLITE_PREPARE_PERSISTENT) which is a hint
-/// to the query planner. Turso does not use these hints yet, so we delegate
+/// to the query planner. ZefirDB does not use these hints yet, so we delegate
 /// directly to sqlite3_prepare_v2.
 #[no_mangle]
 pub unsafe extern "C" fn sqlite3_prepare_v3(
@@ -1301,8 +1303,8 @@ pub unsafe extern "C" fn sqlite3_step(stmt: *mut sqlite3_stmt) -> ffi::c_int {
             stmt.clear_text_cache();
             SQLITE_DONE
         }
-        Err(LimboError::Busy) => set_db_err_code(&mut db.inner.lock().unwrap(), SQLITE_BUSY),
-        Err(LimboError::Interrupt) => {
+        Err(ZefirError::Busy) => set_db_err_code(&mut db.inner.lock().unwrap(), SQLITE_BUSY),
+        Err(ZefirError::Interrupt) => {
             set_db_err_code(&mut db.inner.lock().unwrap(), SQLITE_INTERRUPT)
         }
         Err(err) => {
@@ -1426,7 +1428,7 @@ pub unsafe extern "C" fn sqlite3_reset(stmt: *mut sqlite3_stmt) -> ffi::c_int {
     let result = stmt_run_to_completion(stmt);
     if let Err(err) = stmt.stmt.reset() {
         if result == SQLITE_OK {
-            return handle_limbo_err(err, std::ptr::null_mut());
+            return handle_zefirdb_err(err, std::ptr::null_mut());
         }
     }
     stmt.prev_search_count = 0;
@@ -1480,13 +1482,13 @@ pub unsafe extern "C" fn sqlite3_stmt_status(
 
     let stmt = &mut *stmt;
     let counter = match op {
-        SQLITE_STMTSTATUS_FULLSCAN_STEP => turso_core::StatementStatusCounter::FullscanStep,
-        SQLITE_STMTSTATUS_SORT => turso_core::StatementStatusCounter::Sort,
-        SQLITE_STMTSTATUS_VM_STEP => turso_core::StatementStatusCounter::VmStep,
-        SQLITE_STMTSTATUS_REPREPARE => turso_core::StatementStatusCounter::Reprepare,
-        SQLITE_STMTSTATUS_RUN => turso_core::StatementStatusCounter::Run,
-        LIBSQL_STMTSTATUS_ROWS_READ => turso_core::StatementStatusCounter::RowsRead,
-        LIBSQL_STMTSTATUS_ROWS_WRITTEN => turso_core::StatementStatusCounter::RowsWritten,
+        SQLITE_STMTSTATUS_FULLSCAN_STEP => zefirdb_core::StatementStatusCounter::FullscanStep,
+        SQLITE_STMTSTATUS_SORT => zefirdb_core::StatementStatusCounter::Sort,
+        SQLITE_STMTSTATUS_VM_STEP => zefirdb_core::StatementStatusCounter::VmStep,
+        SQLITE_STMTSTATUS_REPREPARE => zefirdb_core::StatementStatusCounter::Reprepare,
+        SQLITE_STMTSTATUS_RUN => zefirdb_core::StatementStatusCounter::Run,
+        LIBSQL_STMTSTATUS_ROWS_READ => zefirdb_core::StatementStatusCounter::RowsRead,
+        LIBSQL_STMTSTATUS_ROWS_WRITTEN => zefirdb_core::StatementStatusCounter::RowsWritten,
         SQLITE_STMTSTATUS_AUTOINDEX
         | SQLITE_STMTSTATUS_FILTER_MISS
         | SQLITE_STMTSTATUS_FILTER_HIT
@@ -1591,11 +1593,11 @@ pub unsafe extern "C" fn sqlite3_interrupt(db: *mut sqlite3) {
 
 extern "C" {
     /// Variadic implementations in varargs.c; each decodes its va_list and
-    /// calls the turso_* backends below. Declared argument-less because they
+    /// calls the zefirdb_* backends below. Declared argument-less because they
     /// are only referenced as `sym` jump targets, never called from Rust.
-    fn turso_sqlite3_db_config_va();
-    fn turso_sqlite3_mprintf_va();
-    fn turso_sqlite3_snprintf_va();
+    fn zefirdb_sqlite3_db_config_va();
+    fn zefirdb_sqlite3_mprintf_va();
+    fn zefirdb_sqlite3_snprintf_va();
 }
 
 /// Exported trampolines for the variadic sqlite3_mprintf/sqlite3_snprintf;
@@ -1604,9 +1606,9 @@ extern "C" {
 #[no_mangle]
 pub unsafe extern "C" fn sqlite3_mprintf(_fmt: *const ffi::c_char) -> *mut ffi::c_char {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    core::arch::naked_asm!("jmp {}", sym turso_sqlite3_mprintf_va);
+    core::arch::naked_asm!("jmp {}", sym zefirdb_sqlite3_mprintf_va);
     #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
-    core::arch::naked_asm!("b {}", sym turso_sqlite3_mprintf_va);
+    core::arch::naked_asm!("b {}", sym zefirdb_sqlite3_mprintf_va);
 }
 
 #[unsafe(naked)]
@@ -1617,18 +1619,18 @@ pub unsafe extern "C" fn sqlite3_snprintf(
     _fmt: *const ffi::c_char,
 ) -> *mut ffi::c_char {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    core::arch::naked_asm!("jmp {}", sym turso_sqlite3_snprintf_va);
+    core::arch::naked_asm!("jmp {}", sym zefirdb_sqlite3_snprintf_va);
     #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
-    core::arch::naked_asm!("b {}", sym turso_sqlite3_snprintf_va);
+    core::arch::naked_asm!("b {}", sym zefirdb_sqlite3_snprintf_va);
 }
 
 extern "C" {
     // One-line va_arg pumps in varargs.c: only C can read a va_list, and
     // these are the only pieces that need to.
-    fn turso_va_i32(ap: *mut ffi::c_void) -> i32;
-    fn turso_va_i64(ap: *mut ffi::c_void) -> i64;
-    fn turso_va_f64(ap: *mut ffi::c_void) -> f64;
-    fn turso_va_ptr(ap: *mut ffi::c_void) -> *mut ffi::c_void;
+    fn zefirdb_va_i32(ap: *mut ffi::c_void) -> i32;
+    fn zefirdb_va_i64(ap: *mut ffi::c_void) -> i64;
+    fn zefirdb_va_f64(ap: *mut ffi::c_void) -> f64;
+    fn zefirdb_va_ptr(ap: *mut ffi::c_void) -> *mut ffi::c_void;
 }
 
 /// Formats a sqlite3_mprintf-style call through core's printf engine — the
@@ -1640,7 +1642,7 @@ extern "C" {
 /// fmt is NULL or allocation fails.
 #[no_mangle]
 #[deny(unsafe_op_in_unsafe_fn)]
-pub unsafe extern "C" fn turso_printf_va(
+pub unsafe extern "C" fn zefirdb_printf_va(
     fmt: *const ffi::c_char,
     ap: *mut ffi::c_void,
 ) -> *mut ffi::c_char {
@@ -1652,25 +1654,27 @@ pub unsafe extern "C" fn turso_printf_va(
     let fmt_str = String::from_utf8_lossy(fmt_str.to_bytes()).into_owned();
 
     let mut args = Vec::new();
-    for slot in turso_core::printf_c_arg_plan(&fmt_str) {
-        use turso_core::PrintfCArg;
+    for slot in zefirdb_core::printf_c_arg_plan(&fmt_str) {
+        use zefirdb_core::PrintfCArg;
         // SAFETY: the plan mirrors the engine's specifier grammar, so each
         // pump reads the C type the caller passed for that slot.
         let value = unsafe {
             match slot {
-                PrintfCArg::Int32 => turso_core::Value::from_i64(turso_va_i32(ap) as i64),
-                PrintfCArg::Uint32 => turso_core::Value::from_i64(turso_va_i32(ap) as u32 as i64),
-                PrintfCArg::Int64 => turso_core::Value::from_i64(turso_va_i64(ap)),
-                PrintfCArg::Double => turso_core::Value::from_f64(turso_va_f64(ap)),
+                PrintfCArg::Int32 => zefirdb_core::Value::from_i64(zefirdb_va_i32(ap) as i64),
+                PrintfCArg::Uint32 => {
+                    zefirdb_core::Value::from_i64(zefirdb_va_i32(ap) as u32 as i64)
+                }
+                PrintfCArg::Int64 => zefirdb_core::Value::from_i64(zefirdb_va_i64(ap)),
+                PrintfCArg::Double => zefirdb_core::Value::from_f64(zefirdb_va_f64(ap)),
                 PrintfCArg::Text | PrintfCArg::OwnedText => {
-                    let s = turso_va_ptr(ap) as *const ffi::c_char;
+                    let s = zefirdb_va_ptr(ap) as *const ffi::c_char;
                     // A NULL string pointer becomes Value::Null: the engine
                     // renders it as (NULL) for %q, NULL for %Q, "" for %s.
                     let value = if s.is_null() {
-                        turso_core::Value::Null
+                        zefirdb_core::Value::Null
                     } else {
                         let text = String::from_utf8_lossy(CStr::from_ptr(s).to_bytes());
-                        turso_core::Value::build_text(text.into_owned())
+                        zefirdb_core::Value::build_text(text.into_owned())
                     };
                     if slot == PrintfCArg::OwnedText {
                         // %z: the caller yields the pointer.
@@ -1683,23 +1687,23 @@ pub unsafe extern "C" fn turso_printf_va(
                 // engine runs; the SQL printf('%c', x) takes the first
                 // character of x's text form, from the same engine.
                 PrintfCArg::CharCode => {
-                    let c = u32::try_from(turso_va_i32(ap))
+                    let c = u32::try_from(zefirdb_va_i32(ap))
                         .ok()
                         .and_then(char::from_u32)
                         .unwrap_or('\u{fffd}');
-                    turso_core::Value::build_text(c.to_string())
+                    zefirdb_core::Value::build_text(c.to_string())
                 }
             }
         };
         args.push(value);
     }
 
-    let fmt_value = turso_core::Value::build_text(fmt_str);
-    let arg_refs: Vec<&turso_core::Value> = args.iter().collect();
-    let rendered = match turso_core::exec_printf_values(&fmt_value, &arg_refs) {
+    let fmt_value = zefirdb_core::Value::build_text(fmt_str);
+    let arg_refs: Vec<&zefirdb_core::Value> = args.iter().collect();
+    let rendered = match zefirdb_core::exec_printf_values(&fmt_value, &arg_refs) {
         // The SQL function returns NULL for an empty format or an unknown
         // specifier before any output; the C API returns "" there.
-        Ok(turso_core::Value::Text(t)) => t.as_str().to_string(),
+        Ok(zefirdb_core::Value::Text(t)) => t.as_str().to_string(),
         Ok(_) => String::new(),
         Err(_) => return std::ptr::null_mut(),
     };
@@ -1728,9 +1732,9 @@ pub unsafe extern "C" fn turso_printf_va(
 #[no_mangle]
 pub unsafe extern "C" fn sqlite3_db_config(_db: *mut ffi::c_void, _op: ffi::c_int) -> ffi::c_int {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    core::arch::naked_asm!("jmp {}", sym turso_sqlite3_db_config_va);
+    core::arch::naked_asm!("jmp {}", sym zefirdb_sqlite3_db_config_va);
     #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
-    core::arch::naked_asm!("b {}", sym turso_sqlite3_db_config_va);
+    core::arch::naked_asm!("b {}", sym zefirdb_sqlite3_db_config_va);
 }
 
 /// Non-variadic backend for sqlite3_db_config. The variadic C entry point in
@@ -1740,7 +1744,7 @@ pub unsafe extern "C" fn sqlite3_db_config(_db: *mut ffi::c_void, _op: ffi::c_in
 /// is written through `p_out` when non-NULL, as in SQLite.
 #[no_mangle]
 #[deny(unsafe_op_in_unsafe_fn)]
-pub unsafe extern "C" fn turso_db_config_int(
+pub unsafe extern "C" fn zefirdb_db_config_int(
     db: *mut sqlite3,
     op: ffi::c_int,
     value: ffi::c_int,
@@ -1754,13 +1758,13 @@ pub unsafe extern "C" fn turso_db_config_int(
         // Refused rather than accepted-and-ignored, so a caller that checks
         // the return cannot be misled into believing it toggled anything.
         // The protections DEFENSIVE stands for are unconditionally on in
-        // turso_core today:
+        // zefirdb_core today:
         //   - sqlite_schema DML is rejected with no writable_schema unlock
-        //     (core/schema.rs, allow_user_dml)
+        //     (crates/zefirdb-core/schema.rs, allow_user_dml)
         //   - PRAGMA schema_version=N is a deliberate no-op
-        //     (core/translate/pragma.rs, SchemaVersion write arm)
+        //     (crates/zefirdb-core/translate/pragma.rs, SchemaVersion write arm)
         //   - PRAGMA journal_mode=OFF is unsupported and silently kept as-is
-        //     (core/storage/journal_mode.rs, JournalMode::supported)
+        //     (crates/zefirdb-core/storage/journal_mode.rs, JournalMode::supported)
         //   - there are no SQLite-style shadow tables
         // Callers that need file-corruption protection therefore already
         // have it; PHP's ext/sqlite3 ignores this return value. Switching to
@@ -1913,7 +1917,7 @@ pub unsafe extern "C" fn sqlite3_sql(stmt: *mut sqlite3_stmt) -> *const ffi::c_c
 }
 
 /// Returns the SQL text with bound parameters expanded into literals,
-/// rendered by turso_sqlite::expanded_sql. The returned buffer is
+/// rendered by zefirdb_sqlite::expanded_sql. The returned buffer is
 /// allocated with sqlite3_malloc and must be released by the caller with
 /// sqlite3_free.
 #[no_mangle]
@@ -1925,7 +1929,7 @@ pub unsafe extern "C" fn sqlite3_expanded_sql(stmt: *mut sqlite3_stmt) -> *mut f
     // SAFETY: stmt checked non-null just above; caller guarantees it points
     // to a live sqlite3_stmt for the duration of the call.
     let stmt: &sqlite3_stmt = unsafe { &*stmt };
-    let expanded = turso_sqlite::expanded_sql(&stmt.stmt);
+    let expanded = zefirdb_sqlite::expanded_sql(&stmt.stmt);
     let n = expanded.len();
     let buf = unsafe { libc::malloc(n + 1) } as *mut ffi::c_char;
     if buf.is_null() {
@@ -1972,7 +1976,7 @@ fn sqlite3_bind_index_in_range(stmt: &sqlite3_stmt, idx: ffi::c_int) -> Option<N
 
 unsafe fn sqlite3_bind_result(
     stmt: &mut sqlite3_stmt,
-    result: Result<(), LimboError>,
+    result: Result<(), ZefirError>,
 ) -> ffi::c_int {
     match result {
         Ok(()) => SQLITE_OK,
@@ -2239,10 +2243,10 @@ pub unsafe extern "C" fn sqlite3_column_type(
         .expect("Function should only be called after `SQLITE_ROW`");
 
     match row.get::<&Value>(idx as usize) {
-        Ok(turso_core::Value::Numeric(turso_core::Numeric::Integer(_))) => SQLITE_INTEGER,
-        Ok(turso_core::Value::Text(_)) => SQLITE_TEXT,
-        Ok(turso_core::Value::Numeric(turso_core::Numeric::Float(_))) => SQLITE_FLOAT,
-        Ok(turso_core::Value::Blob(_)) => SQLITE_BLOB,
+        Ok(zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(_))) => SQLITE_INTEGER,
+        Ok(zefirdb_core::Value::Text(_)) => SQLITE_TEXT,
+        Ok(zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(_))) => SQLITE_FLOAT,
+        Ok(zefirdb_core::Value::Blob(_)) => SQLITE_BLOB,
         _ => SQLITE_NULL,
     }
 }
@@ -2340,9 +2344,9 @@ pub unsafe extern "C" fn sqlite3_column_double(stmt: *mut sqlite3_stmt, idx: ffi
 /// Reads a value as an integer: text and blobs parse like CAST(x AS INTEGER).
 fn value_to_int64(value: &Value) -> i64 {
     match value {
-        Value::Numeric(turso_core::Numeric::Integer(i)) => *i,
+        Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i,
         v => match v.exec_cast("INTEGER") {
-            Ok(Value::Numeric(turso_core::Numeric::Integer(i))) => i,
+            Ok(Value::Numeric(zefirdb_core::Numeric::Integer(i))) => i,
             _ => 0,
         },
     }
@@ -2351,11 +2355,11 @@ fn value_to_int64(value: &Value) -> i64 {
 /// Reads a value as a float: text and blobs parse like CAST(x AS REAL).
 fn value_to_double(value: &Value) -> f64 {
     match value {
-        Value::Numeric(turso_core::Numeric::Float(f)) => f64::from(*f),
+        Value::Numeric(zefirdb_core::Numeric::Float(f)) => f64::from(*f),
         v => match v.exec_cast("REAL") {
             Ok(Value::Numeric(n)) => match n {
-                turso_core::Numeric::Float(f) => f64::from(f),
-                turso_core::Numeric::Integer(i) => i as f64,
+                zefirdb_core::Numeric::Float(f) => f64::from(f),
+                zefirdb_core::Numeric::Integer(i) => i as f64,
             },
             _ => 0.0,
         },
@@ -2458,8 +2462,8 @@ pub unsafe extern "C" fn sqlite3_value_type(value: *mut ffi::c_void) -> ffi::c_i
     let v = &*(value as *const sqlite3_value);
     match v.value {
         Value::Null => SQLITE_NULL,
-        Value::Numeric(turso_core::Numeric::Integer(_)) => SQLITE_INTEGER,
-        Value::Numeric(turso_core::Numeric::Float(_)) => SQLITE_FLOAT,
+        Value::Numeric(zefirdb_core::Numeric::Integer(_)) => SQLITE_INTEGER,
+        Value::Numeric(zefirdb_core::Numeric::Float(_)) => SQLITE_FLOAT,
         Value::Text(_) => SQLITE_TEXT,
         // SQLite reports a blob that sqlite3_value_text has read as TEXT.
         Value::Blob(_) if v.text.is_some() => SQLITE_TEXT,
@@ -2825,7 +2829,7 @@ pub unsafe extern "C" fn sqlite3_result_text(
         };
         ctx.result = ExtValue::from_text(s);
     }
-    // Turso never keeps the caller's buffer, so release it now unless it is SQLITE_TRANSIENT (-1).
+    // ZefirDB never keeps the caller's buffer, so release it now unless it is SQLITE_TRANSIENT (-1).
     if let Some(destructor_fn) = destructor {
         if destructor_fn as usize != usize::MAX {
             destructor_fn(text as *mut _);
@@ -2849,7 +2853,7 @@ pub unsafe extern "C" fn sqlite3_result_blob(
         let bytes = std::slice::from_raw_parts(blob.cast::<u8>(), len as usize).to_vec();
         ctx.result = ExtValue::from_blob(bytes);
     }
-    // Turso never keeps the caller's buffer, so release it now unless it is SQLITE_TRANSIENT (-1).
+    // ZefirDB never keeps the caller's buffer, so release it now unless it is SQLITE_TRANSIENT (-1).
     if let Some(destructor_fn) = destructor {
         if destructor_fn as usize != usize::MAX {
             destructor_fn(blob as *mut _);
@@ -2863,7 +2867,7 @@ pub unsafe extern "C" fn sqlite3_result_error_nomem(context: *mut ffi::c_void) {
         return;
     }
     let ctx = &mut *(context as *mut SqliteContext);
-    ctx.result = ExtValue::error(turso_ext::ResultCode::OoM);
+    ctx.result = ExtValue::error(zefirdb_ext::ResultCode::OoM);
 }
 
 #[no_mangle]
@@ -2872,7 +2876,7 @@ pub unsafe extern "C" fn sqlite3_result_error_toobig(context: *mut ffi::c_void) 
         return;
     }
     let ctx = &mut *(context as *mut SqliteContext);
-    ctx.result = ExtValue::error(turso_ext::ResultCode::Error);
+    ctx.result = ExtValue::error(zefirdb_ext::ResultCode::Error);
 }
 
 #[no_mangle]
@@ -2947,7 +2951,7 @@ pub unsafe extern "C" fn sqlite3_blob_open(
         return unsafe {
             set_db_err(
                 &mut db,
-                turso_core::LimboError::InternalError(format!("no such database: {database}")),
+                zefirdb_core::ZefirError::InternalError(format!("no such database: {database}")),
             )
         };
     }
@@ -2991,14 +2995,14 @@ pub unsafe extern "C" fn sqlite3_blob_read(
     }
     // SAFETY: blob checked non-null; caller guarantees it is a live handle from
     // sqlite3_blob_open that has not been closed.
-    let blob = unsafe { &mut *(blob as *mut turso_core::Blob) };
+    let blob = unsafe { &mut *(blob as *mut zefirdb_core::Blob) };
     if n == 0 {
         // A zero-length read still range-checks the offset and still fails on an
         // expired handle, but must never manufacture a slice from the data pointer:
         // slice::from_raw_parts is undefined for NULL even at length 0.
         return match blob.read(offset as usize, &mut []) {
             Ok(()) => SQLITE_OK,
-            Err(err) => limbo_err_code(&err),
+            Err(err) => zefirdb_err_code(&err),
         };
     }
     if data.is_null() {
@@ -3009,7 +3013,7 @@ pub unsafe extern "C" fn sqlite3_blob_read(
     let buf = unsafe { std::slice::from_raw_parts_mut(data as *mut u8, n as usize) };
     match blob.read(offset as usize, buf) {
         Ok(()) => SQLITE_OK,
-        Err(err) => limbo_err_code(&err),
+        Err(err) => zefirdb_err_code(&err),
     }
 }
 
@@ -3029,13 +3033,13 @@ pub unsafe extern "C" fn sqlite3_blob_write(
         return SQLITE_ERROR;
     }
     // SAFETY: blob checked non-null; caller guarantees it is a live, open handle.
-    let blob = unsafe { &mut *(blob as *mut turso_core::Blob) };
+    let blob = unsafe { &mut *(blob as *mut zefirdb_core::Blob) };
     if n == 0 {
         // See sqlite3_blob_read: keep the range/expiry/read-only checks without
         // touching the possibly-NULL data pointer.
         return match blob.write(offset as usize, &[]) {
             Ok(()) => SQLITE_OK,
-            Err(err) => limbo_err_code(&err),
+            Err(err) => zefirdb_err_code(&err),
         };
     }
     if data.is_null() {
@@ -3046,7 +3050,7 @@ pub unsafe extern "C" fn sqlite3_blob_write(
     let buf = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), n as usize) };
     match blob.write(offset as usize, buf) {
         Ok(()) => SQLITE_OK,
-        Err(err) => limbo_err_code(&err),
+        Err(err) => zefirdb_err_code(&err),
     }
 }
 
@@ -3058,7 +3062,7 @@ pub unsafe extern "C" fn sqlite3_blob_bytes(blob: *mut ffi::c_void) -> ffi::c_in
     }
     // SAFETY: blob checked non-null; caller guarantees a live, open handle. Shared
     // (&) borrow only.
-    let blob = unsafe { &*(blob as *const turso_core::Blob) };
+    let blob = unsafe { &*(blob as *const zefirdb_core::Blob) };
     // A value cannot legitimately exceed SQLite's 2^31-1 length limit; if one
     // somehow does, abort rather than hand the C caller a truncated length it
     // would use to size buffers.
@@ -3077,10 +3081,10 @@ pub unsafe extern "C" fn sqlite3_blob_close(blob: *mut ffi::c_void) -> ffi::c_in
     // reports whether the final commit of pending writes succeeded.
     // SAFETY: blob checked non-null; caller guarantees it came from a single
     // sqlite3_blob_open and is not double-closed, so reclaiming the box is sound.
-    let blob = unsafe { Box::from_raw(blob as *mut turso_core::Blob) };
+    let blob = unsafe { Box::from_raw(blob as *mut zefirdb_core::Blob) };
     match blob.close() {
         Ok(()) => SQLITE_OK,
-        Err(err) => limbo_err_code(&err),
+        Err(err) => zefirdb_err_code(&err),
     }
 }
 
@@ -3276,7 +3280,7 @@ pub unsafe extern "C" fn sqlite3_create_function_v2(
 
     let db_ref = &*db;
     let inner = db_ref.inner.lock().unwrap();
-    let api = inner.conn._build_turso_ext();
+    let api = inner.conn._build_zefirdb_ext();
     let rc = (api.register_scalar_function)(
         api.ctx,
         func_name_c.as_ptr(),
@@ -3289,7 +3293,7 @@ pub unsafe extern "C" fn sqlite3_create_function_v2(
     );
     inner.conn._free_extension_ctx(api);
 
-    if rc != turso_ext::ResultCode::OK {
+    if rc != zefirdb_ext::ResultCode::OK {
         func_slots().lock().unwrap()[slot_id] = None;
         return SQLITE_ERROR;
     }
@@ -3364,7 +3368,7 @@ pub unsafe extern "C" fn sqlite3_complete(sql: *const ffi::c_char) -> ffi::c_int
     if sql.is_null() {
         return 0;
     }
-    turso_parser::complete::is_complete_statement(CStr::from_ptr(sql).to_bytes()) as ffi::c_int
+    zefirdb_parser::complete::is_complete_statement(CStr::from_ptr(sql).to_bytes()) as ffi::c_int
 }
 
 #[no_mangle]
@@ -3494,7 +3498,7 @@ pub unsafe extern "C" fn sqlite3_wal_checkpoint_v2(
             SQLITE_OK
         }
         Err(e) => {
-            if matches!(e, turso_core::LimboError::Busy) {
+            if matches!(e, zefirdb_core::ZefirError::Busy) {
                 SQLITE_BUSY
             } else {
                 SQLITE_ERROR
@@ -3610,7 +3614,7 @@ pub unsafe extern "C" fn libsql_wal_insert_frame(
     let frame = std::slice::from_raw_parts(p_frame, frame_len as usize);
     match db.conn.wal_insert_frame(frame_no as u64, frame) {
         Ok(_) => SQLITE_OK,
-        Err(LimboError::Conflict(..)) => {
+        Err(ZefirError::Conflict(..)) => {
             if !p_conflict.is_null() {
                 *p_conflict = 1;
             }
@@ -3711,13 +3715,13 @@ pub unsafe extern "C" fn sqlite3_table_column_metadata(
                     let mut found_column = false;
                     for row in rows {
                         let col_name: &str = match &row[1] {
-                            turso_core::Value::Text(text) => text.as_str(),
+                            zefirdb_core::Value::Text(text) => text.as_str(),
                             _ => return SQLITE_ERROR,
                         }; // name column
                         if col_name == column_name {
                             // Found the column, extract metadata
                             let col_type: String = match &row[2] {
-                                turso_core::Value::Text(text) => text.as_str().to_string(),
+                                zefirdb_core::Value::Text(text) => text.as_str().to_string(),
                                 _ => return SQLITE_ERROR,
                             }; // type column
                             let col_notnull: i64 = row[3].as_int().unwrap(); // notnull column
@@ -3788,32 +3792,32 @@ pub unsafe extern "C" fn sqlite3_table_column_metadata(
     rc
 }
 
-fn limbo_err_code(err: &LimboError) -> i32 {
+fn zefirdb_err_code(err: &ZefirError) -> i32 {
     match err {
-        LimboError::Corrupt(..) => SQLITE_CORRUPT,
-        LimboError::NotADB => SQLITE_NOTADB,
+        ZefirError::Corrupt(..) => SQLITE_CORRUPT,
+        ZefirError::NotADB => SQLITE_NOTADB,
         // A Raise is a RAISE(ABORT | FAIL | ROLLBACK) error, and SQLite
         // reports it as SQLITE_CONSTRAINT.
-        LimboError::ForeignKeyConstraint(_) | LimboError::Raise(..) => SQLITE_CONSTRAINT,
+        ZefirError::ForeignKeyConstraint(_) | ZefirError::Raise(..) => SQLITE_CONSTRAINT,
         err if err.is_constraint_failure() => SQLITE_CONSTRAINT,
-        LimboError::DatatypeMismatch => SQLITE_MISMATCH,
-        LimboError::DatabaseFull | LimboError::SequenceExhausted(_) => SQLITE_FULL,
-        LimboError::TableLocked => SQLITE_LOCKED,
-        LimboError::ReadOnly => SQLITE_READONLY,
-        LimboError::Busy => SQLITE_BUSY,
+        ZefirError::DatatypeMismatch => SQLITE_MISMATCH,
+        ZefirError::DatabaseFull | ZefirError::SequenceExhausted(_) => SQLITE_FULL,
+        ZefirError::TableLocked => SQLITE_LOCKED,
+        ZefirError::ReadOnly => SQLITE_READONLY,
+        ZefirError::Busy => SQLITE_BUSY,
         // SQLite reports operations on an expired blob handle (its row's table was
         // written after sqlite3_blob_open) as SQLITE_ABORT.
-        LimboError::BlobHandleExpired => SQLITE_ABORT,
+        ZefirError::BlobHandleExpired => SQLITE_ABORT,
         // SQLite reports its "SQL statements in progress" rejections as
         // error-class SQLITE_BUSY (vdbe.c, OP_AutoCommit / OP_Savepoint).
-        LimboError::StatementsInProgress(_) => SQLITE_BUSY,
-        LimboError::SchemaUpdated | LimboError::SchemaConflict => SQLITE_SCHEMA,
+        ZefirError::StatementsInProgress(_) => SQLITE_BUSY,
+        ZefirError::SchemaUpdated | ZefirError::SchemaConflict => SQLITE_SCHEMA,
         _ => SQLITE_ERROR,
     }
 }
 
-fn handle_limbo_err(err: LimboError, container: *mut *mut ffi::c_char) -> i32 {
-    let code = limbo_err_code(&err);
+fn handle_zefirdb_err(err: ZefirError, container: *mut *mut ffi::c_char) -> i32 {
+    let code = zefirdb_err_code(&err);
     if !container.is_null() {
         let err_msg = format!("{err}");
         unsafe { *container = CString::new(err_msg).unwrap().into_raw() };
@@ -3821,9 +3825,9 @@ fn handle_limbo_err(err: LimboError, container: *mut *mut ffi::c_char) -> i32 {
     code
 }
 
-/// Store a LimboError on the database handle, returning the SQLite error code.
-unsafe fn set_db_err(db: &mut sqlite3Inner, err: LimboError) -> i32 {
-    set_db_err_msg(db, limbo_err_code(&err), &format!("{err}"))
+/// Store a ZefirError on the database handle, returning the SQLite error code.
+unsafe fn set_db_err(db: &mut sqlite3Inner, err: ZefirError) -> i32 {
+    set_db_err_msg(db, zefirdb_err_code(&err), &format!("{err}"))
 }
 
 unsafe fn set_db_err_msg(db: &mut sqlite3Inner, code: i32, err_msg: &str) -> i32 {
@@ -3842,25 +3846,25 @@ fn set_db_err_code(db: &mut sqlite3Inner, code: i32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use turso_core::SessionRole;
+    use zefirdb_core::SessionRole;
 
     #[test]
     fn structured_constraint_errors_keep_sqlite_codes() {
         for kind in [
-            turso_core::ConstraintKind::PrimaryKey,
-            turso_core::ConstraintKind::Unique,
-            turso_core::ConstraintKind::ForeignKey,
-            turso_core::ConstraintKind::NotNull,
-            turso_core::ConstraintKind::Check,
-            turso_core::ConstraintKind::Trigger,
-            turso_core::ConstraintKind::Datatype,
-            turso_core::ConstraintKind::Other,
+            zefirdb_core::ConstraintKind::PrimaryKey,
+            zefirdb_core::ConstraintKind::Unique,
+            zefirdb_core::ConstraintKind::ForeignKey,
+            zefirdb_core::ConstraintKind::NotNull,
+            zefirdb_core::ConstraintKind::Check,
+            zefirdb_core::ConstraintKind::Trigger,
+            zefirdb_core::ConstraintKind::Datatype,
+            zefirdb_core::ConstraintKind::Other,
         ] {
-            let error = turso_core::LimboError::ConstraintViolation(Box::new(
-                turso_core::ConstraintViolation::new(kind, "constraint message".to_string()),
+            let error = zefirdb_core::ZefirError::ConstraintViolation(Box::new(
+                zefirdb_core::ConstraintViolation::new(kind, "constraint message".to_string()),
             ));
             assert_eq!(
-                super::limbo_err_code(&error),
+                super::zefirdb_err_code(&error),
                 super::SQLITE_CONSTRAINT,
                 "{kind:?}"
             );
@@ -4583,13 +4587,13 @@ mod tests {
     #[test]
     fn test_database_readonly_reports_each_attached_database() {
         let dir = tempfile::tempdir().unwrap();
-        let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let open = |name: &str| {
             let path = dir.path().join(name);
-            let database = turso_core::Database::open_file_with_flags(
+            let database = zefirdb_core::Database::open_file_with_flags(
                 io.clone(),
                 path.to_str().unwrap(),
-                turso_core::OpenFlags::default(),
+                zefirdb_core::OpenFlags::default(),
                 DatabaseOpts::new().with_attach(true),
                 None,
                 Arc::new(SqliteDialect),

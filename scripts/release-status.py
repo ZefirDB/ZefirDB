@@ -57,7 +57,7 @@ def get_linked_prs(issue_numbers):
             f"}}"
             for n in chunk
         )
-        query = f'{{ repository(owner: "tursodatabase", name: "turso") {{ {fields} }} }}'
+        query = f'{{ repository(owner: "ZefirDB", name: "zefirdb") {{ {fields} }} }}'
         proc = subprocess.run(
             ["gh", "api", "graphql", "-f", f"query={query}"],
             capture_output=True, text=True
@@ -218,7 +218,7 @@ def main():
     # Build header (main message)
     header_lines = []
     today = date.today().isoformat()
-    header_lines.append(f"*Turso Release Status: {args.milestone}* ({today})")
+    header_lines.append(f"*ZefirDB Release Status: {args.milestone}* ({today})")
     header_lines.append(f"{progress_bar} {pct}%")
     header_lines.append("")
     header_lines.append(f":large_green_square: Closed: {n_closed}")

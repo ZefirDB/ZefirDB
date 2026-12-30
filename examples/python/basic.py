@@ -1,7 +1,7 @@
-import turso
+import zefirdb
 
 # Use the context manager to automatically close the connection
-with turso.connect("sqlite.db") as con:
+with zefirdb.connect("sqlite.db") as con:
     cur = con.cursor()
     cur.execute("""
             CREATE TABLE IF NOT EXISTS users (

@@ -1,5 +1,5 @@
 use crate::assertions::{AssertColumn, Cell};
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use asserting::prelude::*;
 use core_tester::common::sqlite_exec_rows;
 use rusqlite::types::Value;
@@ -24,7 +24,7 @@ fn value_as_text(value: &Value) -> Option<&str> {
 fn hash_join_materialization_preserves_left_join_correlation() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let schema = [
         "CREATE TABLE test_table1(id INTEGER PRIMARY KEY, a, b, c, d)",
@@ -33,7 +33,7 @@ fn hash_join_materialization_preserves_left_join_correlation() {
         "CREATE TABLE test_table4(id INTEGER PRIMARY KEY, a, b, c, d)",
     ];
     for stmt in &schema {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
     }
 
     let inserts = [
@@ -43,12 +43,12 @@ fn hash_join_materialization_preserves_left_join_correlation() {
         "INSERT INTO test_table4 SELECT value, value%10, value%20, value%30, value%40 FROM generate_series(1,10)",
     ];
     for stmt in &inserts {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
     }
 
     let query = "SELECT sub.a, test_table2.id, test_table3.id, test_table4.id\nFROM (SELECT * FROM test_table1) sub\nLEFT JOIN test_table2 ON sub.c = test_table2.c\nJOIN test_table3 ON test_table2.a = test_table3.a\nJOIN test_table4 ON test_table3.b = test_table4.b AND test_table3.d = test_table4.d\nORDER BY 1,2,3,4";
 
-    let rows = limbo_exec_rows(&conn, query);
+    let rows = zefirdb_exec_rows(&conn, query);
     let expected: Vec<Vec<Value>> = vec![
         vec![
             Value::Integer(0),
@@ -120,7 +120,7 @@ fn hash_join_materialization_preserves_left_join_correlation() {
 fn hash_join_materialization_does_not_read_unrewound_probe_cursor() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let schema = [
         "CREATE TABLE test_table1(id INTEGER PRIMARY KEY, a, b, c, d)",
@@ -129,7 +129,7 @@ fn hash_join_materialization_does_not_read_unrewound_probe_cursor() {
         "CREATE TABLE test_table4(id INTEGER PRIMARY KEY, a, b, c, d)",
     ];
     for stmt in &schema {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
     }
 
     let inserts = [
@@ -139,12 +139,12 @@ fn hash_join_materialization_does_not_read_unrewound_probe_cursor() {
         "INSERT INTO test_table4 SELECT value, value%10, value%20, value%30, value%40 FROM generate_series(1,200)",
     ];
     for stmt in &inserts {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
     }
 
     let query = "SELECT sub.a, test_table2.id, test_table3.id, test_table4.id\nFROM (SELECT * FROM test_table1) sub\nLEFT JOIN test_table2 ON sub.c = test_table2.c\nJOIN test_table3 ON test_table2.a = test_table3.a\nJOIN test_table4 ON test_table3.b = test_table4.b AND test_table3.d = test_table4.d\nLIMIT 5";
 
-    let explain_rows = limbo_exec_rows(&conn, &format!("EXPLAIN {query}"));
+    let explain_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN {query}"));
 
     let mut test_table3_cursor_id = None;
     for row in &explain_rows {
@@ -206,7 +206,7 @@ fn hash_join_preserves_join_predicates_after_outer_join_conversion() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
     let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let schema = [
         "CREATE TABLE t1(id INTEGER PRIMARY KEY, a INT, b INT, c INT, d INT)",
         "CREATE TABLE t2(id INTEGER PRIMARY KEY, a INT, b INT, c INT, d INT)",
@@ -214,7 +214,7 @@ fn hash_join_preserves_join_predicates_after_outer_join_conversion() {
         "CREATE TABLE t4(id INTEGER PRIMARY KEY, a INT, b INT, c INT, d INT)",
     ];
     for stmt in &schema {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
         sqlite_conn.execute(stmt, []).unwrap();
     }
 
@@ -262,9 +262,9 @@ fn hash_join_preserves_join_predicates_after_outer_join_conversion() {
     sqlite_conn.execute("COMMIT", []).unwrap();
 
     // This test covers the hash-join rewrite, so use estimates that select that path.
-    limbo_exec_rows(&conn, "ANALYZE");
-    limbo_exec_rows(&conn, "DELETE FROM sqlite_stat1");
-    limbo_exec_rows(
+    zefirdb_exec_rows(&conn, "ANALYZE");
+    zefirdb_exec_rows(&conn, "DELETE FROM sqlite_stat1");
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO sqlite_stat1(tbl, idx, stat) VALUES
             ('t1', NULL, '3'),
@@ -272,7 +272,7 @@ fn hash_join_preserves_join_predicates_after_outer_join_conversion() {
             ('t3', NULL, '3'),
             ('t4', NULL, '3')",
     );
-    limbo_exec_rows(&conn, "ANALYZE sqlite_schema");
+    zefirdb_exec_rows(&conn, "ANALYZE sqlite_schema");
 
     let query = "SELECT t1.id, t2.id, t3.id, sub_t4.a \
 FROM t1 \
@@ -283,15 +283,15 @@ LEFT JOIN (SELECT a, sum(b) AS sum_b, max(c) AS max_c, count(*) AS cnt FROM t4 G
 WHERE t1.c IS NOT NULL AND sub_t4.a = 15 \
 ORDER BY t1.id, t2.id, t3.id, sub_t4.a LIMIT 50";
 
-    assert_that!(limbo_exec_rows(&conn, &format!("EXPLAIN {query}")))
+    assert_that!(zefirdb_exec_rows(&conn, &format!("EXPLAIN {query}")))
         .named("opcodes of the join")
         .column(1)
         .contains_any_of([Cell::from("HashBuild"), Cell::from("HashProbe")]);
 
     let sqlite_rows = sqlite_exec_rows(&sqlite_conn, query);
-    let limbo_rows = limbo_exec_rows(&conn, query);
+    let zefirdb_rows = zefirdb_exec_rows(&conn, query);
     assert_eq!(
-        sqlite_rows, limbo_rows,
+        sqlite_rows, zefirdb_rows,
         "Mismatch after outer join conversion with hash join materialization"
     );
 }
@@ -310,7 +310,7 @@ fn hash_join_unmatched_rows_apply_payload_backed_predicates() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
     let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let schema = [
         "CREATE TABLE t1(id INTEGER PRIMARY KEY, c INT, d INT)",
         "CREATE TABLE t2(id INTEGER PRIMARY KEY, c INT, d INT)",
@@ -318,7 +318,7 @@ fn hash_join_unmatched_rows_apply_payload_backed_predicates() {
         "CREATE TABLE t4(id INTEGER PRIMARY KEY, c INT, d INT)",
     ];
     for stmt in &schema {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
         sqlite_conn.execute(stmt, []).unwrap();
     }
 
@@ -349,7 +349,7 @@ fn hash_join_unmatched_rows_apply_payload_backed_predicates() {
     }
     conn.execute("COMMIT").unwrap();
     sqlite_conn.execute("COMMIT", []).unwrap();
-    limbo_exec_rows(&conn, "ANALYZE");
+    zefirdb_exec_rows(&conn, "ANALYZE");
 
     for predicate in [
         "t3.d IS t4.d",
@@ -363,13 +363,13 @@ LEFT JOIN t3 ON t2.c = t3.c \
 JOIN t4 ON {predicate}"
         );
 
-        assert_that!(limbo_exec_rows(&conn, &format!("EXPLAIN {query}")))
+        assert_that!(zefirdb_exec_rows(&conn, &format!("EXPLAIN {query}")))
             .named(format!("opcodes of the join on `{predicate}`"))
             .column(1)
             .contains(Cell::from("HashScanUnmatched"));
 
         let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
-        assert_that!(limbo_exec_rows(&conn, &query))
+        assert_that!(zefirdb_exec_rows(&conn, &query))
             .named(format!("rows for `{predicate}`"))
             .is_equal_to(sqlite_rows.clone());
         // Guard against the comparison passing because both sides return nothing.
@@ -391,38 +391,38 @@ JOIN t4 ON {predicate}"
 fn hash_join_build_filter_runs_once_not_per_probe_match() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         &conn,
         "CREATE TABLE build_side(id INTEGER PRIMARY KEY, k INTEGER, name TEXT)",
     );
-    limbo_exec_rows(&conn, "CREATE TABLE probe_side(k INTEGER, v INTEGER)");
-    limbo_exec_rows(
+    zefirdb_exec_rows(&conn, "CREATE TABLE probe_side(k INTEGER, v INTEGER)");
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO build_side VALUES (1, 10, 'keep'), (2, 20, 'drop'), (3, 30, 'keep')",
     );
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO build_side
          SELECT value + 3, value + 1000, 'drop' FROM generate_series(1, 97)",
     );
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO probe_side VALUES (10, 100), (20, 200), (30, 300), (30, 301)",
     );
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO probe_side
          SELECT value + 10000, value + 10000 FROM generate_series(1, 996)",
     );
-    limbo_exec_rows(&conn, "ANALYZE");
+    zefirdb_exec_rows(&conn, "ANALYZE");
 
     let query = "SELECT probe_side.v FROM build_side \
 JOIN probe_side ON probe_side.k = build_side.k \
 WHERE build_side.name = 'keep' ORDER BY probe_side.v";
 
-    let explain_rows = limbo_exec_rows(&conn, &format!("EXPLAIN {query}"));
+    let explain_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN {query}"));
     let opcode_count = |opcode: &str| {
         explain_rows
             .iter()
@@ -442,7 +442,7 @@ WHERE build_side.name = 'keep' ORDER BY probe_side.v";
         "build-side filter must be evaluated once, during the hash build"
     );
 
-    let rows = limbo_exec_rows(&conn, query);
+    let rows = zefirdb_exec_rows(&conn, query);
     let expected: Vec<Vec<Value>> = vec![
         vec![Value::Integer(100)],
         vec![Value::Integer(300)],
@@ -469,10 +469,10 @@ fn hash_join_payload_reads_sqlite_stored_real_as_real() -> anyhow::Result<()> {
         ))?;
 
         let tmp_db = TempDatabase::new_with_existent(&db_path);
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         let join = "SELECT r.a, typeof(r.a), r.a/2 FROM r JOIN u ON u.y = r.b";
-        let explain_rows = limbo_exec_rows(&conn, &format!("EXPLAIN {join}"));
+        let explain_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN {join}"));
         assert!(
             explain_rows
                 .iter()
@@ -485,14 +485,14 @@ fn hash_join_payload_reads_sqlite_stored_real_as_real() -> anyhow::Result<()> {
             Value::Text("real".to_string()),
             Value::Real(1.5),
         ]];
-        assert_eq!(limbo_exec_rows(&conn, join), expected, "{strict}");
+        assert_eq!(zefirdb_exec_rows(&conn, join), expected, "{strict}");
         assert_eq!(
-            limbo_exec_rows(&conn, "SELECT r.a, typeof(r.a), r.a/2 FROM r"),
+            zefirdb_exec_rows(&conn, "SELECT r.a, typeof(r.a), r.a/2 FROM r"),
             expected,
             "{strict}"
         );
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &conn,
                 "SELECT r.a, typeof(r.a) FROM r LEFT JOIN u ON u.y = r.b"
             ),
@@ -500,9 +500,9 @@ fn hash_join_payload_reads_sqlite_stored_real_as_real() -> anyhow::Result<()> {
             "{strict}"
         );
 
-        limbo_exec_rows(&conn, "INSERT INTO x SELECT r.a FROM r JOIN u ON u.y = r.b");
+        zefirdb_exec_rows(&conn, "INSERT INTO x SELECT r.a FROM r JOIN u ON u.y = r.b");
         assert_eq!(
-            limbo_exec_rows(&conn, "SELECT v, typeof(v) FROM x"),
+            zefirdb_exec_rows(&conn, "SELECT v, typeof(v) FROM x"),
             vec![vec![Value::Real(3.0), Value::Text("real".to_string())]],
             "{strict}"
         );

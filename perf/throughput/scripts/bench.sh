@@ -35,7 +35,7 @@ BATCH_SIZE=${BATCH_SIZE:-100}
 CHECKPOINTER=${CHECKPOINTER:-1000}
 DURATION=${DURATION:-30}
 WARMUP=${WARMUP:-3}
-# off makes every Turso transaction write and sync the logical log on its
+# off makes every ZefirDB transaction write and sync the logical log on its
 # own instead of sharing a sync with the transactions committing next to it.
 GROUP_COMMIT=${GROUP_COMMIT:-on}
 case "$GROUP_COMMIT" in
@@ -65,7 +65,7 @@ for run in $(seq 1 "$REPEATS"); do
     order="$(echo "$CONNS" | tr ' ' '\n' | tac | tr '\n' ' ')"
   fi
   for conns in $order; do
-    for engine in sqlite turso; do
+    for engine in sqlite zefirdb; do
       sync
       sudo fstrim "$MOUNT"
       sleep "$IDLE"
@@ -84,4 +84,4 @@ for run in $(seq 1 "$REPEATS"); do
 done
 rm -f "$status"
 
-echo "wrote $OUT/{sqlite,turso}-c<connections>-r<run>{,-result,-timeline,-checkpoints}.csv; database files are under $DB_DIR" >&2
+echo "wrote $OUT/{sqlite,zefirdb}-c<connections>-r<run>{,-result,-timeline,-checkpoints}.csv; database files are under $DB_DIR" >&2

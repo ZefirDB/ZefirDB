@@ -160,16 +160,16 @@ class Database {
       return (...bindParameters) => {
         // Called inside a transaction, run as a savepoint, as better-sqlite3 does.
         const nested = db.inTransaction;
-        db.exec(nested ? "SAVEPOINT turso_compat_txn" : "BEGIN " + mode);
+        db.exec(nested ? "SAVEPOINT zefirdb_compat_txn" : "BEGIN " + mode);
         try {
           const result = fn(...bindParameters);
-          db.exec(nested ? "RELEASE turso_compat_txn" : "COMMIT");
+          db.exec(nested ? "RELEASE zefirdb_compat_txn" : "COMMIT");
           return result;
         } catch (err) {
           if (db.inTransaction) {
             if (nested) {
-              db.exec("ROLLBACK TO turso_compat_txn");
-              db.exec("RELEASE turso_compat_txn");
+              db.exec("ROLLBACK TO zefirdb_compat_txn");
+              db.exec("RELEASE zefirdb_compat_txn");
             } else {
               db.exec("ROLLBACK");
             }

@@ -172,7 +172,7 @@ export class SlackClient {
 				"type": "section",
 				"text": {
 					"type": "mrkdwn",
-					"text": `*See open issues:*\n<https://github.com/tursodatabase/turso/issues?q=is%3Aissue%20state%3Aopen%20sqlancer%20author%3Aapp%2Fturso-github-handyman|Open SQLancer issues>`
+					"text": `*See open issues:*\n<https://github.com/ZefirDB/ZefirDB/issues?q=is%3Aissue%20state%3Aopen%20sqlancer%20author%3Aapp%2Fzefirdb-github-handyman|Open SQLancer issues>`
 				}
 			},
 			{

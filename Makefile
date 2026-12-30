@@ -6,7 +6,7 @@ UNAME_S := $(shell uname -s)
 MINIMUM_TCL_VERSION := 8.6
 
 # Executable used to execute the compatibility tests.
-SQLITE_EXEC ?= scripts/limbo-sqlite3
+SQLITE_EXEC ?= scripts/zefirdb-sqlite3
 RUST_LOG := off
 
 all: check-rust-version build 
@@ -47,16 +47,16 @@ build: check-rust-version
 	cargo build
 .PHONY: build
 
-turso-c:
+zefirdb-c:
 	cargo cbuild
-.PHONY: turso-c
+.PHONY: zefirdb-c
 
 uv-sync:
 	uv sync --all-packages
 .PHONE: uv-sync
 
 uv-sync-test:
-	uv sync --all-extras --dev --package turso_test
+	uv sync --all-extras --dev --package zefirdb_test
 .PHONE: uv-sync
 
 test: test-without-sqltest test-sqltest test-sqltest-js test-sqltest-cli
@@ -84,11 +84,11 @@ test-sqltest-cli:
 .PHONY: test-sqltest-cli
 
 test-extensions: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) uv run --package turso_test test-extensions
+	RUST_LOG=$(RUST_LOG) uv run --package zefirdb_test test-extensions
 .PHONY: test-extensions
 
 test-shell: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-shell
+	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-shell
 .PHONY: test-shell
 
 test-compat: check-tcl-version
@@ -112,41 +112,41 @@ test-fuzz:
 .PHONY: test-fuzz
 
 test-sqlite3: reset-db
-	cargo test -p turso_sqlite3 --test compat -- --test-threads=1
+	cargo test -p zefirdb_sqlite3 --test compat -- --test-threads=1
 	./scripts/clone_test_db.sh
-	cargo test -p turso_sqlite3 --test compat --features sqlite3 -- --test-threads=1
+	cargo test -p zefirdb_sqlite3 --test compat --features sqlite3 -- --test-threads=1
 .PHONY: test-sqlite3
 
 test-memory: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-memory
+	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-memory
 .PHONY: test-memory
 
 test-write: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-write
+	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-write
 .PHONY: test-write
 
 test-update: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-update
+	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-update
 .PHONY: test-update
 
-# Turso applies a column's collation to expressions built from the column,
+# ZefirDB applies a column's collation to expressions built from the column,
 # e.g. GROUP BY (d || '') or ORDER BY (c || ''), where SQLite uses BINARY,
-# so two of these tests fail against Turso (#8722, #9869). Run them only
+# so two of these tests fail against ZefirDB (#8722, #9869). Run them only
 # against other shells until that is fixed.
 test-collate: build uv-sync-test
-	@if [ "$(SQLITE_EXEC)" != "scripts/limbo-sqlite3" ]; then \
-		RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-collate; \
+	@if [ "$(SQLITE_EXEC)" != "scripts/zefirdb-sqlite3" ]; then \
+		RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-collate; \
 	else \
-		echo "Skipping test-collate: Turso applies a column's collation to expressions like (d || ''); SQLite uses BINARY"; \
+		echo "Skipping test-collate: ZefirDB applies a column's collation to expressions like (d || ''); SQLite uses BINARY"; \
 	fi
 .PHONY: test-collate
 
 test-constraint: build uv-sync-test
-	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package turso_test test-constraint
+	RUST_LOG=$(RUST_LOG) SQLITE_EXEC=$(SQLITE_EXEC) uv run --package zefirdb_test test-constraint
 .PHONY: test-constraint
 
 test-multiprocess:
-	cargo run --release -p turso_whopper -- --mode fast --multiprocess --connections-per-process 4 --processes 4 --kill-probability 0.01
+	cargo run --release -p zefirdb_whopper -- --mode fast --multiprocess --connections-per-process 4 --processes 4 --kill-probability 0.01
 .PHONY: test-multiprocess
 
 WHOPPER_ARGS ?=
@@ -157,17 +157,17 @@ whopper-coverage:
 .PHONY: whopper-coverage
 
 bench-vfs: uv-sync-test build-release
-	RUST_LOG=$(RUST_LOG) uv run --package turso_test bench-vfs "$(SQL)" "$(N)"
+	RUST_LOG=$(RUST_LOG) uv run --package zefirdb_test bench-vfs "$(SQL)" "$(N)"
 
 bench-sqlite: uv-sync-test build-release
-	RUST_LOG=$(RUST_LOG) uv run --package turso_test bench-sqlite "$(VFS)" "$(SQL)" "$(N)"
+	RUST_LOG=$(RUST_LOG) uv run --package zefirdb_test bench-sqlite "$(VFS)" "$(SQL)" "$(N)"
 
 clickbench:
 	./perf/clickbench/benchmark.sh
 .PHONY: clickbench
 
 build-release: check-rust-version
-	cargo build --bin tursodb --release --features=tracing_release
+	cargo build --bin zefirdb --release --features=tracing_release
 
 bench-exclude-tpc-h:
 	@benchmarks=$$(cargo bench --bench 2>&1 | grep -A 1000 '^Available bench targets:' | grep -v '^Available bench targets:' | grep -v '^ *$$' | grep -v 'tpc_h_benchmark' | xargs -I {} printf -- "--bench %s " {}); \
@@ -194,10 +194,10 @@ codspeed-build-bench-exclude-tpc-h:
 .PHONY: codspeed-build-bench-exclude-tpc-h
 
 docker-cli-build:
-	docker build -f Dockerfile.cli -t turso-cli .
+	docker build -f Dockerfile.cli -t zefirdb-cli .
 
 docker-cli-run:
-	docker run -it -v ./:/app turso-cli
+	docker run -it -v ./:/app zefirdb-cli
 
 bench-tpc-c:
 	@cd perf/tpc-c && ./run_bench.sh
@@ -242,10 +242,10 @@ endif
 
 sim-schema: 
 	mkdir -p  simulator/configs/custom
-	cargo run -p limbo_sim -- print-schema > simulator/configs/custom/profile-schema.json
+	cargo run -p zefirdb_sim -- print-schema > simulator/configs/custom/profile-schema.json
 
 test-shuttle:
-	RUSTFLAGS='--cfg tokio_unstable --cfg shuttle' cargo nextest run --profile shuttle --package turso_core --features io_uring
+	RUSTFLAGS='--cfg tokio_unstable --cfg shuttle' cargo nextest run --profile shuttle --package zefirdb-core --features io_uring
 
 test-loom:
-	RUSTFLAGS='--cfg tokio_unstable --cfg loom' cargo nextest run --profile loom --package turso_core
+	RUSTFLAGS='--cfg tokio_unstable --cfg loom' cargo nextest run --profile loom --package zefirdb-core

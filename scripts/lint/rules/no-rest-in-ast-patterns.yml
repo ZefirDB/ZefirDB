@@ -9,7 +9,7 @@ language: rust
 severity: error
 message: "List every field of this ast::Expr/ast::Stmt variant; do not use rest or wildcard field patterns."
 files:
-  - core/translate/**
+  - crates/zefirdb-core/translate/**
 rule:
   all:
     - not:

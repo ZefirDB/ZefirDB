@@ -269,7 +269,7 @@ function waitForWorkerResponse(worker: Worker, id: number, timeoutMs: number = 3
     let waitResolve, waitReject;
     let settled = false;
     const callback = msg => {
-        if (msg.data.__turso__ && msg.data.id == id) {
+        if (msg.data.__zefirdb__ && msg.data.id == id) {
             settled = true;
             clearTimeout(stallTimer);
             if (msg.data.error != null) {
@@ -285,7 +285,7 @@ function waitForWorkerResponse(worker: Worker, id: number, timeoutMs: number = 3
         if (!settled) {
             settled = true;
             cleanup();
-            waitReject(new Error(`[turso:worker] request id=${id} timed out after ${timeoutMs}ms`));
+            waitReject(new Error(`[zefirdb:worker] request id=${id} timed out after ${timeoutMs}ms`));
         }
     }, timeoutMs);
 
@@ -301,7 +301,7 @@ function readFileAtWorker(worker: Worker, handle: number, ptr: number, len: numb
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "read_async", handle: handle, ptr: ptr, len: len, offset: offset, id: currentId });
+    worker.postMessage({ __zefirdb__: "read_async", handle: handle, ptr: ptr, len: len, offset: offset, id: currentId });
     return promise;
 }
 
@@ -309,7 +309,7 @@ function writeFileAtWorker(worker: Worker, handle: number, ptr: number, len: num
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "write_async", handle: handle, ptr: ptr, len: len, offset: offset, id: currentId });
+    worker.postMessage({ __zefirdb__: "write_async", handle: handle, ptr: ptr, len: len, offset: offset, id: currentId });
     return promise;
 }
 
@@ -317,7 +317,7 @@ function syncFileAtWorker(worker: Worker, handle: number) {
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "sync_async", handle: handle, id: currentId });
+    worker.postMessage({ __zefirdb__: "sync_async", handle: handle, id: currentId });
     return promise;
 }
 
@@ -325,7 +325,7 @@ function truncateFileAtWorker(worker: Worker, handle: number, len: number) {
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "truncate_async", handle: handle, len: len, id: currentId });
+    worker.postMessage({ __zefirdb__: "truncate_async", handle: handle, len: len, id: currentId });
     return promise;
 }
 
@@ -333,7 +333,7 @@ function registerFileAtWorker(worker: Worker, path: string): Promise<void> {
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "register", path: path, id: currentId });
+    worker.postMessage({ __zefirdb__: "register", path: path, id: currentId });
     return promise;
 }
 
@@ -341,7 +341,7 @@ function unregisterFileAtWorker(worker: Worker, path: string): Promise<void> {
     workerRequestId += 1;
     const currentId = workerRequestId;
     const promise = waitForWorkerResponse(worker, currentId);
-    worker.postMessage({ __turso__: "unregister", path: path, id: currentId });
+    worker.postMessage({ __zefirdb__: "unregister", path: path, id: currentId });
     return promise;
 }
 
@@ -383,34 +383,34 @@ function setupWebWorker() {
     })
 
     globalThis.onmessage = async function (e) {
-        if (e.data.__turso__ == 'register') {
+        if (e.data.__zefirdb__ == 'register') {
             try {
                 await opfs.registerFile(e.data.path);
-                self.postMessage({ __turso__: true, id: e.data.id });
+                self.postMessage({ __zefirdb__: true, id: e.data.id });
             } catch (error) {
-                self.postMessage({ __turso__: true, id: e.data.id, error: error });
+                self.postMessage({ __zefirdb__: true, id: e.data.id, error: error });
             }
             return;
-        } else if (e.data.__turso__ == 'unregister') {
+        } else if (e.data.__zefirdb__ == 'unregister') {
             try {
                 await opfs.unregisterFile(e.data.path);
-                self.postMessage({ __turso__: true, id: e.data.id });
+                self.postMessage({ __zefirdb__: true, id: e.data.id });
             } catch (error) {
-                self.postMessage({ __turso__: true, id: e.data.id, error: error });
+                self.postMessage({ __zefirdb__: true, id: e.data.id, error: error });
             }
             return;
-        } else if (e.data.__turso__ == 'read_async') {
+        } else if (e.data.__zefirdb__ == 'read_async') {
             let result = opfs.read(e.data.handle, getUint8ArrayFromMemory(memory, e.data.ptr, e.data.len), e.data.offset);
-            self.postMessage({ __turso__: true, id: e.data.id, result: result });
-        } else if (e.data.__turso__ == 'write_async') {
+            self.postMessage({ __zefirdb__: true, id: e.data.id, result: result });
+        } else if (e.data.__zefirdb__ == 'write_async') {
             let result = opfs.write(e.data.handle, getUint8ArrayFromMemory(memory, e.data.ptr, e.data.len), e.data.offset);
-            self.postMessage({ __turso__: true, id: e.data.id, result: result });
-        } else if (e.data.__turso__ == 'sync_async') {
+            self.postMessage({ __zefirdb__: true, id: e.data.id, result: result });
+        } else if (e.data.__zefirdb__ == 'sync_async') {
             let result = opfs.sync(e.data.handle);
-            self.postMessage({ __turso__: true, id: e.data.id, result: result });
-        } else if (e.data.__turso__ == 'truncate_async') {
+            self.postMessage({ __zefirdb__: true, id: e.data.id, result: result });
+        } else if (e.data.__zefirdb__ == 'truncate_async') {
             let result = opfs.truncate(e.data.handle, e.data.len);
-            self.postMessage({ __turso__: true, id: e.data.id, result: result });
+            self.postMessage({ __zefirdb__: true, id: e.data.id, result: result });
         }
         handler.handle(e)
     }

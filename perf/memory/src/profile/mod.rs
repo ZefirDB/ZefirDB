@@ -28,7 +28,7 @@ pub enum Phase {
 /// A single unit of work the benchmark should execute.
 pub struct WorkItem {
     pub sql: String,
-    pub(crate) params: Vec<turso::Value>,
+    pub(crate) params: Vec<zefirdb::Value>,
 }
 
 /// Trait that workload profiles implement to generate SQL workloads.

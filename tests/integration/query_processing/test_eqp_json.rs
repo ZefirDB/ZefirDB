@@ -1,7 +1,7 @@
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use rusqlite::types::Value;
 use std::sync::Arc;
-use turso_core::Connection;
+use zefirdb_core::Connection;
 
 const SCHEMA: [&str; 2] = [
     "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)",
@@ -9,14 +9,14 @@ const SCHEMA: [&str; 2] = [
 ];
 
 fn connect_with_schema(tmp_db: &TempDatabase) -> Arc<Connection> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     for ddl in SCHEMA {
-        limbo_exec_rows(&conn, ddl);
+        zefirdb_exec_rows(&conn, ddl);
     }
     conn
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn format_json_statement_reports_one_text_column(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let conn = connect_with_schema(&tmp_db);
     let stmt = conn.prepare("EXPLAIN QUERY PLAN FORMAT=JSON SELECT 1")?;
@@ -26,14 +26,14 @@ fn format_json_statement_reports_one_text_column(tmp_db: TempDatabase) -> anyhow
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn join_access_nodes_report_cost_and_row_estimates(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let conn = connect_with_schema(&tmp_db);
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         &conn,
         "CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER, total INTEGER)",
     );
-    limbo_exec_rows(&conn, "CREATE INDEX idx_orders_user ON orders(user_id)");
+    zefirdb_exec_rows(&conn, "CREATE INDEX idx_orders_user ON orders(user_id)");
 
     let plan = explain_query_plan(
         &conn,
@@ -60,16 +60,16 @@ fn join_access_nodes_report_cost_and_row_estimates(tmp_db: TempDatabase) -> anyh
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn outer_join_null_test_estimates_unmatched_rows(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_parent_child_data(&conn, "CREATE INDEX child_parent ON child(parent_id)");
 
     let query = "SELECT parent.id
                  FROM parent
                  LEFT JOIN child ON child.parent_id = parent.id AND child.kind = 1
                  WHERE child.id IS NULL";
-    assert_eq!(limbo_exec_rows(&conn, query).len(), 90);
+    assert_eq!(zefirdb_exec_rows(&conn, query).len(), 90);
 
     let plan = explain_query_plan(&conn, query)?;
     let estimated_rows = final_output_rows(&plan);
@@ -80,11 +80,11 @@ fn outer_join_null_test_estimates_unmatched_rows(tmp_db: TempDatabase) -> anyhow
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn nullable_primary_key_null_test_keeps_matched_rows(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
-    limbo_exec_rows(&conn, "CREATE TABLE parent (id INTEGER PRIMARY KEY)");
-    limbo_exec_rows(
+    let conn = tmp_db.connect_zefirdb();
+    zefirdb_exec_rows(&conn, "CREATE TABLE parent (id INTEGER PRIMARY KEY)");
+    zefirdb_exec_rows(
         &conn,
         "CREATE TABLE child (
             key TEXT PRIMARY KEY,
@@ -92,13 +92,13 @@ fn nullable_primary_key_null_test_keeps_matched_rows(tmp_db: TempDatabase) -> an
             parent_id INTEGER
         )",
     );
-    limbo_exec_rows(&conn, "CREATE INDEX child_parent ON child(parent_id)");
-    limbo_exec_rows(&conn, "INSERT INTO parent VALUES (1), (2)");
-    limbo_exec_rows(
+    zefirdb_exec_rows(&conn, "CREATE INDEX child_parent ON child(parent_id)");
+    zefirdb_exec_rows(&conn, "INSERT INTO parent VALUES (1), (2)");
+    zefirdb_exec_rows(
         &conn,
         "INSERT INTO child VALUES (NULL, NULL, 1), ('two', 'two', 2)",
     );
-    limbo_exec_rows(&conn, "ANALYZE");
+    zefirdb_exec_rows(&conn, "ANALYZE");
 
     let primary_key_plan = explain_query_plan(
         &conn,
@@ -120,9 +120,9 @@ fn nullable_primary_key_null_test_keeps_matched_rows(tmp_db: TempDatabase) -> an
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn compound_join_lookup_estimates_its_constant_filter(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_parent_child_data(
         &conn,
         "CREATE INDEX child_parent_kind ON child(parent_id, kind)",
@@ -131,7 +131,7 @@ fn compound_join_lookup_estimates_its_constant_filter(tmp_db: TempDatabase) -> a
     let query = "SELECT parent.id
                  FROM parent CROSS JOIN child
                  WHERE child.parent_id = parent.id AND child.kind = 1";
-    assert_eq!(limbo_exec_rows(&conn, query).len(), 10);
+    assert_eq!(zefirdb_exec_rows(&conn, query).len(), 10);
 
     let plan = explain_query_plan(&conn, query)?;
     let child_estimate = plan["nodes"]
@@ -150,15 +150,15 @@ fn compound_join_lookup_estimates_its_constant_filter(tmp_db: TempDatabase) -> a
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn unavailable_duplicate_does_not_stop_a_compound_lookup(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
-    limbo_exec_rows(&conn, "CREATE TABLE first (a INTEGER, b INTEGER)");
-    limbo_exec_rows(&conn, "CREATE TABLE middle (x INTEGER, y INTEGER)");
-    limbo_exec_rows(&conn, "CREATE INDEX middle_xy ON middle(x, y)");
-    limbo_exec_rows(&conn, "CREATE TABLE last (z INTEGER)");
+    let conn = tmp_db.connect_zefirdb();
+    zefirdb_exec_rows(&conn, "CREATE TABLE first (a INTEGER, b INTEGER)");
+    zefirdb_exec_rows(&conn, "CREATE TABLE middle (x INTEGER, y INTEGER)");
+    zefirdb_exec_rows(&conn, "CREATE INDEX middle_xy ON middle(x, y)");
+    zefirdb_exec_rows(&conn, "CREATE TABLE last (z INTEGER)");
 
     let plan = explain_query_plan(
         &conn,
@@ -182,7 +182,7 @@ fn unavailable_duplicate_does_not_stop_a_compound_lookup(
 }
 
 fn explain_query_plan(conn: &Arc<Connection>, query: &str) -> anyhow::Result<serde_json::Value> {
-    let rows = limbo_exec_rows(conn, &format!("EXPLAIN QUERY PLAN FORMAT=JSON {query}"));
+    let rows = zefirdb_exec_rows(conn, &format!("EXPLAIN QUERY PLAN FORMAT=JSON {query}"));
     let Value::Text(plan) = &rows[0][0] else {
         panic!("query plan must be text");
     };
@@ -200,12 +200,12 @@ fn final_output_rows(plan: &serde_json::Value) -> f64 {
 }
 
 fn create_parent_child_data(conn: &Arc<Connection>, index_sql: &str) {
-    limbo_exec_rows(conn, "CREATE TABLE parent (id INTEGER PRIMARY KEY)");
-    limbo_exec_rows(
+    zefirdb_exec_rows(conn, "CREATE TABLE parent (id INTEGER PRIMARY KEY)");
+    zefirdb_exec_rows(
         conn,
         "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER, kind INTEGER)",
     );
-    limbo_exec_rows(conn, index_sql);
+    zefirdb_exec_rows(conn, index_sql);
 
     let parent_values = (1..=100)
         .map(|value| format!("({value})"))
@@ -218,7 +218,7 @@ fn create_parent_child_data(conn: &Arc<Connection>, index_sql: &str) {
         })
         .collect::<Vec<_>>()
         .join(",");
-    limbo_exec_rows(conn, &format!("INSERT INTO parent VALUES {parent_values}"));
-    limbo_exec_rows(conn, &format!("INSERT INTO child VALUES {child_values}"));
-    limbo_exec_rows(conn, "ANALYZE");
+    zefirdb_exec_rows(conn, &format!("INSERT INTO parent VALUES {parent_values}"));
+    zefirdb_exec_rows(conn, &format!("INSERT INTO child VALUES {child_values}"));
+    zefirdb_exec_rows(conn, "ANALYZE");
 }

@@ -1,2 +1,2 @@
-import { setupWebWorker } from "@tursodatabase/database-wasm-common";
+import { setupWebWorker } from "@zefirdb/wasm-common";
 setupWebWorker();

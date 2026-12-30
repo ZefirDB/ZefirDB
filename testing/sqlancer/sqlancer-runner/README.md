@@ -1,6 +1,6 @@
 # SQLancer ECS Runner
 
-Continuously runs [SQLancer](https://github.com/sqlancer/sqlancer) fuzzing against Turso to detect bugs and database corruption.
+Continuously runs [SQLancer](https://github.com/sqlancer/sqlancer) fuzzing against ZefirDB to detect bugs and database corruption.
 
 ## Features
 
@@ -58,18 +58,6 @@ Environment variables:
 | `MAX_OPEN_SQLANCER_ISSUES` | 10 | Max open issues before stopping |
 | `SLACK_BOT_TOKEN` | - | Slack bot token |
 | `SLACK_CHANNEL` | - | Slack channel for summaries |
-
-### GitHub Secrets Required
-
-- `LIMBO_SIM_AWS_REGION`: AWS region (e.g., `us-east-1`)
-- `SQLANCER_DEPLOYER_IAM_ROLE`: IAM role ARN for GitHub Actions
-- `SQLANCER_ECR_URL`: ECR registry URL
-
-### Trigger Build
-
-The GitHub workflow `.github/workflows/build-sqlancer.yml` builds and pushes the Docker image on:
-- Push to `main` (when relevant files change)
-- Manual trigger via `workflow_dispatch`
 
 ## Failure Types
 

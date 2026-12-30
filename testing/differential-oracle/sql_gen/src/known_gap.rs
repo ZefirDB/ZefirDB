@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use strum::IntoEnumIterator;
 
-/// A known difference between the engines: a bug or gap in Turso,
-/// or a SQLite behavior that Turso does not copy. The name of a
+/// A known difference between the engines: a bug or gap in ZefirDB,
+/// or a SQLite behavior that ZefirDB does not copy. The name of a
 /// variant parses into it, so that a command line can name a gap.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, strum::EnumIter, strum::EnumString,
@@ -26,12 +26,12 @@ pub enum KnownGap {
     /// and an immediate foreign key, so the generator gives all foreign keys
     /// of one table the same deferral mode.
     FailedStatementKeepsDeferredViolations,
-    /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
+    /// No issue yet, found by this fuzzer; SQLite's behavior, which ZefirDB
     /// does not copy: SQLite (3.50 and 3.54) can store an orphan that INSERT
     /// OR REPLACE, UPDATE OR REPLACE or an upsert's DO UPDATE writes, and,
     /// when a trigger writes the parent table, also an orphan that another
     /// write or a foreign key action writes. `PRAGMA foreign_key_check` then
-    /// reports the orphan. Turso checks the row and fails. It happens in two
+    /// reports the orphan. ZefirDB checks the row and fails. It happens in two
     /// ways.
     ///
     /// SQLite does not check a foreign key with an ON DELETE or ON UPDATE
@@ -89,12 +89,12 @@ pub enum KnownGap {
     /// fuzzer reads the tables that each body writes from the stored
     /// CREATE TRIGGER statement.
     ReplaceOrUpsertSkipsCheckInSqlite,
-    /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
+    /// No issue yet, found by this fuzzer; SQLite's behavior, which ZefirDB
     /// does not copy: when the parent key of a foreign key lists a column
     /// more than once, which a unique index such as `(c, c)` allows, SQLite
-    /// (3.54) compares only the first of the matching child columns. Turso
+    /// (3.54) compares only the first of the matching child columns. ZefirDB
     /// compares every column. So SQLite accepts the last INSERT of this
-    /// script, and Turso refuses it: `CREATE TABLE p (c INTEGER); CREATE
+    /// script, and ZefirDB refuses it: `CREATE TABLE p (c INTEGER); CREATE
     /// UNIQUE INDEX pi ON p (c, c); CREATE TABLE b (x, y, FOREIGN KEY (x, y)
     /// REFERENCES p (c, c)); INSERT INTO p VALUES (1); INSERT INTO b VALUES
     /// (1, 2);`. SQLite also matches such an index to a key that names the
@@ -106,17 +106,17 @@ pub enum KnownGap {
     /// match the parent key of a foreign key.
     RepeatedParentColumnChecksOneChildColumnInSqlite,
     /// No issue yet, found by this fuzzer; SQLite's behavior (3.50 and
-    /// 3.54), which Turso copies for INSERT but not for UPDATE. An UPDATE or
+    /// 3.54), which ZefirDB copies for INSERT but not for UPDATE. An UPDATE or
     /// an upsert's DO UPDATE writes a row whose key to its own table, through
     /// a UNIQUE index, equals the row's own parent key only after the
     /// affinity of the parent column, or only under its collation. SQLite
-    /// counts a violation, and Turso does not. `PRAGMA foreign_keys=ON;
+    /// counts a violation, and ZefirDB does not. `PRAGMA foreign_keys=ON;
     /// CREATE TABLE t (b INTEGER UNIQUE, d TEXT REFERENCES t(b)); INSERT
     /// INTO t VALUES (5, NULL); UPDATE t SET d = 5;` fails in SQLite and
-    /// passes in Turso. With a deferred key the difference shows at COMMIT:
+    /// passes in ZefirDB. With a deferred key the difference shows at COMMIT:
     /// `CREATE TABLE t (u INTEGER UNIQUE, r TEXT REFERENCES t(u) DEFERRABLE
     /// INITIALLY DEFERRED); BEGIN; INSERT INTO t VALUES (4, NULL); UPDATE t
-    /// SET r = 4; COMMIT;` fails in SQLite and commits in Turso. An INTEGER
+    /// SET r = 4; COMMIT;` fails in SQLite and commits in ZefirDB. An INTEGER
     /// child of a REAL parent shows it above 2^53: `CREATE TABLE r (b REAL
     /// UNIQUE, d INTEGER REFERENCES r(b)); INSERT INTO r VALUES
     /// (9007199254740992.0, NULL); UPDATE r SET d = 9007199254740993;`. A
@@ -126,10 +126,10 @@ pub enum KnownGap {
     /// checks the new key. The check first compares the new key with the
     /// row's own parent key (`fkLookupParent`), with `OP_Ne`, which applies
     /// no affinity and no collation. Then it looks for the key in the index
-    /// with the affinity applied, but the row's own entry is gone. Turso
+    /// with the affinity applied, but the row's own entry is gone. ZefirDB
     /// checks before it changes the index, so it finds the row's entry, as
     /// the documented rule and `PRAGMA foreign_key_check` of both engines
-    /// say. For INSERT, Turso copies SQLite on purpose: see the test
+    /// say. For INSERT, ZefirDB copies SQLite on purpose: see the test
     /// `fk-self-unique-parent-affinity-does-not-coerce-same-row-child` in
     /// `foreign_keys.sqltest`.
     ///
@@ -140,15 +140,15 @@ pub enum KnownGap {
     /// table that RENAME TO gives the name of the missing parent of its own
     /// key gets a key to itself; that is not avoided.
     SelfReferenceUpdateComparesOwnKeyWithoutAffinityInSqlite,
-    /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
-    /// does not copy because Turso's behavior is the correct one. Both
+    /// No issue yet, found by this fuzzer; SQLite's behavior, which ZefirDB
+    /// does not copy because ZefirDB's behavior is the correct one. Both
     /// engines count open foreign key violations: the statement has a
     /// counter for immediate keys, checked at the end of the statement, and
     /// the transaction has a counter for deferred keys, checked at COMMIT.
     /// In the DELETE that DROP TABLE runs, SQLite (3.54) subtracts one from
     /// the counter for each row whose key to a missing parent table is not
     /// NULL, even when the counter is zero (`pTo==0` in `sqlite3FkCheck`).
-    /// Turso subtracts only while the counter is above zero. The engines
+    /// ZefirDB subtracts only while the counter is above zero. The engines
     /// differ only when SQLite subtracts more than the statements counted,
     /// which needs orphan rows that no statement counted, such as rows
     /// written while foreign keys were off.
@@ -157,7 +157,7 @@ pub enum KnownGap {
     /// and the check after the DELETE fails with "FOREIGN KEY constraint
     /// failed". In this script, the self-reference `r` makes SQLite run the
     /// DELETE, and the only row of `t` is an orphan of `gone`, so the DELETE
-    /// removes a violation and causes none. SQLite fails the drop and Turso
+    /// removes a violation and causes none. SQLite fails the drop and ZefirDB
     /// drops the table: `CREATE TABLE t (id INTEGER PRIMARY KEY, r INTEGER
     /// REFERENCES t(id), m INTEGER REFERENCES gone(x)); PRAGMA
     /// foreign_keys=OFF; INSERT INTO t VALUES (1, NULL, 5); PRAGMA
@@ -171,7 +171,7 @@ pub enum KnownGap {
     /// DEFERRED); PRAGMA foreign_keys=OFF; INSERT INTO c VALUES (1), (2);
     /// PRAGMA foreign_keys=ON;`, the script `BEGIN; INSERT INTO d VALUES (7);
     /// DROP TABLE c; INSERT INTO d VALUES (8); COMMIT;` commits on SQLite and
-    /// fails on Turso. Then `PRAGMA foreign_key_check` reports the two rows
+    /// fails on ZefirDB. Then `PRAGMA foreign_key_check` reports the two rows
     /// of `d` on both engines. The script needs two rows in `c`: with one,
     /// the SQLite counter is 1 at COMMIT, and both engines fail.
     ///
@@ -183,20 +183,20 @@ pub enum KnownGap {
     /// table, or when a transaction is open: the generator does not track
     /// deferred violations, and they can be open only in a transaction.
     DropTableUndercountsMissingParentInSqlite,
-    /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
-    /// does not copy because Turso's behavior is the correct one. SQLite
+    /// No issue yet, found by this fuzzer; SQLite's behavior, which ZefirDB
+    /// does not copy because ZefirDB's behavior is the correct one. SQLite
     /// (3.54) counts the violations of immediate keys that statements cause
     /// while `PRAGMA defer_foreign_keys` is ON in a separate counter of the
     /// connection, `nDeferredImmCons`. Turning the pragma OFF sets the
     /// counter to zero, but ROLLBACK TO a savepoint that started while the
     /// pragma was ON gives it back its value from that time, and the pragma
-    /// stays OFF. Turso restores its count of deferred violations in the
+    /// stays OFF. ZefirDB restores its count of deferred violations in the
     /// same way, and COMMIT fails on both engines.
     ///
     /// Before COMMIT, the engines differ. With the pragma OFF, SQLite's
     /// check of immediate keys (`OP_FkIfZero` with P1=0) passes only when
     /// both the counter of the statement and `nDeferredImmCons` are zero,
-    /// and Turso's check reads only the counter of the statement. So in
+    /// and ZefirDB's check reads only the counter of the statement. So in
     /// SQLite:
     ///
     /// - The check after the DELETE that DROP TABLE runs fails, though the
@@ -209,29 +209,29 @@ pub enum KnownGap {
     /// CREATE TABLE c (x REFERENCES p); BEGIN; PRAGMA defer_foreign_keys=ON;
     /// INSERT INTO c VALUES (1); SAVEPOINT s; PRAGMA defer_foreign_keys=OFF;
     /// ROLLBACK TO s;`, `UPDATE c SET x = 2` passes in SQLite and fails in
-    /// Turso. In the same state, `CREATE TABLE q (id PRIMARY KEY); CREATE
+    /// ZefirDB. In the same state, `CREATE TABLE q (id PRIMARY KEY); CREATE
     /// TABLE r (y REFERENCES q); DROP TABLE q;` fails in SQLite and drops
-    /// `q` in Turso.
+    /// `q` in ZefirDB.
     ///
     /// Avoided by not writing ROLLBACK TO a savepoint that started while the
     /// pragma could be ON when the pragma is OFF: the generator does not
     /// track violations, so it cannot tell whether the counter is zero.
     RollbackToRestoresPragmaDeferredViolationsInSqlite,
-    /// No issue yet, found by this fuzzer; SQLite's behavior, which Turso
-    /// does not copy because Turso's behavior is the correct one. `PRAGMA
+    /// No issue yet, found by this fuzzer; SQLite's behavior, which ZefirDB
+    /// does not copy because ZefirDB's behavior is the correct one. `PRAGMA
     /// defer_foreign_keys=OFF` sets the counters of deferred violations to
     /// zero in both engines, also when the pragma is already OFF. The orphan
     /// rows stay, and no counter counts them. When a later statement removes
     /// such a row, SQLite (3.50 and 3.54) subtracts one from a counter that
     /// is not zero, so the counter can go below the number of open
-    /// violations, and COMMIT accepts orphans. Turso does not take a counter
+    /// violations, and COMMIT accepts orphans. ZefirDB does not take a counter
     /// below zero. After `PRAGMA foreign_keys=ON; CREATE TABLE p (id INTEGER
     /// PRIMARY KEY); CREATE TABLE k (id INTEGER PRIMARY KEY, x REFERENCES p
     /// DEFERRABLE INITIALLY DEFERRED); CREATE TABLE r (y REFERENCES k(id));
     /// CREATE TABLE c (z REFERENCES p);`, the script `BEGIN; INSERT INTO k
     /// VALUES (1, 5), (2, 6); PRAGMA defer_foreign_keys=OFF; PRAGMA
     /// defer_foreign_keys=ON; INSERT INTO c VALUES (7); DROP TABLE k; INSERT
-    /// INTO c VALUES (8); COMMIT;` commits on SQLite and fails on Turso. Then
+    /// INTO c VALUES (8); COMMIT;` commits on SQLite and fails on ZefirDB. Then
     /// `PRAGMA foreign_key_check` reports the two rows of `c` on SQLite.
     ///
     /// Avoided by not writing `PRAGMA defer_foreign_keys=OFF` while a
@@ -240,7 +240,7 @@ pub enum KnownGap {
     /// instead. This also keeps out the state that
     /// [`KnownGap::RollbackToRestoresPragmaDeferredViolationsInSqlite`]
     /// needs, so that gap shows only when this one is not avoided. It also
-    /// keeps out a Turso bug of the same state: before the fix, with the
+    /// keeps out a ZefirDB bug of the same state: before the fix, with the
     /// pragma ON, the DELETE of a forgotten orphan of an immediate key took
     /// back the count of a deferred key, and COMMIT accepted orphans. The
     /// `fk-defer-pragma-*-forgotten-*` and `fk-defer-pragma-*-uncounted-*`
@@ -248,7 +248,7 @@ pub enum KnownGap {
     RemovedForgottenOrphanUndercountsInSqlite,
     /// No issue needed: a bug of the SQLite that rusqlite bundles in this
     /// workspace (3.50.2), also in 3.50.4 and fixed by 3.54; SQLite 3.54 and
-    /// Turso agree. With foreign keys on, when the table that UPDATE OR
+    /// ZefirDB agree. With foreign keys on, when the table that UPDATE OR
     /// REPLACE writes is on either end of a foreign key, and REPLACE deletes
     /// a row for a conflict on one UNIQUE index, SQLite 3.50.2 can then fail
     /// on a UNIQUE index that comes after it, though no row conflicts there:
@@ -287,7 +287,7 @@ pub enum KnownGap {
     /// fails with an error that no such check raises, such as a STRICT type
     /// error or "datatype mismatch" for an INTEGER PRIMARY KEY, the rows
     /// that the statement inserted or updated before stay in the open
-    /// transaction. SQLite 3.54 and Turso undo them. For example, after
+    /// transaction. SQLite 3.54 and ZefirDB undo them. For example, after
     /// `CREATE TABLE t (a INTEGER PRIMARY KEY, b INTEGER) STRICT; INSERT
     /// INTO t VALUES (4, 1); BEGIN; INSERT INTO t VALUES (4, 8), (5, 1.5) ON
     /// CONFLICT (a) DO UPDATE SET b = excluded.b;`, the bundled SQLite has
@@ -301,7 +301,7 @@ pub enum KnownGap {
     UpsertKeepsEarlierRowsAfterErrorInBundledSqlite,
     /// No issue needed: a bug of the SQLite that rusqlite bundles in this
     /// workspace (3.50.2), fixed by SQLite check-in 5d9e5cddec (Git mirror
-    /// 61974281e434) and in 3.54; SQLite 3.54 and Turso agree. When a
+    /// 61974281e434) and in 3.54; SQLite 3.54 and ZefirDB agree. When a
     /// statement writes a new parent key while a counter of foreign key
     /// violations is not zero, SQLite looks for the child rows of the new
     /// key (`fkScanChildren`) with an index on the child column. With one
@@ -313,7 +313,7 @@ pub enum KnownGap {
     /// (x INTEGER REFERENCES p(b) DEFERRABLE INITIALLY DEFERRED); CREATE
     /// INDEX cx ON c(x); BEGIN; INSERT INTO c VALUES (99); INSERT INTO p
     /// VALUES (4, '5'); UPDATE p SET b = 1 RETURNING b, typeof(b);` returns
-    /// `1|integer` in SQLite 3.50.2, and `1|text` in Turso and SQLite 3.54.
+    /// `1|integer` in SQLite 3.50.2, and `1|text` in ZefirDB and SQLite 3.54.
     /// An INSERT of a parent row (`INSERT INTO p VALUES (4, 1) RETURNING b,
     /// typeof(b)` in place of the last two statements), the DO UPDATE of an
     /// upsert, and an AFTER INSERT or AFTER UPDATE trigger on `p` that reads
@@ -346,7 +346,7 @@ pub enum KnownGap {
     /// an immediate foreign key counts and hides the gap, except for the
     /// CASCADE and SET NULL actions of a key (see
     /// [`KnownGap::KeyActionMissesCountedChildInSqlite`]), so the
-    /// scripts below use deferred keys. Turso opens a statement journal for
+    /// scripts below use deferred keys. ZefirDB opens a statement journal for
     /// foreign keys, RETURNING and DO UPDATE, and undoes the row. With
     /// `PRAGMA foreign_keys=ON; CREATE TABLE p (id INTEGER PRIMARY KEY);`:
     ///
@@ -354,7 +354,7 @@ pub enum KnownGap {
     ///   DEFERRABLE INITIALLY DEFERRED) STRICT; BEGIN; INSERT INTO t VALUES
     ///   (1, NULL), ('x', NULL);` fails with "cannot store TEXT value in
     ///   INTEGER column t.b" in both engines, and then SQLite 3.50.2 and 3.54
-    ///   keep `1|`, and Turso keeps no row. A later row of an UPDATE shows it
+    ///   keep `1|`, and ZefirDB keeps no row. A later row of an UPDATE shows it
     ///   too.
     /// - A trigger body, after a statement of one row: `CREATE TABLE s (v
     ///   INTEGER) STRICT; CREATE TABLE c (x, k INTEGER REFERENCES p
@@ -403,7 +403,7 @@ pub enum KnownGap {
     /// ... SELECT now; a generator for one must keep the same rule. Delete
     /// the gap when the bundled SQLite is 3.55 or later.
     DatatypeErrorKeepsEarlierRowsInBundledSqlite,
-    /// #14053: SQLite up to 3.54, and Turso, which copies 3.54. A CASCADE or
+    /// #14053: SQLite up to 3.54, and ZefirDB, which copies 3.54. A CASCADE or
     /// SET NULL action, ON DELETE or ON UPDATE, finds the child rows with
     /// `child_col = OLD.parent_col`, where OLD has no affinity. The count of
     /// violations at the end of the statement compares `parent_col =
@@ -413,16 +413,16 @@ pub enum KnownGap {
     /// child column does not, the action can leave a child row that the
     /// count finds, so the statement fails in both engines. SQLite opens no
     /// statement journal for these actions, so in an open transaction it
-    /// keeps the writes of the failed statement, and Turso undoes them.
+    /// keeps the writes of the failed statement, and ZefirDB undoes them.
     /// `CREATE TABLE p (a INTEGER UNIQUE); CREATE TABLE c (x TEXT REFERENCES
     /// p(a) ON DELETE CASCADE); INSERT INTO p VALUES (2); INSERT INTO c
     /// VALUES (' 2'); PRAGMA foreign_keys=ON; BEGIN; DELETE FROM p;` fails
     /// in both engines, and then `p` has no row in SQLite 3.50.2 and 3.54,
-    /// and keeps `2` in Turso. A parent key that is the rowid does not show
+    /// and keeps `2` in ZefirDB. A parent key that is the rowid does not show
     /// it, because `OLD.rowid` has INTEGER affinity. SQLite 3.55 (check-in
     /// feb6d3a3016d) compares with the affinity of the parent column in the
     /// count and in every action, so the action deletes the child row and
-    /// the DELETE passes; #14053 is to copy that rule in Turso.
+    /// the DELETE passes; #14053 is to copy that rule in ZefirDB.
     ///
     /// Avoided by giving each child column of a key with a CASCADE or SET
     /// NULL action the type of its parent column, when the parent key is not
@@ -431,11 +431,11 @@ pub enum KnownGap {
     /// and its CASCADE and SET NULL actions become NO ACTION instead. Delete
     /// the gap when #14053 is fixed and the fuzzer's SQLite is 3.55 or later.
     KeyActionMissesCountedChildInSqlite,
-    /// #12120: Turso matches the parent columns of a foreign key to a
+    /// #12120: ZefirDB matches the parent columns of a foreign key to a
     /// UNIQUE index or PRIMARY KEY only in the order of the index, where
     /// SQLite accepts any order. For example, after `CREATE TABLE p (a, b,
     /// UNIQUE (a, b)); CREATE TABLE c (x, y, FOREIGN KEY (x, y) REFERENCES p
-    /// (b, a));`, writes to `c` and `PRAGMA foreign_key_check` fail in Turso
+    /// (b, a));`, writes to `c` and `PRAGMA foreign_key_check` fail in ZefirDB
     /// with "foreign key mismatch". The generator references a key in its own
     /// order, so the gap shows only when a later index change leaves a key
     /// of the same columns in another order and none in the order of the
@@ -443,18 +443,18 @@ pub enum KnownGap {
     /// INDEX in another order after that index is gone. Avoided by not
     /// dropping such an index and by making such a new index non-unique.
     PermutedParentKeyIsMismatch,
-    /// #10744: in a STRICT table, Turso checks the column types of a row
+    /// #10744: in a STRICT table, ZefirDB checks the column types of a row
     /// before its INTEGER PRIMARY KEY conflict, so INSERT OR IGNORE of a
     /// row whose key exists and whose other value has the wrong type fails
     /// where SQLite skips the row. Avoided by not writing INSERT OR IGNORE
     /// into STRICT tables.
     StrictTypeCheckBeforeRowidConflict,
-    /// #9851: Turso runs a subquery expression where SQLite does not run it.
-    /// Turso runs an uncorrelated subquery one time before the loops of the
+    /// #9851: ZefirDB runs a subquery expression where SQLite does not run it.
+    /// ZefirDB runs an uncorrelated subquery one time before the loops of the
     /// outer query. SQLite runs it the first time that an expression reads
-    /// its result. So Turso also runs it when the outer query reads no row,
+    /// its result. So ZefirDB also runs it when the outer query reads no row,
     /// and when the subquery is in a CASE branch or in an operand that SQLite
-    /// does not evaluate. If the subquery raises an error, Turso fails where
+    /// does not evaluate. If the subquery raises an error, ZefirDB fails where
     /// SQLite succeeds: `CREATE TABLE t (a); CREATE TABLE s (x); INSERT INTO s
     /// VALUES (-9223372036854775808); SELECT * FROM t WHERE 1 IN (SELECT 1
     /// FROM s WHERE abs(x));`. The errors that generated statements reach
@@ -463,14 +463,14 @@ pub enum KnownGap {
     /// make them: `~` of a value at or above 2^63 - 1, a CAST to INTEGER of
     /// a value at or below -2^63, a shift, or a NUMERIC column that stores
     /// '9223372036854775807'.
-    /// Accepted: when Turso fails with "integer overflow" on a statement
+    /// Accepted: when ZefirDB fails with "integer overflow" on a statement
     /// that contains a subquery expression, the oracle does not run the
     /// statement on SQLite, so that a write that SQLite does is not missing
-    /// in Turso. A subquery in the body of a trigger that the statement fires
+    /// in ZefirDB. A subquery in the body of a trigger that the statement fires
     /// is not accepted.
     SubqueryRunsWhereSqliteSkipsIt,
-    /// #9029 (and #7474 after a rollback): in MVCC mode, when Turso chooses
-    /// the rowid of a new row, it chooses another rowid than SQLite. Turso
+    /// #9029 (and #7474 after a rollback): in MVCC mode, when ZefirDB chooses
+    /// the rowid of a new row, it chooses another rowid than SQLite. ZefirDB
     /// continues from the largest rowid that the table ever had, also after
     /// the rows that held it were deleted or rolled back. Avoided for an
     /// INTEGER PRIMARY KEY by always writing it with a value, and by not
@@ -485,13 +485,13 @@ pub enum KnownGap {
 }
 
 impl KnownGap {
-    /// Whether the gap can show in a run, with Turso in MVCC mode when `mvcc`
+    /// Whether the gap can show in a run, with ZefirDB in MVCC mode when `mvcc`
     /// is set.
     pub fn can_show(self, mvcc: bool) -> bool {
         mvcc || !self.needs_mvcc()
     }
 
-    /// Whether the gap shows only when Turso runs in MVCC mode.
+    /// Whether the gap shows only when ZefirDB runs in MVCC mode.
     fn needs_mvcc(self) -> bool {
         match self {
             KnownGap::MvccAssignsOtherRowids => true,

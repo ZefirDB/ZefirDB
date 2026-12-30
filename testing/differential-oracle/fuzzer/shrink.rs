@@ -19,12 +19,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Result;
-use turso_core::ast::{
+use zefirdb_core::ast::{
     Cmd, Expr, InsertBody, Literal, OneSelect, ResultColumn, Select, SelectTable, Stmt,
 };
-use turso_core::{ConnectOpts, Database};
-use turso_parser::parser::Parser;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database};
+use zefirdb_parser::parser::Parser;
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::memory::MemorySimIO;
 use crate::oracle::{
@@ -33,7 +33,7 @@ use crate::oracle::{
 };
 use crate::schema::{Keys, SchemaIntrospector, foreign_key_mismatch};
 use query_result_oracle::diff_result_sets_with_chosen_values;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 /// Upper bound on candidate executions per shrink, so a pathological
 /// statement cannot stall a fuzzing loop.
@@ -44,9 +44,9 @@ const MAX_CANDIDATES: usize = 800;
 /// error prefix), so the reduction cannot drift onto a different bug.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Divergence {
-    /// Turso returned an error, SQLite did not. Holds an error prefix.
-    TursoErr(String),
-    /// SQLite returned an error, Turso did not. Holds an error prefix.
+    /// ZefirDB returned an error, SQLite did not. Holds an error prefix.
+    ZefirErr(String),
+    /// SQLite returned an error, ZefirDB did not. Holds an error prefix.
     SqliteErr(String),
     /// Both succeeded but returned different rows, or left the databases in
     /// different states.
@@ -77,10 +77,10 @@ enum ReplayErrors {
 
 /// A fresh pair of engines with the failure state loaded.
 pub struct EnginePair {
-    turso: Arc<turso_core::Connection>,
+    zefirdb: Arc<zefirdb_core::Connection>,
     sqlite: rusqlite::Connection,
-    /// Keeps the database (and its in-memory IO) alive for `turso`.
-    _turso_db: Arc<Database>,
+    /// Keeps the database (and its in-memory IO) alive for `zefirdb`.
+    _zefirdb_db: Arc<Database>,
 }
 
 impl EnginePair {
@@ -116,31 +116,31 @@ impl EnginePair {
         // Views are cheap to enable even for a non-IVM run (no materialized
         // view statement appears unless the original run created one), and a
         // replay without them can never reproduce an IVM-mode divergence.
-        let opts = turso_core::DatabaseOpts::new()
+        let opts = zefirdb_core::DatabaseOpts::new()
             .with_attach(true)
             .with_views(true);
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io,
             &format!("shrink-{database_id}.db"),
-            turso_core::OpenFlags::default(),
+            zefirdb_core::OpenFlags::default(),
             opts,
             None,
             Arc::new(SqliteDialect),
         )?;
-        let turso = turso_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let zefirdb = zefirdb_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
         let sqlite = rusqlite::Connection::open_in_memory()?;
         for stmt in state_sql.lines() {
             let stmt = stmt.trim();
             if stmt.is_empty() || stmt.starts_with("--") {
                 continue;
             }
-            let turso_result = DifferentialOracle::execute_turso(&turso, stmt);
+            let zefirdb_result = DifferentialOracle::execute_zefirdb(&zefirdb, stmt);
             let sqlite_result = DifferentialOracle::execute_sqlite(&sqlite, stmt);
             let reject = match replay_errors {
                 ReplayErrors::Ignore => false,
-                ReplayErrors::Reject => turso_result.is_error() || sqlite_result.is_error(),
+                ReplayErrors::Reject => zefirdb_result.is_error() || sqlite_result.is_error(),
                 ReplayErrors::RejectDisagreement => {
-                    turso_result.is_error() != sqlite_result.is_error()
+                    zefirdb_result.is_error() != sqlite_result.is_error()
                 }
             };
             if reject {
@@ -148,9 +148,9 @@ impl EnginePair {
                     ReplayErrors::RejectDisagreement => "the other engine succeeded",
                     ReplayErrors::Ignore | ReplayErrors::Reject => "the original run succeeded",
                 };
-                if let QueryResult::Error(err) = &turso_result {
+                if let QueryResult::Error(err) = &zefirdb_result {
                     anyhow::bail!(
-                        "replay statement {stmt:?} failed on turso though {expected}: {err}"
+                        "replay statement {stmt:?} failed on zefirdb though {expected}: {err}"
                     );
                 }
                 if let QueryResult::Error(err) = &sqlite_result {
@@ -161,16 +161,16 @@ impl EnginePair {
             }
         }
         Ok(Self {
-            turso,
+            zefirdb,
             sqlite,
-            _turso_db: turso_db,
+            _zefirdb_db: zefirdb_db,
         })
     }
 
-    /// Run `sql` on both engines and return both raw results (turso, sqlite).
+    /// Run `sql` on both engines and return both raw results (zefirdb, sqlite).
     pub fn run_both(&self, sql: &str) -> (QueryResult, QueryResult) {
         (
-            DifferentialOracle::execute_turso(&self.turso, sql),
+            DifferentialOracle::execute_zefirdb(&self.zefirdb, sql),
             DifferentialOracle::execute_sqlite(&self.sqlite, sql),
         )
     }
@@ -178,7 +178,7 @@ impl EnginePair {
     /// Run `sql` on both engines and classify the outcome. `None` means the
     /// engines agreed (no divergence).
     fn classify(&self, sql: &str) -> Option<Divergence> {
-        let t = DifferentialOracle::execute_turso(&self.turso, sql);
+        let t = DifferentialOracle::execute_zefirdb(&self.zefirdb, sql);
         let s = DifferentialOracle::execute_sqlite(&self.sqlite, sql);
         match (&t, &s) {
             // Both rejected the candidate. That is a divergence only when the
@@ -188,16 +188,16 @@ impl EnginePair {
             (QueryResult::Error(_), QueryResult::Error(_)) => {
                 self.states_differ().then_some(Divergence::ResultMismatch)
             }
-            (QueryResult::Error(te), _) => Some(Divergence::TursoErr(error_prefix(te))),
+            (QueryResult::Error(te), _) => Some(Divergence::ZefirErr(error_prefix(te))),
             (_, QueryResult::Error(se)) => Some(Divergence::SqliteErr(error_prefix(se))),
             _ => {
                 // Compare as the differential oracle does, so that shrinking
                 // does not end at a statement whose engines only keep
                 // different members of a class of equal values.
                 let results_differ = match (&t, &s) {
-                    (QueryResult::Rows(turso_rows), QueryResult::Rows(sqlite_rows)) => {
+                    (QueryResult::Rows(zefirdb_rows), QueryResult::Rows(sqlite_rows)) => {
                         !diff_result_sets_with_chosen_values(
-                            turso_rows,
+                            zefirdb_rows,
                             sqlite_rows,
                             &chosen_value_columns(&self.sqlite, sql),
                         )
@@ -218,7 +218,7 @@ impl EnginePair {
     /// foreign keys on, also compare the foreign keys of every table and the
     /// violations that `PRAGMA foreign_key_check` reports.
     pub fn states_differ(&self) -> bool {
-        if self.turso.foreign_keys_enabled() && self.foreign_key_state_differs() {
+        if self.zefirdb.foreign_keys_enabled() && self.foreign_key_state_differs() {
             return true;
         }
         for db in ["main", "temp", "aux"] {
@@ -228,9 +228,9 @@ impl EnginePair {
                 format!("{db}.sqlite_master")
             };
             let names_sql = format!("SELECT name FROM {master} WHERE type='table' ORDER BY name");
-            let turso_names = DifferentialOracle::execute_turso(&self.turso, &names_sql);
+            let zefirdb_names = DifferentialOracle::execute_zefirdb(&self.zefirdb, &names_sql);
             let sqlite_names = DifferentialOracle::execute_sqlite(&self.sqlite, &names_sql);
-            if query_results_differ(&turso_names, &sqlite_names) {
+            if query_results_differ(&zefirdb_names, &sqlite_names) {
                 return true;
             }
             let QueryResult::Rows(names) = sqlite_names else {
@@ -241,7 +241,7 @@ impl EnginePair {
                     continue;
                 };
                 let table_sql = format!("SELECT * FROM {db}.{name} ORDER BY rowid");
-                let t = DifferentialOracle::execute_turso(&self.turso, &table_sql);
+                let t = DifferentialOracle::execute_zefirdb(&self.zefirdb, &table_sql);
                 let s = DifferentialOracle::execute_sqlite(&self.sqlite, &table_sql);
                 if query_results_differ(&t, &s) {
                     return true;
@@ -256,15 +256,16 @@ impl EnginePair {
     /// cannot read counts as different.
     fn foreign_key_state_differs(&self) -> bool {
         // The engines replay without MVCC, so they choose the same rowids.
-        if foreign_key_violations_differ(&self.turso, &self.sqlite, HiddenRowids::Compare).is_some()
+        if foreign_key_violations_differ(&self.zefirdb, &self.sqlite, HiddenRowids::Compare)
+            .is_some()
         {
             return true;
         }
         match (
-            SchemaIntrospector::from_turso_with_attached(&self.turso, Keys::Read),
+            SchemaIntrospector::from_zefirdb_with_attached(&self.zefirdb, Keys::Read),
             SchemaIntrospector::from_sqlite_with_attached(&self.sqlite, Keys::Read),
         ) {
-            (Ok(turso), Ok(sqlite)) => foreign_key_mismatch(&turso, &sqlite).is_some(),
+            (Ok(zefirdb), Ok(sqlite)) => foreign_key_mismatch(&zefirdb, &sqlite).is_some(),
             (Err(_), Err(_)) => false,
             (Ok(_), Err(_)) | (Err(_), Ok(_)) => true,
         }
@@ -289,7 +290,7 @@ pub fn query_results_differ(a: &QueryResult, b: &QueryResult) -> bool {
 /// `true` if `candidate` reproduces the same kind of divergence as `original`.
 fn matches_divergence(original: &Divergence, candidate: Option<Divergence>) -> bool {
     match (original, candidate) {
-        (Divergence::TursoErr(p), Some(Divergence::TursoErr(q))) => p == &q,
+        (Divergence::ZefirErr(p), Some(Divergence::ZefirErr(q))) => p == &q,
         (Divergence::SqliteErr(p), Some(Divergence::SqliteErr(q))) => p == &q,
         (Divergence::ResultMismatch, Some(Divergence::ResultMismatch)) => true,
         _ => false,
@@ -476,7 +477,7 @@ enum ClauseDrop {
 enum Site<'a> {
     Core(&'a mut OneSelect),
     Outer(&'a mut Select),
-    Update(&'a mut turso_core::ast::Update),
+    Update(&'a mut zefirdb_core::ast::Update),
     Delete {
         where_clause: &'a mut Option<Box<Expr>>,
         returning: &'a mut Vec<ResultColumn>,
@@ -709,7 +710,7 @@ fn walk_exprs(stmt: &mut Stmt, f: &mut dyn FnMut(&mut Expr) -> bool) -> bool {
 }
 
 fn walk_limit(
-    limit: &mut Option<turso_core::ast::Limit>,
+    limit: &mut Option<zefirdb_core::ast::Limit>,
     f: &mut dyn FnMut(&mut Expr) -> bool,
 ) -> bool {
     if let Some(limit) = limit {
@@ -809,7 +810,10 @@ fn walk_one_select(one: &mut OneSelect, f: &mut dyn FnMut(&mut Expr) -> bool) ->
     }
 }
 
-fn walk_from(from: &mut turso_core::ast::FromClause, f: &mut dyn FnMut(&mut Expr) -> bool) -> bool {
+fn walk_from(
+    from: &mut zefirdb_core::ast::FromClause,
+    f: &mut dyn FnMut(&mut Expr) -> bool,
+) -> bool {
     if walk_select_table(&mut from.select, f) {
         return true;
     }
@@ -817,7 +821,7 @@ fn walk_from(from: &mut turso_core::ast::FromClause, f: &mut dyn FnMut(&mut Expr
         if walk_select_table(&mut join.table, f) {
             return true;
         }
-        if let Some(turso_core::ast::JoinConstraint::On(e)) = &mut join.constraint {
+        if let Some(zefirdb_core::ast::JoinConstraint::On(e)) = &mut join.constraint {
             if walk_expr(e, f) {
                 return true;
             }
@@ -949,7 +953,7 @@ fn walk_select_sites(select: &mut Select, f: &mut dyn FnMut(&mut Site<'_>) -> bo
 }
 
 fn walk_from_sites(
-    from: &mut turso_core::ast::FromClause,
+    from: &mut zefirdb_core::ast::FromClause,
     f: &mut dyn FnMut(&mut Site<'_>) -> bool,
 ) -> bool {
     if let SelectTable::Select { select, .. } = &mut *from.select {
@@ -1219,8 +1223,8 @@ mod tests {
     fn engine_pairs_do_not_share_database_state() {
         let first = EnginePair::build_strict("CREATE TABLE t(x);").unwrap();
         let second = EnginePair::build_strict("CREATE TABLE t(x);").unwrap();
-        let (turso, sqlite) = first.run_both("INSERT INTO t VALUES (1)");
-        assert!(!turso.is_error() && !sqlite.is_error());
+        let (zefirdb, sqlite) = first.run_both("INSERT INTO t VALUES (1)");
+        assert!(!zefirdb.is_error() && !sqlite.is_error());
         assert!(!second.states_differ());
     }
 

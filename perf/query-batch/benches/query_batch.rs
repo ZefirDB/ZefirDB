@@ -1,4 +1,4 @@
-//! Reproduces a per-row latency gap between Turso and SQLite on small batch
+//! Reproduces a per-row latency gap between ZefirDB and SQLite on small batch
 //! reads.
 //!
 //! The query returns every row of a table whose rows all share one flag value:
@@ -51,8 +51,11 @@ fn build_sqlite(rows: usize) -> rusqlite::Connection {
     conn
 }
 
-async fn build_turso(rows: usize) -> (turso::Database, turso::Connection) {
-    let db = turso::Builder::new_local(":memory:").build().await.unwrap();
+async fn build_zefirdb(rows: usize) -> (zefirdb::Database, zefirdb::Connection) {
+    let db = zefirdb::Builder::new_local(":memory:")
+        .build()
+        .await
+        .unwrap();
     let conn = db.connect().unwrap();
     conn.pragma_update("journal_mode", "'mvcc'").await.unwrap();
     conn.execute(schema_sql(), ()).await.unwrap();
@@ -91,8 +94,8 @@ fn query_sqlite(conn: &rusqlite::Connection) -> Vec<Record> {
     out
 }
 
-/// Turso lane: one `.await` per row, mapping each into a `Record`.
-async fn query_turso(conn: &turso::Connection) -> Vec<Record> {
+/// ZefirDB lane: one `.await` per row, mapping each into a `Record`.
+async fn query_zefirdb(conn: &zefirdb::Connection) -> Vec<Record> {
     let mut stmt = conn.prepare_cached(QUERY).await.unwrap();
     let mut rows = stmt.query((1i64,)).await.unwrap();
     let mut out = Vec::new();
@@ -107,21 +110,21 @@ async fn query_turso(conn: &turso::Connection) -> Vec<Record> {
     out
 }
 
-fn int_value(row: &turso::Row, idx: usize) -> i64 {
+fn int_value(row: &zefirdb::Row, idx: usize) -> i64 {
     match row.get_value(idx).unwrap() {
-        turso::Value::Integer(i) => i,
+        zefirdb::Value::Integer(i) => i,
         other => panic!("expected integer at column {idx}, got {other:?}"),
     }
 }
 
-fn text_value(row: &turso::Row, idx: usize) -> String {
+fn text_value(row: &zefirdb::Row, idx: usize) -> String {
     match row.get_value(idx).unwrap() {
-        turso::Value::Text(t) => t,
+        zefirdb::Value::Text(t) => t,
         other => panic!("expected text at column {idx}, got {other:?}"),
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench(c: &mut Criterion) {
     let rt = Runtime::new().unwrap();
     let mut group = c.benchmark_group("query_batch");
@@ -138,10 +141,10 @@ fn bench(c: &mut Criterion) {
             });
         });
 
-        let (_turso_db, turso_conn) = rt.block_on(build_turso(rows));
-        group.bench_with_input(BenchmarkId::new("turso", rows), &rows, |b, _| {
+        let (_zefirdb_db, zefirdb_conn) = rt.block_on(build_zefirdb(rows));
+        group.bench_with_input(BenchmarkId::new("zefirdb", rows), &rows, |b, _| {
             b.iter(|| {
-                let out = rt.block_on(query_turso(&turso_conn));
+                let out = rt.block_on(query_zefirdb(&zefirdb_conn));
                 assert_eq!(out.len(), rows);
                 out
             });

@@ -2,7 +2,7 @@ use jni::errors::{Error, JniError};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum TursoError {
+pub enum ZefirDBError {
     #[error("Custom error: `{0}`")]
     CustomError(String),
 
@@ -19,20 +19,20 @@ pub enum TursoError {
     JNIErrors(Error),
 }
 
-impl From<turso_core::LimboError> for TursoError {
-    fn from(_value: turso_core::LimboError) -> Self {
+impl From<zefirdb_core::ZefirError> for ZefirDBError {
+    fn from(_value: zefirdb_core::ZefirError) -> Self {
         todo!()
     }
 }
 
-impl From<TursoError> for JniError {
-    fn from(value: TursoError) -> Self {
+impl From<ZefirDBError> for JniError {
+    fn from(value: ZefirDBError) -> Self {
         match value {
-            TursoError::CustomError(_)
-            | TursoError::InvalidDatabasePointer
-            | TursoError::InvalidConnectionPointer
-            | TursoError::InvalidStatementPointer
-            | TursoError::JNIErrors(_) => {
+            ZefirDBError::CustomError(_)
+            | ZefirDBError::InvalidDatabasePointer
+            | ZefirDBError::InvalidConnectionPointer
+            | ZefirDBError::InvalidStatementPointer
+            | ZefirDBError::JNIErrors(_) => {
                 eprintln!("Error occurred: {value:?}");
                 JniError::Other(-1)
             }
@@ -40,13 +40,13 @@ impl From<TursoError> for JniError {
     }
 }
 
-impl From<jni::errors::Error> for TursoError {
+impl From<jni::errors::Error> for ZefirDBError {
     fn from(value: jni::errors::Error) -> Self {
-        TursoError::JNIErrors(value)
+        ZefirDBError::JNIErrors(value)
     }
 }
 
-pub(crate) type Result<T> = std::result::Result<T, TursoError>;
+pub(crate) type Result<T> = std::result::Result<T, ZefirDBError>;
 
 pub(crate) const SQLITE_OK: i32 = 0; // Successful result
 pub(crate) const SQLITE_ERROR: i32 = 1; // Generic error
@@ -110,6 +110,6 @@ const SQLITE_BLOB: i32 = 4;
 #[allow(dead_code)]
 const SQLITE_NULL: i32 = 5;
 
-pub(crate) const TURSO_FAILED_TO_PARSE_BYTE_ARRAY: i32 = 1100;
-pub(crate) const TURSO_FAILED_TO_PREPARE_STATEMENT: i32 = 1200;
-pub(crate) const TURSO_ETC: i32 = 9999;
+pub(crate) const ZEFIRDB_FAILED_TO_PARSE_BYTE_ARRAY: i32 = 1100;
+pub(crate) const ZEFIRDB_FAILED_TO_PREPARE_STATEMENT: i32 = 1200;
+pub(crate) const ZEFIRDB_ETC: i32 = 9999;

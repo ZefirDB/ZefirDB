@@ -5,7 +5,7 @@ import sqlite3
 import time
 
 import pytest
-import turso.aio
+import zefirdb.aio
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s", force=True)
 
@@ -55,7 +55,7 @@ def setup_database():
 
 @pytest.mark.asyncio
 async def test_connection_execute_helpers_and_context_manager():
-    async with turso.aio.connect(":memory:") as conn:
+    async with zefirdb.aio.connect(":memory:") as conn:
         await conn.executescript("""
             CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);
             INSERT INTO t(name) VALUES ('alice');
@@ -67,7 +67,7 @@ async def test_connection_execute_helpers_and_context_manager():
 
 @pytest.mark.asyncio
 async def test_subqueries_and_join():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
         await cur.executescript("""
@@ -105,7 +105,7 @@ async def test_subqueries_and_join():
 
 @pytest.mark.asyncio
 async def test_conflict_do_nothing_and_rowcount():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
         await cur.execute("CREATE TABLE t (name TEXT PRIMARY KEY, val INT)")
@@ -125,7 +125,7 @@ async def test_conflict_do_nothing_and_rowcount():
 
 @pytest.mark.asyncio
 async def test_ddl_alter_table_add_column_with_default():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
         await cur.executescript("""
@@ -147,7 +147,7 @@ async def test_ddl_alter_table_add_column_with_default():
 
 @pytest.mark.asyncio
 async def test_generate_series_virtual_table_and_join():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
 
@@ -174,7 +174,7 @@ async def test_generate_series_virtual_table_and_join():
 
 @pytest.mark.asyncio
 async def test_json_functions_extract_patch_and_array_length():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
         await cur.execute("CREATE TABLE docs (id INT PRIMARY KEY, doc TEXT)")
@@ -195,7 +195,7 @@ async def test_json_functions_extract_patch_and_array_length():
 
 @pytest.mark.asyncio
 async def test_bytearray_and_memoryview_blob_parameters():
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         cur = conn.cursor()
         await cur.execute("CREATE TABLE t (id INTEGER, data BLOB)")
@@ -212,7 +212,7 @@ async def test_bytearray_and_memoryview_blob_parameters():
 async def test_async_operations_do_not_block_event_loop():
     import time
 
-    async with turso.aio.connect(":memory:") as conn:
+    async with zefirdb.aio.connect(":memory:") as conn:
         count = 1_000_000
         await conn.execute("CREATE TABLE t (id INTEGER)")
         cur = await conn.execute(f"""SELECT SUM(value) FROM generate_series(1, {count})""")
@@ -224,9 +224,9 @@ async def test_async_operations_do_not_block_event_loop():
 
 @pytest.mark.asyncio
 async def test_operation_after_connection_close_raises():
-    import turso as _t
+    import zefirdb as _t
 
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     cur = conn.cursor()
     await cur.execute("CREATE TABLE t (id INT)")
     await conn.close()
@@ -237,9 +237,9 @@ async def test_operation_after_connection_close_raises():
 
 @pytest.mark.asyncio
 async def test_cursor_async_context_manager_closes_cursor():
-    import turso as _t
+    import zefirdb as _t
 
-    conn = await turso.aio.connect(":memory:")
+    conn = await zefirdb.aio.connect(":memory:")
     try:
         async with conn.cursor() as cur:
             await cur.execute("SELECT 1")
@@ -254,7 +254,7 @@ async def test_cursor_async_context_manager_closes_cursor():
 
 @pytest.mark.asyncio
 async def test_batch_executes_parameterized_statements():
-    async with turso.aio.connect(":memory:") as conn:
+    async with zefirdb.aio.connect(":memory:") as conn:
         results = await conn.batch(
             [
                 "CREATE TABLE t_batch (id INTEGER PRIMARY KEY, name TEXT)",
@@ -270,9 +270,9 @@ async def test_batch_executes_parameterized_statements():
 
 @pytest.mark.asyncio
 async def test_batch_error_identifies_the_failing_statement():
-    async with turso.aio.connect(":memory:") as conn:
+    async with zefirdb.aio.connect(":memory:") as conn:
         await conn.execute("CREATE TABLE t_batch (x)")
-        with pytest.raises(turso.DatabaseError, match="batch statement 1 failed") as excinfo:
+        with pytest.raises(zefirdb.DatabaseError, match="batch statement 1 failed") as excinfo:
             await conn.batch(
                 [
                     ("INSERT INTO t_batch VALUES (?)", (1,)),
@@ -286,8 +286,8 @@ async def test_batch_error_identifies_the_failing_statement():
 @pytest.mark.parametrize("timeout_kwargs", [{}, {"timeout": 5.0}])
 async def test_writer_waits_for_lock_held_by_another_connection(timeout_kwargs, tmp_path):
     db_file = str(tmp_path / "busy.db")
-    holder = await turso.aio.connect(db_file, isolation_level=None)
-    writer = await turso.aio.connect(db_file, isolation_level=None, **timeout_kwargs)
+    holder = await zefirdb.aio.connect(db_file, isolation_level=None)
+    writer = await zefirdb.aio.connect(db_file, isolation_level=None, **timeout_kwargs)
     await holder.execute("CREATE TABLE t (x)")
 
     await holder.execute("BEGIN IMMEDIATE")
@@ -306,13 +306,13 @@ async def test_writer_waits_for_lock_held_by_another_connection(timeout_kwargs, 
 @pytest.mark.asyncio
 async def test_zero_timeout_fails_at_once_on_locked_database(tmp_path):
     db_file = str(tmp_path / "busy.db")
-    holder = await turso.aio.connect(db_file, isolation_level=None)
-    writer = await turso.aio.connect(db_file, isolation_level=None, timeout=0)
+    holder = await zefirdb.aio.connect(db_file, isolation_level=None)
+    writer = await zefirdb.aio.connect(db_file, isolation_level=None, timeout=0)
     await holder.execute("CREATE TABLE t (x)")
 
     await holder.execute("BEGIN IMMEDIATE")
     start = time.monotonic()
-    with pytest.raises(turso.OperationalError, match="database is locked"):
+    with pytest.raises(zefirdb.OperationalError, match="database is locked"):
         await writer.execute("INSERT INTO t VALUES (1)")
     assert time.monotonic() - start < 3
     await holder.execute("ROLLBACK")
@@ -323,7 +323,7 @@ async def test_zero_timeout_fails_at_once_on_locked_database(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("timeout, busy_timeout", [(10.0, 10000), (float("nan"), 0), (float("inf"), 2147483647)])
 async def test_timeout_sets_busy_timeout_in_milliseconds(timeout, busy_timeout):
-    conn = await turso.aio.connect(":memory:", timeout)
+    conn = await zefirdb.aio.connect(":memory:", timeout)
     cursor = await conn.execute("PRAGMA busy_timeout")
     assert await cursor.fetchall() == [(busy_timeout,)]
     await conn.close()

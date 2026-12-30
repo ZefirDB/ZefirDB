@@ -117,8 +117,8 @@ Scalar functions accept one or more arguments and return a single value. They ca
 | `total_changes()` | Returns the total number of rows modified since the database connection was opened |
 | `sqlite_version()` | Returns the version string `"3.42.0"` |
 | `sqlite_source_id()` | Returns the source identifier string for the SQLite-compatible engine |
-| `turso_version()` | Returns the Turso engine version string (e.g. `"0.7.0"`) |
-| `load_extension(X)` | Loads a Turso-native extension from the shared library at path X |
+| `zefirdb_version()` | Returns the ZefirDB engine version string (e.g. `"0.7.0"`) |
+| `load_extension(X)` | Loads a ZefirDB-native extension from the shared library at path X |
 
 ## Detailed Descriptions and Examples
 
@@ -399,7 +399,7 @@ SELECT repeat(NULL, 3);      -- NULL
 Returns a copy of string X with every occurrence of string Y replaced by string Z. If Y is empty, X is returned unchanged.
 
 ```sql
-SELECT replace('Hello World', 'World', 'Turso');   -- 'Hello Turso'
+SELECT replace('Hello World', 'World', 'ZefirDB');   -- 'Hello ZefirDB'
 SELECT replace('aabbcc', 'bb', 'XX');               -- 'aaXXcc'
 SELECT replace('2024-01-15', '-', '/');              -- '2024/01/15'
 ```
@@ -408,7 +408,7 @@ SELECT replace('2024-01-15', '-', '/');              -- '2024/01/15'
 
 Returns string X with its characters in reverse order. Reversal is done on Unicode characters, so multi-byte characters are preserved intact. Returns NULL if X is NULL. Non-text inputs are converted to their text representation first.
 
-`reverse` is the PostgreSQL (since version 17), MySQL, and Oracle spelling; `string_reverse` is the canonical Turso name. The two are interchangeable.
+`reverse` is the PostgreSQL (since version 17), MySQL, and Oracle spelling; `string_reverse` is the canonical ZefirDB name. The two are interchangeable.
 
 ```sql
 SELECT reverse('hello');         -- 'olleh'
@@ -531,17 +531,17 @@ Returns the SQLite-compatible version string.
 SELECT sqlite_version();  -- '3.42.0'
 ```
 
-### turso_version()
+### zefirdb_version()
 
-Returns the version string of the Turso engine.
+Returns the version string of the ZefirDB engine.
 
 ```sql
-SELECT turso_version();  -- e.g. '0.7.0'
+SELECT zefirdb_version();  -- e.g. '0.7.0'
 ```
 
 ### load_extension(X)
 
-Loads a Turso-native extension from the shared library at path X.
+Loads a ZefirDB-native extension from the shared library at path X.
 
 ```sql
 SELECT load_extension('./my_extension');

@@ -1,24 +1,24 @@
 # Copyright 2025 the Turso authors. All rights reserved. MIT license.
 
 [package]
-name = "turso_whopper"
+name = "zefirdb_whopper"
 version.workspace = true
 authors.workspace = true
 edition = "2024"
 license.workspace = true
 repository.workspace = true
-description = "The Turso deterministic simulator"
+description = "The ZefirDB deterministic simulator"
 publish = false
 
 [lints]
 workspace = true
 
 [lib]
-name = "turso_whopper"
+name = "zefirdb_whopper"
 path = "lib.rs"
 
 [[bin]]
-name = "turso_whopper"
+name = "zefirdb_whopper"
 path = "main.rs"
 
 [[test]]
@@ -30,7 +30,7 @@ name = "regression_tests_cross_platform"
 path = "regression_tests_cross_platform.rs"
 
 [dependencies]
-turso_sqlite = { workspace = true }
+zefirdb_sqlite = { workspace = true }
 anyhow.workspace = true
 clap = { workspace = true, features = ["derive"] }
 memmap2 = "0.9"
@@ -39,7 +39,7 @@ rand_chacha = { workspace = true }
 sql_generation = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
-turso_core = { workspace = true, features = ["simulator", "fs", "experimental_win_iocp", "fts"]}
+zefirdb-core = { workspace = true, features = ["simulator", "fs", "experimental_win_iocp", "fts"]}
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 hex = "0.4.3"
@@ -54,4 +54,4 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [features]
-checksum = ["turso_core/checksum", "twox-hash"]
+checksum = ["zefirdb-core/checksum", "twox-hash"]

@@ -6,7 +6,7 @@
 # When a SELECT has both an IN(subquery) expression and an aggregate function
 # (making it an ungrouped aggregate), and the WHERE clause filters out all
 # rows, SQLite correctly returns NULL for the IN expression (since no row
-# was read). Turso incorrectly returns 1 (true), evaluating the IN against
+# was read). ZefirDB incorrectly returns 1 (true), evaluating the IN against
 # stale cursor data.
 #
 # This causes data corruption when the result is stored via INSERT...SELECT.

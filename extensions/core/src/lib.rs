@@ -9,11 +9,6 @@ pub use functions::{
 };
 use functions::{RegisterAggFn, RegisterScalarFn, UnregisterFunctionFn};
 use std::os::raw::c_void;
-#[cfg(feature = "vfs")]
-pub use turso_macros::VfsDerive;
-pub use turso_macros::{
-    register_extension, scalar, AggregateDerive, ScalarDerive, VTabModuleDerive,
-};
 pub use types::{ResultCode, StepResult, Value, ValueType};
 #[cfg(feature = "vfs")]
 pub use vfs_modules::{
@@ -25,6 +20,11 @@ pub use vtabs::{
     Conn, Connection, ConstraintInfo, ConstraintOp, ConstraintUsage, ExtIndexInfo, IndexInfo,
     OrderByInfo, Statement, Stmt, VTabCreateResult, VTabCursor, VTabKind, VTabModule,
     VTabModuleImpl, VTable,
+};
+#[cfg(feature = "vfs")]
+pub use zefirdb_macros::VfsDerive;
+pub use zefirdb_macros::{
+    register_extension, scalar, AggregateDerive, ScalarDerive, VTabModuleDerive,
 };
 
 pub type ExtResult<T> = std::result::Result<T, ResultCode>;

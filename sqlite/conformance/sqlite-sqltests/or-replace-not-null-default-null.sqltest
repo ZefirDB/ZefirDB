@@ -3,7 +3,7 @@
 # OR REPLACE resolves a NOT NULL violation by substituting the column default,
 # but the substituted value must still satisfy NOT NULL. A column can declare
 # DEFAULT (NULL), so the substitution can leave the value NULL — SQLite then
-# aborts. Turso's UPDATE path substituted the default without re-checking, so
+# aborts. ZefirDB's UPDATE path substituted the default without re-checking, so
 # it stored NULL instead of failing.
 
 @cross-check-integrity

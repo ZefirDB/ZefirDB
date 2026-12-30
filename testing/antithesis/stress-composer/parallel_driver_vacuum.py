@@ -2,12 +2,12 @@
 
 import os
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 from antithesis.random import get_random
 
 try:
-    con = turso.connect("stress_composer.db", experimental_features="vacuum")
+    con = zefirdb.connect("stress_composer.db", experimental_features="vacuum")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)
@@ -28,14 +28,14 @@ if run_into:
     print(f"Running VACUUM INTO '{dest}'...")
     try:
         cur.execute(f"VACUUM INTO '{dest}'")
-    except turso.OperationalError as e:
+    except zefirdb.OperationalError as e:
         # Can fail under contention with parallel writers - this is expected
         print(f"VACUUM INTO failed: {e}")
         exit(0)
 
     # The copy is a private snapshot, so unlike the shared database it can be
     # validated without racing against parallel writers.
-    con_copy = turso.connect(dest)
+    con_copy = zefirdb.connect(dest)
     cur_copy = con_copy.cursor()
 
     row = cur_copy.execute("PRAGMA integrity_check").fetchone()
@@ -69,7 +69,7 @@ else:
     print("Running VACUUM...")
     try:
         cur.execute("VACUUM")
-    except turso.OperationalError as e:
+    except zefirdb.OperationalError as e:
         # Can fail under contention with parallel writers - this is expected
         print(f"VACUUM failed: {e}")
         exit(0)

@@ -1,18 +1,18 @@
 ---
 title: SQLite Compatibility
-description: Turso compatibility with SQLite - supported features, known differences, and limitations
+description: ZefirDB compatibility with SQLite - supported features, known differences, and limitations
 sidebarTitle: Compatibility
 ---
 
 # SQLite Compatibility
 
-The authoritative compatibility reference is maintained at [`COMPAT.md`](https://github.com/tursodatabase/turso/blob/main/COMPAT.md) in the repository root. It tracks the support status for every SQL statement, expression, function, PRAGMA, C API function, VDBE opcode, and extension.
+The authoritative compatibility reference is maintained at [`COMPAT.md`](https://github.com/ZefirDB/ZefirDB/blob/main/COMPAT.md) in the repository root. It tracks the support status for every SQL statement, expression, function, PRAGMA, C API function, VDBE opcode, and extension.
 
 Refer to that document for the current state of compatibility. It is updated alongside code changes to stay accurate.
 
-## Turso-Specific Extensions
+## ZefirDB-Specific Extensions
 
-These features extend Turso beyond SQLite compatibility:
+These features extend ZefirDB beyond SQLite compatibility:
 
 | Feature | Description |
 |---------|-------------|
@@ -29,11 +29,11 @@ These features extend Turso beyond SQLite compatibility:
 
 ## Limits
 
-Turso stops a statement with an error when the statement goes past one of these
-limits. Where SQLite has the same limit, Turso uses the same value and the same
+ZefirDB stops a statement with an error when the statement goes past one of these
+limits. Where SQLite has the same limit, ZefirDB uses the same value and the same
 message.
 
-| Limit | Turso | SQLite | Error |
+| Limit | ZefirDB | SQLite | Error |
 |-------|-------|--------|-------|
 | Depth of an expression | 100 | 1000 | `Expression tree is too large (maximum depth 100)` |
 | Terms in a compound `SELECT` | 500 | 500 | `too many terms in compound SELECT` |
@@ -41,7 +41,7 @@ message.
 | Levels of triggers and foreign key actions | 1000 | 1000 | `too many levels of trigger recursion` |
 
 A `VALUES` list with many rows is one term. SQLite does not count the terms of
-a compound `SELECT` whose last term is `VALUES`, but Turso counts them.
+a compound `SELECT` whose last term is `VALUES`, but ZefirDB counts them.
 
 The depth of nested queries counts subqueries in a `FROM` clause or in an
 expression, CTE bodies, and parenthesized `FROM` terms. It also counts each
@@ -50,7 +50,7 @@ different window in a `SELECT`, because each of these adds one level of
 subquery to the plan. Sibling subqueries do not add to the depth.
 
 The levels of triggers count the trigger programs and the foreign key action
-programs that execute one inside the other. A statement fails when Turso
+programs that execute one inside the other. A statement fails when ZefirDB
 prepares it if the statement has a chain of these programs with more than 1000
 levels. The statement fails also when no row gets to level 1001 at run time,
 where SQLite fails only when a row gets to that level. When foreign keys are
@@ -58,26 +58,26 @@ on, `DROP TABLE` compiles the `ON DELETE` actions of the foreign keys that
 refer to the table. Thus `DROP TABLE` can fail in the same way, also when the
 table has no rows.
 
-As in SQLite, Turso compiles the program of a trigger one time for a statement,
+As in SQLite, ZefirDB compiles the program of a trigger one time for a statement,
 at the first level where the statement needs it. The program then runs at each
 level where the trigger fires. When the body of a trigger fires the same
-trigger, directly or through other triggers, Turso drops the programs of the
+trigger, directly or through other triggers, ZefirDB drops the programs of the
 triggers between the two firings, and compiles them again where the statement
-needs them. Turso compiles a foreign key action at each place where the
+needs them. ZefirDB compiles a foreign key action at each place where the
 statement needs it, and compiles again with it the programs of the triggers that
 the action fires. A foreign key action that cascades to its own table runs the
 same program at each level of the cascade, for example an `ON DELETE CASCADE`
 through a chain of rows of one table. Thus a statement can also fail when it
 gets to level 1001 at run time, as in SQLite, and then the statement rolls back.
 
-The limits on compound terms and on nested queries also apply when Turso reads
+The limits on compound terms and on nested queries also apply when ZefirDB reads
 the views and triggers that a database stores. SQLite and older versions of
-Turso can have written them without these limits, but SQL this deep can
-overflow the stack of Turso. Thus Turso does not load such a view: a statement
+ZefirDB can have written them without these limits, but SQL this deep can
+overflow the stack of ZefirDB. Thus ZefirDB does not load such a view: a statement
 that reads it gets an error, `ALTER TABLE` gets the error of the limit, and
 `DROP VIEW` removes the view. A database with such a trigger does not open.
 
 ## See Also
 
 - [Experimental Features](/docs/sql-reference/experimental-features) for how to enable experimental features
-- [COMPAT.md](https://github.com/tursodatabase/turso/blob/main/COMPAT.md) for the full compatibility matrix
+- [COMPAT.md](https://github.com/ZefirDB/ZefirDB/blob/main/COMPAT.md) for the full compatibility matrix

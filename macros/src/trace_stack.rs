@@ -121,7 +121,7 @@ fn trace_guard(args: &TraceStackArgs, function_name: &syn::Ident) -> proc_macro2
 
     quote! {
         #[cfg(feature = "stacker")]
-        let _stack_span = tracing::debug_span!(target: "turso_stack", #span_name, module_path = module_path!()).entered();
+        let _stack_span = tracing::debug_span!(target: "zefirdb_stack", #span_name, module_path = module_path!()).entered();
         #guard
     }
 }

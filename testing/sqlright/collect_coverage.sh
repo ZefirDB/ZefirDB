@@ -5,12 +5,12 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-LIMBO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ZEFIRDB_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 CORPUS_DIR="${1:-$(ls -dt "$SCRIPT_DIR"/results/run_*/primary/queue 2>/dev/null | head -1)}"
 REPORT_DIR="${2:-$SCRIPT_DIR/coverage_report}"
 
-COV_PROFILE_DIR=/tmp/turso_coverage_profiles
+COV_PROFILE_DIR=/tmp/zefirdb_coverage_profiles
 RUST_SYSROOT=$(rustc --print sysroot)
 LLVM_PROFDATA="$RUST_SYSROOT/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
 LLVM_COV="$RUST_SYSROOT/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov"
@@ -21,11 +21,11 @@ if [ ! -d "$CORPUS_DIR" ]; then
     exit 1
 fi
 
-echo "=== Building coverage-instrumented tursodb ==="
-cd "$LIMBO_ROOT"
-RUSTFLAGS="-C instrument-coverage" cargo build --bin tursodb 2>&1 | tail -5
+echo "=== Building coverage-instrumented zefirdb ==="
+cd "$ZEFIRDB_ROOT"
+RUSTFLAGS="-C instrument-coverage" cargo build --bin zefirdb 2>&1 | tail -5
 # Ask cargo where build artefacts live (honours CARGO_TARGET_DIR)
-COV_BINARY="$("$LIMBO_ROOT/scripts/cargo-target-dir")/debug/tursodb"
+COV_BINARY="$("$ZEFIRDB_ROOT/scripts/cargo-target-dir")/debug/zefirdb"
 
 echo "=== Replaying corpus through coverage binary ==="
 rm -rf "$COV_PROFILE_DIR"
@@ -39,7 +39,7 @@ for testcase in "$CORPUS_DIR"/*; do
     [ -f "$testcase" ] || continue
     COUNT=$((COUNT + 1))
 
-    LLVM_PROFILE_FILE="$COV_PROFILE_DIR/turso_${COUNT}.profraw" \
+    LLVM_PROFILE_FILE="$COV_PROFILE_DIR/zefirdb_${COUNT}.profraw" \
         timeout 5 "$COV_BINARY" -q -m list \
         --experimental-views \
         --experimental-index-method --experimental-autovacuum --experimental-attach \

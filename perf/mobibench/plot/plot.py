@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Grouped bar chart comparing SQLite and Turso transaction performance
+Grouped bar chart comparing SQLite and ZefirDB transaction performance
 using Mobibench (WAL + FULL synchronous).
 
 Usage: uv run python plot.py [results.csv]
@@ -17,7 +17,7 @@ csv_path = sys.argv[1] if len(sys.argv) > 1 else "results.csv"
 df = pd.read_csv(csv_path)
 
 operations = ["Insert", "Update", "Delete"]
-systems = ["Turso", "SQLite"]
+systems = ["ZefirDB", "SQLite"]
 
 means = {}
 stds = {}
@@ -41,9 +41,9 @@ x = np.arange(len(operations))
 bar_width = 0.3
 
 ax.bar(
-    x - bar_width / 2, means["Turso"], bar_width,
-    yerr=stds["Turso"], capsize=3,
-    label="Turso", color="#2E7D32",
+    x - bar_width / 2, means["ZefirDB"], bar_width,
+    yerr=stds["ZefirDB"], capsize=3,
+    label="ZefirDB", color="#2E7D32",
     edgecolor="black", linewidth=0.5,
 )
 ax.bar(

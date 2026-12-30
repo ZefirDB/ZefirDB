@@ -1,10 +1,10 @@
 ---
 name: transaction-correctness
-description: How WAL mechanics, checkpointing, concurrency rules, recovery work in tursodb
+description: How WAL mechanics, checkpointing, concurrency rules, recovery work in zefirdb
 ---
 # Transaction correctness
 
-Journal modes: `wal` (default; files `.db`, `.db-wal`) and `mvcc` (`.db-log`, see the mvcc skill). There is no `.db-shm`: the WAL index is in memory. With `--experimental-multiprocess-wal`, processes coordinate through a `.tshm` file.
+Journal modes: `wal` (default; files `.db`, `.db-wal`) and `mvcc` (`.db-log`, see the mvcc skill). There is no `.db-shm`: the WAL index is in memory. With `--experimental-multiprocess-wal`, processes coordinate through a `.zshm` file.
 
 ## WAL
 

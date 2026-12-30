@@ -1,6 +1,6 @@
 #![cfg(feature = "fts")]
 
-use turso::{Connection, Database};
+use zefirdb::{Connection, Database};
 
 const RAW_JSON: &str = "json_fields='properties', json_tokenizer='raw'";
 
@@ -289,7 +289,7 @@ async fn docs(options: &str) -> (Database, Connection) {
 async fn insert(conn: &Connection, id: i64, properties: &str) {
     conn.execute(
         "INSERT INTO docs VALUES(?1,'Release checklist','Meeting notes',?2)",
-        turso::params![id, properties],
+        zefirdb::params![id, properties],
     )
     .await
     .expect("test operation should succeed");
@@ -323,7 +323,7 @@ async fn row_count(conn: &Connection) -> i64 {
 }
 
 async fn database(path: &str) -> (Database, Connection) {
-    let db = turso::Builder::new_local(path)
+    let db = zefirdb::Builder::new_local(path)
         .experimental_index_method(true)
         .build()
         .await

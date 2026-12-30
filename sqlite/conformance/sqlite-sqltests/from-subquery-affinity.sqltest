@@ -2,7 +2,7 @@
 
 # A column from a derived table, CTE, or view that comes from a literal or
 # computed expression has no real declared type. Comparing it against a TEXT
-# column should convert it to TEXT first, same as SQLite does. Turso was
+# column should convert it to TEXT first, same as SQLite does. ZefirDB was
 # skipping that conversion, treating the column as if it had a real BLOB
 # type instead, so these comparisons quietly returned the wrong rows.
 # Regression tests for https://github.com/tursodatabase/turso/issues/8317

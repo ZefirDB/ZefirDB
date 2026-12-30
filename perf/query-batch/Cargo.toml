@@ -8,13 +8,13 @@ license.workspace = true
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)'] }
 
 [dependencies]
-turso = { workspace = true }
+zefirdb = { workspace = true }
 rusqlite = { workspace = true }
 tokio = { workspace = true, default-features = true, features = ["full"] }
 
 [dev-dependencies]
 criterion = { workspace = true }
-turso_macros = { workspace = true }
+zefirdb_macros = { workspace = true }
 
 [[bench]]
 name = "query_batch"

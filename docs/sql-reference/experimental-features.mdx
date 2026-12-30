@@ -6,7 +6,7 @@ sidebarTitle: Experimental Features
 
 # Experimental Features
 
-Some Turso features are still experimental and must be explicitly enabled before use. Experimental features are stable enough for testing but their API may change in future releases.
+Some ZefirDB features are still experimental and must be explicitly enabled before use. Experimental features are stable enough for testing but their API may change in future releases.
 
 ## Experimental Features List
 
@@ -14,7 +14,7 @@ Some Turso features are still experimental and must be explicitly enabled before
 |---------|------|-------------|
 | Views | `views` | [CREATE VIEW](/docs/sql-reference/statements/create-view) and [CREATE MATERIALIZED VIEW](/docs/sql-reference/statements/create-materialized-view) |
 | Encryption | `encryption` | At-rest encryption using [open-time cipher/key options](/docs/sql-reference/pragmas#encryption) |
-| Sync Encryption | `sync_encryption` | Local encryption of synced replicas; also enables `encryption`. See [encrypted sync configuration](https://github.com/tursodatabase/turso/blob/main/sync/ENCRYPTION.md). |
+| Sync Encryption | `sync_encryption` | Local encryption of synced replicas; also enables `encryption`. See [encrypted sync configuration](https://github.com/ZefirDB/ZefirDB/blob/main/sync/ENCRYPTION.md). |
 | Index Methods | `index_method` | [CREATE INDEX ... USING](/docs/sql-reference/statements/create-index#using-clause) for FTS and custom index types |
 | Autovacuum | `autovacuum` | Automatic database file compaction |
 | Vacuum | `vacuum` | In-place [VACUUM](/docs/sql-reference/statements/vacuum) compaction |
@@ -24,7 +24,7 @@ Some Turso features are still experimental and must be explicitly enabled before
 | MVCC Passive Checkpoint | `mvcc_passive_checkpoint` | Passive checkpointing under MVCC (`journal_mode=mvcc`) |
 
 <Info>
-Triggers are no longer experimental as of Turso 0.7 — [CREATE TRIGGER](/docs/sql-reference/statements/create-trigger) and [DROP TRIGGER](/docs/sql-reference/statements/drop-trigger) work without any flag.
+Triggers are no longer experimental as of ZefirDB 0.7 — [CREATE TRIGGER](/docs/sql-reference/statements/create-trigger) and [DROP TRIGGER](/docs/sql-reference/statements/drop-trigger) work without any flag.
 </Info>
 
 <Info>
@@ -33,16 +33,16 @@ Generated columns are no longer experimental. Virtual [`GENERATED ALWAYS AS`](/d
 
 ## CLI
 
-Pass `--experimental-<feature>` flags when starting `tursodb`:
+Pass `--experimental-<feature>` flags when starting `zefirdb`:
 
 ```bash
-tursodb --experimental-views database.db
+zefirdb --experimental-views database.db
 ```
 
 Multiple flags can be combined:
 
 ```bash
-tursodb \
+zefirdb \
   --experimental-views \
   --experimental-encryption \
   --experimental-index-method \
@@ -57,7 +57,7 @@ The encryption flag enables the feature; it does not configure encryption. Suppl
 The Rust binding uses a fluent `Builder` API:
 
 ```rust
-use turso::Builder;
+use zefirdb::Builder;
 
 let db = Builder::new_local("database.db")
     .experimental_encryption(true)
@@ -75,9 +75,9 @@ let db = Builder::new_local("database.db")
 Pass a comma-separated string to the `experimental_features` parameter:
 
 ```python
-import turso
+import zefirdb
 
-conn = turso.connect(
+conn = zefirdb.connect(
     "database.db",
     experimental_features="views,vacuum",
 )
@@ -88,7 +88,7 @@ conn = turso.connect(
 Pass an array of feature strings to the `experimental` option:
 
 ```typescript
-import { Database } from "@tursodatabase/libsql";
+import { Database } from "zefirdb";
 
 const db = new Database("file:database.db", {
     experimental: ["views", "encryption", "vacuum"],
@@ -100,7 +100,7 @@ const db = new Database("file:database.db", {
 Set the `ExperimentalFeatures` field as a comma-separated string:
 
 ```go
-db, err := turso.NewDatabase(turso.TursoDatabaseConfig{
+db, err := zefirdb.NewDatabase(zefirdb.ZefirDatabaseConfig{
     Path: "database.db",
     ExperimentalFeatures: "views,vacuum",
 })
@@ -109,7 +109,7 @@ db, err := turso.NewDatabase(turso.TursoDatabaseConfig{
 The Go driver also supports DSN query parameters:
 
 ```go
-db, err := sql.Open("turso", "database.db?experimental=views,vacuum")
+db, err := sql.Open("zefirdb", "database.db?experimental=views,vacuum")
 ```
 
 ## Java SDK
@@ -117,10 +117,10 @@ db, err := sql.Open("turso", "database.db?experimental=views,vacuum")
 The Java binding currently supports encryption through a dedicated method:
 
 ```java
-TursoDB db = TursoDB.createWithEncryption(
-    "jdbc:turso:database.db",
+ZefirDB db = ZefirDB.createWithEncryption(
+    "jdbc:zefirdb:database.db",
     "database.db",
-    TursoEncryptionCipher.AEGIS_256,
+    ZefirEncryptionCipher.AEGIS_256,
     "your-hex-key-here"
 );
 ```

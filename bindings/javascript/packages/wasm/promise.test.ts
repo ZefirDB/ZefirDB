@@ -156,13 +156,13 @@ test('on-disk db large inserts', async () => {
 })
 
 // Reproduction for the OPFS insert hang reported against
-// @tursodatabase/database-wasm: seeding an on-disk (OPFS) database stalls while
+// @zefirdb/wasm: seeding an on-disk (OPFS) database stalls while
 // adding records, and a larger page size avoids it.
 //
 // Root cause: on the browser main thread OPFS completions are delivered only
 // when control returns to the JS event loop, and `IO::step()` is a no-op there.
 // When the page cache fills mid-transaction the pager spills dirty pages to the
-// WAL, and `WalFile::write_frames_before_commit` (core/storage/wal.rs) awaits that
+// WAL, and `WalFile::write_frames_before_commit` (crates/zefirdb-core/storage/wal.rs) awaits that
 // write with a *synchronous* `io.drain_completions(...)` instead of yielding
 // `StepResult::IO`. That loop spins forever on the main thread — the hang.
 //

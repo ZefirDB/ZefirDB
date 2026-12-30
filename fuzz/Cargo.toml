@@ -1,7 +1,7 @@
 [package]
-name = "limbo-fuzz"
+name = "zefirdb-fuzz"
 version = "0.0.0"
-authors = ["the Limbo authors"]
+authors = ["iikno (Grupo iikno) and ZefirDB Contributors"]
 publish = false
 edition = "2021"
 
@@ -9,10 +9,10 @@ edition = "2021"
 cargo-fuzz = true
 
 [dependencies]
-turso_sqlite = { path = "../sqlite/frontend" }
+zefirdb_sqlite = { path = "../sqlite/frontend" }
 libfuzzer-sys = "0.4"
 arbitrary = { version = "1.4.1", features = ["derive"] }
-turso_core = { path = "../core", features = ["fuzz", "json"] }
+zefirdb-core = { path = "../crates/zefirdb-core", features = ["fuzz", "json"] }
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 
 # Prevent this from interfering with workspaces

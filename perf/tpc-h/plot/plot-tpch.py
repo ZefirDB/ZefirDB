@@ -9,7 +9,7 @@ Usage: ./results2csv.sh ../results_<timestamp>-r1.txt > results-r1.csv
        uv run plot-tpch.py results-r1.csv results-r2.csv ...
 
 Every CSV is one run over all the queries, with one row per query and one
-column per engine, as `results2csv.sh` writes it: `Query,Limbo,SQLite`.
+column per engine, as `results2csv.sh` writes it: `Query,ZefirDB,SQLite`.
 Every query gets a group of bars, one per engine, with runtime in seconds
 up a linear axis that starts at zero. A bar is the median over the runs, and its
 whiskers reach the fastest and the slowest run; with a single CSV there
@@ -35,12 +35,12 @@ import numpy as np
 # The Okabe-Ito palette: colour-blind safe, legible in greyscale, and what
 # gnuplot draws with by default, so it looks like the systems papers a
 # reader knows. Keyed by the CSV column name in lower case; `results2csv.sh`
-# calls the engine Limbo, and it gets the same colour as Turso does in the
+# calls the engine ZefirDB, and it gets the same colour as ZefirDB does in the
 # latency and throughput plots.
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00"},
-    "limbo": {"name": "Limbo", "color": "#0072B2"},
-    "turso": {"name": "Turso", "color": "#0072B2"},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2"},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2"},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 
@@ -58,7 +58,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("tpch"), metavar="PREFIX",
                         help="write PREFIX.png, PREFIX.pdf and PREFIX.tikz (default tpch)")
     parser.add_argument("--name", action="append", default=[], metavar="ENGINE=NAME",
-                        help="legend name for an engine, e.g. limbo=Turso")
+                        help="legend name for an engine, e.g. zefirdb=ZefirDB")
     args = parser.parse_args()
     names = dict(name.split("=", 1) for name in args.name)
 

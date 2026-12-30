@@ -1,14 +1,14 @@
 [package]
-name = "limbo_regexp"
+name = "zefirdb_regexp"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Limbo regexp extension"
+description = "ZefirDB regexp extension"
 
 [features]
-static = ["turso_ext/static"]
+static = ["zefirdb_ext/static"]
 defaults = []
 
 [lib]
@@ -16,7 +16,7 @@ crate-type = ["cdylib", "lib"]
 
 
 [dependencies]
-turso_ext = { workspace = true, features = ["static"] }
+zefirdb_ext = { workspace = true, features = ["static"] }
 regex = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use crate::assertions::{AssertQueryPlan, PlanDetails};
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use asserting::prelude::*;
 
 /// Return the rows of `EXPLAIN QUERY PLAN`.
 fn explain(
-    connection: &Arc<turso_core::Connection>,
+    connection: &Arc<zefirdb_core::Connection>,
     sql: &str,
 ) -> Vec<Vec<rusqlite::types::Value>> {
-    limbo_exec_rows(connection, &format!("EXPLAIN QUERY PLAN {sql}"))
+    zefirdb_exec_rows(connection, &format!("EXPLAIN QUERY PLAN {sql}"))
 }
 
 /// Compute the same average once per key, not once per outer row.
@@ -17,7 +17,7 @@ fn explain(
 fn correlated_average_uses_one_grouped_table() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INT, key1 INT, amount INT)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(key1 INT, amount INT)")?;
 
     let details = explain(
@@ -43,7 +43,7 @@ fn indexed_average_for_one_outer_row_stays_a_subquery() -> anyhow::Result<()> {
     let database = TempDatabase::new_with_rusqlite(
         "CREATE TABLE outer_rows(id INTEGER PRIMARY KEY, amount INT)",
     );
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(key1 INT, amount INT)")?;
     connection.execute("CREATE INDEX inner_rows_key1 ON inner_rows(key1)")?;
 
@@ -72,7 +72,7 @@ fn indexed_count_per_unique_outer_key_stays_a_subquery() -> anyhow::Result<()> {
     let database = TempDatabase::new_with_rusqlite(
         "CREATE TABLE outer_rows(id INTEGER PRIMARY KEY, code INT UNIQUE)",
     );
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(outer_id INT, code INT)")?;
     connection.execute("CREATE INDEX inner_rows_outer_id ON inner_rows(outer_id)")?;
     connection.execute("CREATE INDEX inner_rows_code ON inner_rows(code)")?;
@@ -109,7 +109,7 @@ fn cost_comparison_decides_outside_the_unique_key_case() -> anyhow::Result<()> {
              id INTEGER PRIMARY KEY, code TEXT COLLATE NOCASE, a INT, b INT, k INT, g INT,
              UNIQUE(a, b))",
     );
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     for sql in [
         "CREATE UNIQUE INDEX outer_rows_code_binary ON outer_rows(code COLLATE BINARY)",
         "CREATE UNIQUE INDEX outer_rows_k ON outer_rows(k) WHERE k > 0",
@@ -166,7 +166,7 @@ fn minimum_over_a_join_becomes_a_joined_table() -> anyhow::Result<()> {
     let database = TempDatabase::new_with_rusqlite(
         "CREATE TABLE partsupp(partkey INT, suppkey INT, supplycost INT)",
     );
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE supplier(suppkey INT, region INT)")?;
 
     let details = explain(
@@ -190,7 +190,7 @@ fn minimum_over_a_join_becomes_a_joined_table() -> anyhow::Result<()> {
 #[test]
 fn grouped_table_can_use_null_and_text_order() -> anyhow::Result<()> {
     let database = TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INT, key1 INT)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE outer_key2(id INT, key2 INT)")?;
     connection.execute("CREATE TABLE inner_rows(key1 INT, key2 INT, amount INT)")?;
     connection.execute("CREATE TABLE nocase_outer(key1 TEXT COLLATE NOCASE)")?;
@@ -217,7 +217,7 @@ fn grouped_table_can_use_null_and_text_order() -> anyhow::Result<()> {
 fn correlated_in_uses_a_semi_join() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INT, key1 INT, amount INT)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(key1 INT, amount INT)")?;
 
     let details = explain(
@@ -240,7 +240,7 @@ fn correlated_in_uses_a_semi_join() -> anyhow::Result<()> {
 fn indexed_correlated_exists_uses_a_semi_join() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INTEGER PRIMARY KEY)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(outer_id INT, value INT)")?;
     connection.execute("CREATE INDEX inner_rows_outer_id ON inner_rows(outer_id)")?;
 
@@ -266,7 +266,7 @@ fn indexed_correlated_exists_uses_a_semi_join() -> anyhow::Result<()> {
 fn count_comparison_uses_a_semi_or_anti_join() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INTEGER PRIMARY KEY)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(outer_id INT, value INT)")?;
     connection.execute("CREATE INDEX inner_rows_outer_id ON inner_rows(outer_id)")?;
 
@@ -298,7 +298,7 @@ fn count_comparison_uses_a_semi_or_anti_join() -> anyhow::Result<()> {
 fn subqueries_that_cannot_be_rewritten_stay_correlated() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INT, key1 INT, amount INT)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(key1 INT, amount INT)")?;
     connection.execute("CREATE TABLE outer_key2(id INT, key2 INT)")?;
     connection.execute("CREATE TABLE text_inner(key1 TEXT, amount INT)")?;
@@ -345,14 +345,14 @@ fn subqueries_that_cannot_be_rewritten_stay_correlated() -> anyhow::Result<()> {
 fn one_value_and_in_results_match_sqlite_on_nulls_and_repeated_keys() -> anyhow::Result<()> {
     let database =
         TempDatabase::new_with_rusqlite("CREATE TABLE outer_rows(id INT, key1 INT, amount INT)");
-    let connection = database.connect_limbo();
+    let connection = database.connect_zefirdb();
     connection.execute("CREATE TABLE inner_rows(key1 INT, amount INT)")?;
     connection
         .execute("INSERT INTO outer_rows VALUES (1,1,10),(2,1,11),(3,2,6),(4,3,9),(5,NULL,NULL)")?;
     connection
         .execute("INSERT INTO inner_rows VALUES (1,10),(1,10),(1,20),(2,6),(2,NULL),(NULL,NULL)")?;
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &connection,
         "SELECT id,
                 coalesce((SELECT avg(i.amount) FROM inner_rows i WHERE i.key1 = o.key1), -1.0),
@@ -367,7 +367,7 @@ fn one_value_and_in_results_match_sqlite_on_nulls_and_repeated_keys() -> anyhow:
         row![5, -1.0, 0],
     ]);
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &connection,
         "SELECT id FROM outer_rows o
          WHERE amount IN (SELECT i.amount FROM inner_rows i WHERE i.key1 = o.key1)

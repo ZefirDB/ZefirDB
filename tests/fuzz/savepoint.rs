@@ -9,7 +9,7 @@ mod savepoint_tests {
 
     use crate::helpers;
     use core_tester::common::{
-        limbo_exec_rows, limbo_exec_rows_fallible, sqlite_exec_rows, TempDatabase,
+        sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase,
     };
 
     const SAVEPOINT_NAMES: [&str; 8] = ["sp0", "sp1", "outer", "inner", "alpha", "beta", "x", "y"];
@@ -216,14 +216,14 @@ mod savepoint_tests {
     // MVCC variant disabled: the monotonic rowid allocator intentionally never reuses
     // rowids after DELETE/ROLLBACK, diverging from SQLite's reuse behavior. This makes
     // differential rowid comparison invalid for auto-generated rowids.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn named_savepoint_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("named_savepoint_differential_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -233,7 +233,7 @@ mod savepoint_tests {
             "CREATE TABLE p (id INTEGER PRIMARY KEY, grp INT, tag TEXT)",
             "CREATE TABLE c (id INTEGER PRIMARY KEY, pid INT, note TEXT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
@@ -244,7 +244,7 @@ mod savepoint_tests {
                 id * 10,
                 id % 3
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -254,7 +254,7 @@ mod savepoint_tests {
                 id % 5,
                 id % 3
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -268,7 +268,7 @@ mod savepoint_tests {
                 "INSERT INTO c(id, pid, note) VALUES ({id}, {pid}, 'cseed{}')",
                 id % 5
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -318,24 +318,24 @@ mod savepoint_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }));
-            let limbo_res = match limbo_res {
+            let zefirdb_res = match zefirdb_res {
                 Ok(res) => res,
                 Err(_) => {
                     panic!(
-                        "limbo panicked while executing statement\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent statements:\n{}",
+                        "zefirdb panicked while executing statement\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent statements:\n{}",
                         history_tail(&history, 50)
                     );
                 }
             };
 
-            match (sqlite_res, limbo_res) {
+            match (sqlite_res, zefirdb_res) {
                 (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
-                (sqlite_outcome, limbo_outcome) => {
+                (sqlite_outcome, zefirdb_outcome) => {
                     panic!(
-                        "named savepoint outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {sqlite_outcome:?}\nlimbo: {limbo_outcome:?}\nrecent statements:\n{}",
+                        "named savepoint outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {sqlite_outcome:?}\nzefirdb: {zefirdb_outcome:?}\nrecent statements:\n{}",
                         history_tail(&history, 50)
                     );
                 }
@@ -343,20 +343,20 @@ mod savepoint_tests {
 
             for (label, verify_query) in verify_queries {
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify_query);
-                let limbo_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                    limbo_exec_rows(&limbo_conn, verify_query)
+                let zefirdb_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    zefirdb_exec_rows(&zefirdb_conn, verify_query)
                 }));
-                let limbo_rows = match limbo_rows {
+                let zefirdb_rows = match zefirdb_rows {
                     Ok(rows) => rows,
                     Err(_) => {
                         panic!(
-                            "limbo panicked while verifying state ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent statements:\n{}",
+                            "zefirdb panicked while verifying state ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent statements:\n{}",
                             history_tail(&history, 50)
                         );
                     }
                 };
                 assert_eq!(
-                    limbo_rows,
+                    zefirdb_rows,
                     sqlite_rows,
                     "named savepoint state mismatch ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent statements:\n{}",
                     history_tail(&history, 50)
@@ -365,12 +365,12 @@ mod savepoint_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn deferred_fk_repair_on_replace_child_delete_matches_sqlite(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -379,7 +379,7 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
@@ -391,27 +391,27 @@ mod savepoint_tests {
             "INSERT OR REPLACE INTO c(id, pid) VALUES (1, NULL)",
         ] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_release = sqlite_conn.execute("RELEASE s", params![]);
-        let limbo_release = limbo_exec_rows_fallible(&db, &limbo_conn, "RELEASE s");
+        let zefirdb_release = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, "RELEASE s");
         assert!(
-            sqlite_release.is_ok() == limbo_release.is_ok(),
-            "release outcome mismatch\nsqlite: {sqlite_release:?}\nlimbo: {limbo_release:?}"
+            sqlite_release.is_ok() == zefirdb_release.is_ok(),
+            "release outcome mismatch\nsqlite: {sqlite_release:?}\nzefirdb: {zefirdb_release:?}"
         );
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn deferred_fk_autocommit_violation_matches_sqlite(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -420,25 +420,25 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
         let stmt = "INSERT INTO c(id, pid) VALUES (1, 999)";
         let sqlite_res = sqlite_conn.execute(stmt, params![]);
-        let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+        let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
         assert!(
-            sqlite_res.is_ok() == limbo_res.is_ok(),
-            "autocommit deferred-fk outcome mismatch\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+            sqlite_res.is_ok() == zefirdb_res.is_ok(),
+            "autocommit deferred-fk outcome mismatch\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
         );
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn release_root_named_savepoint_checks_deferred_fk(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -447,24 +447,24 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
         for stmt in ["SAVEPOINT s", "INSERT INTO c(id, pid) VALUES (1, 999)"] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_release = sqlite_conn.execute("RELEASE s", params![]);
-        let limbo_release = limbo_exec_rows_fallible(&db, &limbo_conn, "RELEASE s");
+        let zefirdb_release = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, "RELEASE s");
         assert!(
-            sqlite_release.is_ok() == limbo_release.is_ok(),
-            "release outcome mismatch\nsqlite: {sqlite_release:?}\nlimbo: {limbo_release:?}"
+            sqlite_release.is_ok() == zefirdb_release.is_ok(),
+            "release outcome mismatch\nsqlite: {sqlite_release:?}\nzefirdb: {zefirdb_release:?}"
         );
         assert!(
             sqlite_release.is_err(),
@@ -472,12 +472,12 @@ mod savepoint_tests {
         );
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn release_root_deferred_fk_failure_can_recover_with_rollback_to(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -486,24 +486,24 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
         for stmt in ["SAVEPOINT s", "INSERT INTO c(id, pid) VALUES (1, 999)"] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_release = sqlite_conn.execute("RELEASE s", params![]);
-        let limbo_release = limbo_exec_rows_fallible(&db, &limbo_conn, "RELEASE s");
+        let zefirdb_release = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, "RELEASE s");
         assert!(
-            sqlite_release.is_ok() == limbo_release.is_ok(),
-            "release outcome mismatch\nsqlite: {sqlite_release:?}\nlimbo: {limbo_release:?}"
+            sqlite_release.is_ok() == zefirdb_release.is_ok(),
+            "release outcome mismatch\nsqlite: {sqlite_release:?}\nzefirdb: {zefirdb_release:?}"
         );
         assert!(
             sqlite_release.is_err(),
@@ -512,27 +512,27 @@ mod savepoint_tests {
 
         for stmt in ["ROLLBACK TO s", "RELEASE s"] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_rows = sqlite_exec_rows(&sqlite_conn, "SELECT count(*) FROM c");
-        let limbo_rows = limbo_exec_rows(&limbo_conn, "SELECT count(*) FROM c");
+        let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, "SELECT count(*) FROM c");
         assert_eq!(
-            limbo_rows, sqlite_rows,
+            zefirdb_rows, sqlite_rows,
             "final table state mismatch after rollback-to recovery"
         );
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn deferred_fk_parent_key_update_keeps_violation_until_commit(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -541,7 +541,7 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
@@ -553,18 +553,18 @@ mod savepoint_tests {
             "UPDATE p SET id = 25 WHERE id = 40",
         ] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_commit = sqlite_conn.execute("COMMIT", params![]);
-        let limbo_commit = limbo_exec_rows_fallible(&db, &limbo_conn, "COMMIT");
+        let zefirdb_commit = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, "COMMIT");
         assert!(
-            sqlite_commit.is_ok() == limbo_commit.is_ok(),
-            "commit outcome mismatch\nsqlite: {sqlite_commit:?}\nlimbo: {limbo_commit:?}"
+            sqlite_commit.is_ok() == zefirdb_commit.is_ok(),
+            "commit outcome mismatch\nsqlite: {sqlite_commit:?}\nzefirdb: {zefirdb_commit:?}"
         );
         assert!(
             sqlite_commit.is_err(),
@@ -572,12 +572,12 @@ mod savepoint_tests {
         );
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn deferred_fk_parent_key_update_keeps_violation_until_root_release(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -586,7 +586,7 @@ mod savepoint_tests {
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
             "CREATE TABLE c(id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
@@ -599,18 +599,18 @@ mod savepoint_tests {
             "UPDATE p SET id = 25 WHERE id = 40",
         ] {
             let sqlite_res = sqlite_conn.execute(stmt, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, stmt);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, stmt);
             assert!(
-                sqlite_res.is_ok() == limbo_res.is_ok(),
-                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                sqlite_res.is_ok() == zefirdb_res.is_ok(),
+                "statement outcome mismatch for `{stmt}`\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
 
         let sqlite_release = sqlite_conn.execute("RELEASE sp1", params![]);
-        let limbo_release = limbo_exec_rows_fallible(&db, &limbo_conn, "RELEASE sp1");
+        let zefirdb_release = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, "RELEASE sp1");
         assert!(
-            sqlite_release.is_ok() == limbo_release.is_ok(),
-            "root release outcome mismatch\nsqlite: {sqlite_release:?}\nlimbo: {limbo_release:?}"
+            sqlite_release.is_ok() == zefirdb_release.is_ok(),
+            "root release outcome mismatch\nsqlite: {sqlite_release:?}\nzefirdb: {zefirdb_release:?}"
         );
         assert!(
             sqlite_release.is_err(),

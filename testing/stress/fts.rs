@@ -1,5 +1,5 @@
 use rand::Rng;
-use turso_stress::ThreadId;
+use zefirdb_stress::ThreadId;
 
 use crate::{conn::StressConn, sql_logging::SqlLogger, ThreadRng};
 
@@ -55,8 +55,8 @@ pub async fn run(
             .map(|_| ()),
         _ => check(conn, table, rng.choose::<&str>(TOKENS), logger, thread).await,
     };
-    if let Err(turso::Error::Corrupt(e)) = result {
-        turso_macros::turso_assert_unreachable!("corrupt error in FTS workload", { "thread": thread, "table": table, "error": e });
+    if let Err(zefirdb::Error::Corrupt(e)) = result {
+        zefirdb_macros::zefirdb_assert_unreachable!("corrupt error in FTS workload", { "thread": thread, "table": table, "error": e });
     }
 }
 
@@ -73,7 +73,7 @@ pub(crate) async fn check(
     token: &str,
     logger: &SqlLogger,
     thread: &ThreadId,
-) -> turso::Result<()> {
+) -> zefirdb::Result<()> {
     let sql = format!(
         "WITH indexed AS (SELECT id FROM fts_docs_{table} WHERE fts_match(body, '{token}')),
          scanned AS (SELECT id FROM fts_docs_{table} WHERE (' ' || body || ' ') LIKE '% {token} %')
@@ -87,7 +87,7 @@ pub(crate) async fn check(
         let extra = row.get::<i64>(0)?;
         let missing = row.get::<i64>(1)?;
         let indexes = row.get::<i64>(2)?;
-        turso_macros::turso_assert!(extra == 0 && missing == 0 && indexes == 1,
+        zefirdb_macros::zefirdb_assert!(extra == 0 && missing == 0 && indexes == 1,
             "FTS search disagrees with table scan or index is missing",
             { "table": table, "token": token, "extra": extra, "missing": missing, "indexes": indexes });
         Ok(())
@@ -103,16 +103,20 @@ mod tests {
 
     #[test]
     fn fts_is_opt_in_and_rejects_reference_databases() {
-        assert!(!Opts::try_parse_from(["turso_stress"]).unwrap().fts);
-        assert!(Opts::try_parse_from(["turso_stress", "--fts"]).unwrap().fts);
-        assert!(Opts::try_parse_from(["turso_stress", "--fts", "--db-ref", "ref.db"]).is_err());
+        assert!(!Opts::try_parse_from(["zefirdb_stress"]).unwrap().fts);
+        assert!(
+            Opts::try_parse_from(["zefirdb_stress", "--fts"])
+                .unwrap()
+                .fts
+        );
+        assert!(Opts::try_parse_from(["zefirdb_stress", "--fts", "--db-ref", "ref.db"]).is_err());
     }
 
     #[test]
     fn caller_options_override_singleton_defaults() {
         for (threads, iterations) in [("--nr-threads", "--nr-iterations"), ("-t", "-i")] {
             let opts = Opts::try_parse_from([
-                "turso_stress",
+                "zefirdb_stress",
                 "--fts",
                 "--nr-threads",
                 "2",

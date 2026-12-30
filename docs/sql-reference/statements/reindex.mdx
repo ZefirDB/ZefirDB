@@ -26,7 +26,7 @@ REINDEX [schema-name.]index-name;
 | `REINDEX table-name` | Rebuild all indexes associated with the named table |
 | `REINDEX index-name` | Rebuild the named index |
 
-When a single unqualified name is given, Turso resolves it in the order **collation → table → index**: if the name matches a collation sequence, all indexes using that collation are rebuilt; otherwise it is treated as a table or index name.
+When a single unqualified name is given, ZefirDB resolves it in the order **collation → table → index**: if the name matches a collation sequence, all indexes using that collation are rebuilt; otherwise it is treated as a table or index name.
 
 ## Examples
 

@@ -27,7 +27,7 @@ set ALL_TESTS 1
 # To bless a file: fix the remaining failures, then change its status here
 # from "fail" to "pass".
 #
-# with automatic_index=OFF turso returns the rows of these two tests in a
+# with automatic_index=OFF zefirdb returns the rows of these two tests in a
 # different order than sqlite
 set known_failing_tests {
   autoindex4 {autoindex4-4.2.2 autoindex4-4.6.2}
@@ -1026,11 +1026,11 @@ while {$__runner_i < [llength $test_files]} {
   # the file's summary, its failed-test list, and any abort, crash or hang
   # line: with every test line printed, a run writes tens of megabytes to
   # the console, which is more than CI log capture copes with. Set
-  # TURSO_TCL_VERBOSE=1 to print everything.
+  # ZEFIRDB_TCL_VERBOSE=1 to print everything.
   set __runner_log [open [file join $__runner_logdir $__runner_name.log] w]
   puts -nonewline $__runner_log $__runner_out
   close $__runner_log
-  if {[info exists env(TURSO_TCL_VERBOSE)] && $env(TURSO_TCL_VERBOSE) ne ""} {
+  if {[info exists env(ZEFIRDB_TCL_VERBOSE)] && $env(ZEFIRDB_TCL_VERBOSE) ne ""} {
     puts $__runner_out
   } else {
     puts "$__runner_name.test:"

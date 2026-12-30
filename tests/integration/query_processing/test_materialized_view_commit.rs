@@ -1,4 +1,4 @@
-use crate::common::{limbo_exec_rows, ExecRows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, ExecRows, TempDatabase};
 
 /// A COMMIT whose commit-time materialized-view delta merge needs I/O must not
 /// destroy the transaction it is committing.
@@ -10,9 +10,9 @@ use crate::common::{limbo_exec_rows, ExecRows, TempDatabase};
 /// rejected, silently discarding the write. The merge only yields when the
 /// view's persisted state is cold, so the view must be created by one database
 /// handle and the transaction run through another.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_commit_survives_view_delta_io_yield(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1, 10), (1, 5), (2, 20)")?;
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT a, sum(b) AS s FROM t GROUP BY a")?;
@@ -22,7 +22,7 @@ fn test_commit_survives_view_delta_io_yield(tmp_db: TempDatabase) -> anyhow::Res
         .with_db_path(&tmp_db.path)
         .with_views(true)
         .build();
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
 
     conn.execute("BEGIN")?;
     conn.execute("INSERT INTO t VALUES (3, 7)")?;
@@ -47,7 +47,7 @@ fn test_commit_survives_view_delta_io_yield(tmp_db: TempDatabase) -> anyhow::Res
         .with_db_path(&tmp_db.path)
         .with_views(true)
         .build();
-    let conn = after.connect_limbo();
+    let conn = after.connect_zefirdb();
     let rows: Vec<(i64,)> = conn.exec_rows("SELECT count(*) FROM t");
     assert_eq!(rows, vec![(4,)], "committed row must survive reopen");
     let view: Vec<(i64, i64)> = conn.exec_rows("SELECT a, s FROM mv ORDER BY a");
@@ -58,11 +58,11 @@ fn test_commit_survives_view_delta_io_yield(tmp_db: TempDatabase) -> anyhow::Res
 
 /// The creating connection hits the same I/O yield once other writes have
 /// pushed the view's state pages out of the page cache.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_commit_survives_view_delta_io_yield_after_cache_eviction(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA cache_size = 200")?;
     conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
     conn.execute("CREATE TABLE filler (x BLOB)")?;
@@ -81,11 +81,11 @@ fn test_commit_survives_view_delta_io_yield_after_cache_eviction(
 }
 
 /// The rollback of a failed statement also empties the page cache.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_commit_survives_view_delta_io_yield_after_failed_statement(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT NOT NULL)")?;
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT * FROM t")?;
     let err = conn.execute("INSERT INTO t VALUES (1, NULL)").unwrap_err();
@@ -108,9 +108,9 @@ fn test_commit_survives_view_delta_io_yield_after_failed_statement(
 
 /// Controls for `test_commit_survives_view_delta_io_yield`: the same write must
 /// keep working on the paths whose commit-time merge never yields.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_commit_with_view_controls(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
     conn.execute("CREATE TABLE u (x INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1, 10), (1, 5), (2, 20)")?;
@@ -154,9 +154,9 @@ fn test_commit_with_view_controls(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// The ordinary-VIEW counterpart of the reopen shape: no matview machinery is
 /// involved, so this must pass regardless.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_commit_after_reopen_with_plain_view(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1, 10)")?;
     conn.execute("CREATE VIEW ov AS SELECT a, sum(b) AS s FROM t GROUP BY a")?;
@@ -166,7 +166,7 @@ fn test_commit_after_reopen_with_plain_view(tmp_db: TempDatabase) -> anyhow::Res
         .with_db_path(&tmp_db.path)
         .with_views(true)
         .build();
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     conn.execute("BEGIN")?;
     conn.execute("INSERT INTO t VALUES (3, 7)")?;
     conn.execute("COMMIT")?;
@@ -184,9 +184,9 @@ fn test_commit_after_reopen_with_plain_view(tmp_db: TempDatabase) -> anyhow::Res
 /// registered). CREATE INDEX on a materialized view must be rejected, the
 /// same way it already is for a plain view, and the attempt must leave the
 /// database in a state that still reopens cleanly.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn create_index_on_materialized_view_is_rejected(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, type TEXT, amt INTEGER)")?;
     conn.execute(
         "CREATE MATERIALIZED VIEW tm AS SELECT type, sum(amt) AS totamt FROM t GROUP BY type",
@@ -206,7 +206,7 @@ fn create_index_on_materialized_view_is_rejected(tmp_db: TempDatabase) -> anyhow
         .with_db_path(&tmp_db.path)
         .with_views(true)
         .build();
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     let view: Vec<(String, i64)> = conn.exec_rows("SELECT type, totamt FROM tm ORDER BY type");
     assert_eq!(view, vec![("a".to_string(), 10), ("b".to_string(), 20)]);
 
@@ -222,13 +222,13 @@ fn create_index_on_materialized_view_is_rejected(tmp_db: TempDatabase) -> anyhow
 /// it never took part in the save/restore dance that ordinary cursors get
 /// when a peer write rebalances the tree, and could silently skip rows that
 /// moved to a new page.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn open_materialized_view_cursor_survives_page_split_from_same_connection_write(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
-    fn collect_v(stmt: &mut turso_core::Statement) -> anyhow::Result<Vec<i64>> {
+    fn collect_v(stmt: &mut zefirdb_core::Statement) -> anyhow::Result<Vec<i64>> {
         let mut out = Vec::new();
         loop {
             match stmt.step()? {
@@ -241,7 +241,7 @@ fn open_materialized_view_cursor_survives_page_split_from_same_connection_write(
         Ok(out)
     }
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER)")?;
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT id, v FROM t")?;
     conn.execute("INSERT INTO t SELECT value * 2, value * 2 FROM generate_series(1, 400)")?;
@@ -289,13 +289,13 @@ fn open_materialized_view_cursor_survives_page_split_from_same_connection_write(
 /// map but the open cursor kept its stale reference, and the subsequent seek
 /// only matched rows by rowid, ignoring that the delta's weight had gone
 /// negative (retracted).
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn open_materialized_view_cursor_does_not_return_row_deleted_after_open(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
-    fn collect_pairs(stmt: &mut turso_core::Statement) -> anyhow::Result<Vec<(i64, i64)>> {
+    fn collect_pairs(stmt: &mut zefirdb_core::Statement) -> anyhow::Result<Vec<(i64, i64)>> {
         let mut out = Vec::new();
         loop {
             match stmt.step()? {
@@ -311,7 +311,7 @@ fn open_materialized_view_cursor_does_not_return_row_deleted_after_open(
         Ok(out)
     }
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER)")?;
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT id, v FROM t")?;
     conn.execute("CREATE TABLE s(id INTEGER PRIMARY KEY, x INTEGER)")?;
@@ -359,9 +359,9 @@ fn open_materialized_view_cursor_does_not_return_row_deleted_after_open(
 /// statement savepoint but left the view buffer populated, so the next
 /// successful commit folded the aborted statement's stale deltas into the
 /// view.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn aborted_insert_select_does_not_leak_view_deltas(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)")?;
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT v, COUNT(*) AS cnt FROM t GROUP BY v")?;
     conn.execute("INSERT INTO t VALUES (1, 10)")?;
@@ -395,11 +395,11 @@ fn aborted_insert_select_does_not_leak_view_deltas(tmp_db: TempDatabase) -> anyh
 /// because `CREATE MATERIALIZED VIEW` bumps the schema cookie, which forces
 /// this already-prepared INSERT to reprepare (picking up the fresh flag)
 /// before it runs.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn prepared_insert_sees_view_created_after_prepare_same_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
 
     // Prepared while the schema has no materialized views at all.
@@ -422,18 +422,18 @@ fn prepared_insert_sees_view_created_after_prepare_same_connection(
 /// first connection must notice the on-disk schema cookie change and
 /// reprepare before stepping, the same as it would for any other concurrent
 /// schema change.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn prepared_insert_sees_view_created_after_prepare_other_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn_a = tmp_db.connect_limbo();
+    let conn_a = tmp_db.connect_zefirdb();
     conn_a.execute("CREATE TABLE t (a INTEGER, b INTEGER)")?;
 
     // Prepared on connection A while the schema has no materialized views.
     let mut stmt = conn_a.prepare("INSERT INTO t VALUES (1, 10)")?;
 
     // Connection B creates the view and commits it to disk.
-    let conn_b = tmp_db.connect_limbo();
+    let conn_b = tmp_db.connect_zefirdb();
     conn_b.execute("CREATE MATERIALIZED VIEW mv AS SELECT a, b FROM t")?;
     drop(conn_b);
 
@@ -445,8 +445,8 @@ fn prepared_insert_sees_view_created_after_prepare_other_connection(
     Ok(())
 }
 
-fn count_orders(conn: &std::sync::Arc<turso_core::Connection>) -> i64 {
-    match limbo_exec_rows(conn, "SELECT COUNT(*) FROM orders")[0][0] {
+fn count_orders(conn: &std::sync::Arc<zefirdb_core::Connection>) -> i64 {
+    match zefirdb_exec_rows(conn, "SELECT COUNT(*) FROM orders")[0][0] {
         rusqlite::types::Value::Integer(n) => n,
         ref other => panic!("unexpected count value: {other:?}"),
     }
@@ -458,11 +458,11 @@ fn count_orders(conn: &std::sync::Arc<turso_core::Connection>) -> i64 {
 /// run hits an induced failure; once that happens, the row count on the same
 /// connection and on a fresh connection must agree with the number of batches
 /// that actually reported success.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn failed_commit_with_materialized_view_leaves_no_rows_behind(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE orders (collection TEXT NOT NULL, key TEXT NOT NULL, \
          value TEXT NOT NULL, PRIMARY KEY (collection, key))",
@@ -491,10 +491,13 @@ fn failed_commit_with_materialized_view_leaves_no_rows_behind(
                     "INSERT OR REPLACE INTO orders (collection, key, value) VALUES ('o', ?, ?)",
                 )
                 .unwrap();
-            stmt.bind_at(1.try_into().unwrap(), turso_core::Value::build_text(key))
+            stmt.bind_at(1.try_into().unwrap(), zefirdb_core::Value::build_text(key))
                 .unwrap();
-            stmt.bind_at(2.try_into().unwrap(), turso_core::Value::build_text(value))
-                .unwrap();
+            stmt.bind_at(
+                2.try_into().unwrap(),
+                zefirdb_core::Value::build_text(value),
+            )
+            .unwrap();
             stmt.run_ignore_rows().unwrap();
         }
         match conn.execute("COMMIT") {
@@ -511,7 +514,7 @@ fn failed_commit_with_materialized_view_leaves_no_rows_behind(
     };
 
     let same_conn_rows = count_orders(&conn);
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     let fresh_rows = count_orders(&fresh);
     assert_eq!(
         (same_conn_rows, fresh_rows),
@@ -529,11 +532,11 @@ fn failed_commit_with_materialized_view_leaves_no_rows_behind(
 /// the deletion starts a spill; the trigger then fails the DELETE. The
 /// statement rollback used to fail on the unfinished spill and skip undoing
 /// the DELETE, so COMMIT made the deletion permanent.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn failed_statement_after_change_log_spill_is_rolled_back(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b BLOB)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT a, length(b) AS n FROM t")?;
     conn.execute("INSERT INTO t VALUES (1, zeroblob(300000))")?;
@@ -557,7 +560,7 @@ fn failed_statement_after_change_log_spill_is_rolled_back(
 /// Assert that both the base table `t(id, u)` and its row-for-row
 /// materialized view `v` hold exactly `expected`, and that the database is
 /// structurally sound.
-fn assert_table_and_view(conn: &std::sync::Arc<turso_core::Connection>, expected: &[(i64, i64)]) {
+fn assert_table_and_view(conn: &std::sync::Arc<zefirdb_core::Connection>, expected: &[(i64, i64)]) {
     let base: Vec<(i64, i64)> = conn.exec_rows("SELECT id, u FROM t ORDER BY id");
     assert_eq!(base, expected, "base table");
     let view: Vec<(i64, i64)> = conn.exec_rows("SELECT id, u FROM v ORDER BY id");
@@ -572,11 +575,11 @@ fn assert_table_and_view(conn: &std::sync::Arc<turso_core::Connection>, expected
 /// change-log position past it, the next INSERT maintained the view and
 /// emptied the log, and ROLLBACK TO failed with "change-log mark 1 is ahead
 /// of current length 0", which threw away the whole transaction.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn insert_or_fail_rows_reach_view_before_savepoint_rollback(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u INT UNIQUE)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT id, u FROM t")?;
     conn.execute("INSERT INTO t VALUES (100, 100)")?;
@@ -597,11 +600,11 @@ fn insert_or_fail_rows_reach_view_before_savepoint_rollback(
 
 /// Same as above for UPDATE OR FAIL: the rows it updated before the conflict
 /// are kept, and the view must show them after a later savepoint rollback.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn update_or_fail_rows_reach_view_before_savepoint_rollback(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u INT UNIQUE)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT id, u FROM t")?;
     conn.execute("INSERT INTO t VALUES (1, 1), (2, 2), (100, 100)")?;
@@ -627,11 +630,11 @@ fn update_or_fail_rows_reach_view_before_savepoint_rollback(
 /// log, including the FAIL statement's row, so rolling back the aborted
 /// statement could not restore the log: the view kept the aborted
 /// statement's rows and lost the FAIL row.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn insert_or_fail_rows_survive_next_statement_abort_after_view_read(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u INT UNIQUE)")?;
     conn.execute("CREATE TABLE lg(x)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT id, u FROM t")?;
@@ -664,11 +667,11 @@ fn insert_or_fail_rows_survive_next_statement_abort_after_view_read(
 /// RAISE(FAIL) in a trigger keeps the rows written before it, like INSERT OR
 /// FAIL. Those rows must reach the view when the statement ends, so a later
 /// statement that reads the view and then aborts cannot lose them.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn raise_fail_rows_survive_next_statement_abort_after_view_read(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u INT)")?;
     conn.execute("CREATE TABLE lg(x)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT id, u FROM t")?;
@@ -707,11 +710,11 @@ fn raise_fail_rows_survive_next_statement_abort_after_view_read(
 /// connection looked like it was running a nested statement and Halt skipped
 /// view maintenance. The rows stayed in the change log, and a later ROLLBACK
 /// TO failed with "change-log mark 2 is ahead of current length 0".
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn insert_from_pragma_function_reaches_view_before_savepoint_rollback(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u INT)")?;
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT id, u FROM t")?;
 
@@ -736,7 +739,7 @@ fn insert_from_pragma_function_reaches_view_before_savepoint_rollback(
 fn failed_writes_keep_materialized_views_equal_to_their_queries() {
     for case in failed_write_cases() {
         let db = TempDatabase::builder().with_views(true).build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         for sql in FAILED_WRITE_SETUP {
             conn.execute(sql)
                 .unwrap_or_else(|e| panic!("{}: setup {sql}: {e}", case.name));
@@ -753,7 +756,7 @@ fn failed_writes_keep_materialized_views_equal_to_their_queries() {
             assert_views_equal_their_queries(&conn, &format!("{}: after {}", case.name, step.sql));
         }
         assert_eq!(
-            limbo_exec_rows(&conn, "SELECT id, a, b FROM t ORDER BY id"),
+            zefirdb_exec_rows(&conn, "SELECT id, a, b FROM t ORDER BY id"),
             expected_t_rows(case.expected_t),
             "{}: base table",
             case.name
@@ -764,7 +767,7 @@ fn failed_writes_keep_materialized_views_equal_to_their_queries() {
             .with_db_path(&db.path)
             .with_views(true)
             .build();
-        let conn = reopened.connect_limbo();
+        let conn = reopened.connect_zefirdb();
         assert_views_equal_their_queries(&conn, &format!("{}: after reopen", case.name));
         assert_eq!(run_integrity_check(&conn), "ok", "{}", case.name);
     }
@@ -1095,8 +1098,11 @@ fn failed_write_cases() -> Vec<FailedWriteCase> {
 
 /// Compare every materialized view in the schema, as a multiset of typed
 /// rows, with a fresh run of the SELECT in its CREATE statement.
-fn assert_views_equal_their_queries(conn: &std::sync::Arc<turso_core::Connection>, context: &str) {
-    let views = limbo_exec_rows(
+fn assert_views_equal_their_queries(
+    conn: &std::sync::Arc<zefirdb_core::Connection>,
+    context: &str,
+) {
+    let views = zefirdb_exec_rows(
         conn,
         "SELECT name, sql FROM sqlite_schema WHERE type = 'view' AND rootpage <> 0",
     );
@@ -1118,8 +1124,8 @@ fn assert_views_equal_their_queries(conn: &std::sync::Arc<turso_core::Connection
     }
 }
 
-fn sorted_rows(conn: &std::sync::Arc<turso_core::Connection>, sql: &str) -> Vec<String> {
-    let mut rows: Vec<String> = limbo_exec_rows(conn, sql)
+fn sorted_rows(conn: &std::sync::Arc<zefirdb_core::Connection>, sql: &str) -> Vec<String> {
+    let mut rows: Vec<String> = zefirdb_exec_rows(conn, sql)
         .iter()
         .map(|row| format!("{row:?}"))
         .collect();
@@ -1141,14 +1147,14 @@ fn expected_t_rows(rows: &[(i64, &str, i64)]) -> Vec<Vec<rusqlite::types::Value>
 
 /// Run PRAGMA integrity_check and join every result row into one string
 /// ("ok" on a healthy database, or the newline-joined list of problems).
-fn run_integrity_check(conn: &std::sync::Arc<turso_core::Connection>) -> String {
+fn run_integrity_check(conn: &std::sync::Arc<zefirdb_core::Connection>) -> String {
     let rows = conn
         .pragma_query("integrity_check")
         .expect("integrity_check should succeed");
     rows.into_iter()
         .filter_map(|row| {
             row.into_iter().next().and_then(|v| match v {
-                turso_core::Value::Text(text) => Some(text.as_str().to_string()),
+                zefirdb_core::Value::Text(text) => Some(text.as_str().to_string()),
                 _ => None,
             })
         })
@@ -1156,7 +1162,7 @@ fn run_integrity_check(conn: &std::sync::Arc<turso_core::Connection>) -> String 
         .join("\n")
 }
 
-/// A materialized view created by an older Turso build (DBSP storage
+/// A materialized view created by an older ZefirDB build (DBSP storage
 /// version 1, the pre-rewrite interpreter engine) owns a real view btree
 /// plus hidden state-table btrees and their primary-key indexes. This build
 /// refuses to read or write through that old storage (see IVM_COMPAT.md
@@ -1164,7 +1170,7 @@ fn run_integrity_check(conn: &std::sync::Arc<turso_core::Connection>) -> String 
 /// objects own: `PRAGMA integrity_check` must not call them "never used",
 /// and `DROP VIEW` must free all of them rather than leaking pages.
 ///
-/// The fixture was generated by a pre-fix tursodb (DBSP_CIRCUIT_VERSION 1)
+/// The fixture was generated by a pre-fix zefirdb (DBSP_CIRCUIT_VERSION 1)
 /// running:
 ///   CREATE TABLE t(a INTEGER PRIMARY KEY, b INTEGER);
 ///   INSERT INTO t VALUES (1,10),(2,20);
@@ -1182,7 +1188,7 @@ fn test_incompatible_materialized_view_storage_is_fully_tracked() -> anyhow::Res
         .with_db_path(&db_path)
         .with_views(true)
         .build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // The old-version views' own btrees and hidden state-table indexes are
     // real, used pages: integrity_check must report "ok", not "never used".
@@ -1216,9 +1222,9 @@ fn test_incompatible_materialized_view_storage_is_fully_tracked() -> anyhow::Res
 /// The column list of `CREATE MATERIALIZED VIEW v(x, y)` names the view's
 /// columns after the database is reopened, both for reads and for a view
 /// built on top of it.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn materialized_view_column_list_survives_reopen(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER, b INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1, 2)")?;
     conn.execute("CREATE MATERIALIZED VIEW v(x, y) AS SELECT a, b FROM t")?;
@@ -1229,7 +1235,7 @@ fn materialized_view_column_list_survives_reopen(tmp_db: TempDatabase) -> anyhow
         .with_db_path(&tmp_db.path)
         .with_views(true)
         .build();
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (3, 4)")?;
     let view: Vec<(i64, i64)> = conn.exec_rows("SELECT x, y FROM v ORDER BY x");
     assert_eq!(view, vec![(1, 2), (3, 4)]);

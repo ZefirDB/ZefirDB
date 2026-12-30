@@ -3,7 +3,7 @@
 
 use std::hint::black_box;
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -13,7 +13,7 @@ use codspeed_criterion_compat::{
     criterion_group, criterion_main, BenchmarkId, Criterion, Throughput,
 };
 
-use turso_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, SessionRole};
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, SessionRole};
 
 /// A prepared, file-backed MVCC database whose logical log holds the frames to
 /// be replayed.
@@ -39,7 +39,9 @@ impl RecoveryFixture {
     }
 }
 
-fn build_mvcc_db_with_log(populate: impl FnOnce(&Arc<turso_core::Connection>)) -> RecoveryFixture {
+fn build_mvcc_db_with_log(
+    populate: impl FnOnce(&Arc<zefirdb_core::Connection>),
+) -> RecoveryFixture {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir
         .path()
@@ -118,7 +120,7 @@ fn single_frame_with_num_ops(num_ops: u64) -> RecoveryFixture {
     })
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_recovery(c: &mut Criterion) {
     {
         let mut group = c.benchmark_group("mvcc-recovery/small-frames");

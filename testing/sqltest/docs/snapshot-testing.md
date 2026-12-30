@@ -282,7 +282,7 @@ Since snapshot tests only run on the Rust backend, the `@backend` decorator is t
 ```sql
 # Explicitly require Rust backend (optional, since it's the only backend that runs snapshots)
 @backend rust
-snapshot turso-query-plan {
+snapshot zefirdb-query-plan {
     SELECT * FROM users WHERE id = 1;
 }
 ```
@@ -377,7 +377,7 @@ The `check` command found `.snap.new` files. Either:
 Query plans can vary based on:
 - Database statistics
 - Index availability
-- SQLite/Turso version
+- SQLite/ZefirDB version
 
 Ensure your setup blocks create consistent schema and data.
 

@@ -16,8 +16,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Database, OpenFlags, SessionRole, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, OpenFlags, SessionRole, StepResult};
+use zefirdb_sqlite::SqliteDialect;
 
 struct CountingAllocator;
 
@@ -92,12 +92,12 @@ fn drain_epoch_garbage() {
 /// growth on Linux while it still manifests on e.g. APFS. Keeping every
 /// cycle's file alive guarantees a distinct file identity per cycle on
 /// every platform.
-fn database_lifecycle(io: &Arc<dyn turso_core::IO + Send>, path: &std::path::Path, mvcc: bool) {
+fn database_lifecycle(io: &Arc<dyn zefirdb_core::IO + Send>, path: &std::path::Path, mvcc: bool) {
     let db = Database::open_file_with_flags(
         io.clone(),
         path.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -149,7 +149,7 @@ const PER_CYCLE_BUDGET_BYTES: isize = 128;
 fn assert_no_per_database_leak(mvcc: bool) {
     let label = if mvcc { "MVCC" } else { "WAL" };
     let tmp_dir = tempfile::TempDir::new().unwrap();
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
 
     let mut n = 0usize;
     let cycle = |n: &mut usize| {

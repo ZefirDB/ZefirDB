@@ -1,7 +1,7 @@
 {
-  "name": "tursodb sandbox",
+  "name": "zefirdb sandbox",
   "dockerComposeFile": ["docker-compose.yml"],
-  "service": "tursodb",
+  "service": "zefirdb",
   "remoteUser": "node",
   "workspaceFolder": "/workspace",
   "waitFor": "postStartCommand",

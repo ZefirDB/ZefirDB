@@ -1,7 +1,7 @@
 # TATP benchmark
 
 The Telecom Application Transaction Processing (TATP) benchmark, run
-against SQLite and Turso. TATP models the Home Location Register database
+against SQLite and ZefirDB. TATP models the Home Location Register database
 of a mobile network: four tables of subscribers and their services, and
 seven short transactions that read and change them, 80% reads and 20%
 writes. Every client runs them back to back as fast as the database lets
@@ -148,7 +148,7 @@ lock is free, so a write can wait out the whole busy timeout (60 s) while
 others commit. It then tries again, every try counts as a restart, and
 the whole wait stays in its response time.
 
-**Turso.** MVCC (`PRAGMA journal_mode = mvcc`), every connection with its
+**ZefirDB.** MVCC (`PRAGMA journal_mode = mvcc`), every connection with its
 own tokio runtime, `BEGIN CONCURRENT` for every transaction, and the
 io_uring backend on Linux. Two transactions that change the same row
 conflict, because the non-uniform keys make some subscribers hot; the
@@ -191,7 +191,7 @@ Every setting is an environment variable read by `scripts/bench.sh`, which
 | `DURATION` | `60` | Seconds measured per run |
 | `WARMUP` | `10` | Seconds run before measuring starts |
 | `CHECKPOINTER` | `1000` | Milliseconds between checkpoints from a separate connection; `0` lets each writer checkpoint itself |
-| `GROUP_COMMIT` | `on` | `off` makes every Turso transaction sync the logical log on its own |
+| `GROUP_COMMIT` | `on` | `off` makes every ZefirDB transaction sync the logical log on its own |
 | `OUT` | `plot/` | Where the results and figures go; a run refuses to overwrite files that exist |
 | `DB_DIR` | `db/<timestamp>/` | Where the database files go |
 
@@ -203,11 +203,11 @@ SIZES="10000 100000" REPEATS=2 DURATION=10 WARMUP=2 IDLE=5 ./scripts/run.sh
 
 The harness can also be run by hand. `tatp populate --help` and
 `tatp run --help` list its options, including `--mode immediate` to run
-Turso with WAL and `BEGIN IMMEDIATE` like SQLite, and `--io syscall`:
+ZefirDB with WAL and `BEGIN IMMEDIATE` like SQLite, and `--io syscall`:
 
 ```console
-tatp populate --engine turso --db turso.db --subscribers 100000
-tatp run --engine turso --db turso.db --subscribers 100000 --connections 8 --out-dir results
+tatp populate --engine zefirdb --db zefirdb.db --subscribers 100000
+tatp run --engine zefirdb --db zefirdb.db --subscribers 100000 --connections 8 --out-dir results
 ```
 
 ## The reference implementation
@@ -216,7 +216,7 @@ The reference implementation is release 1.1.1 of the TATP Benchmark
 Suite, from <https://tatpbenchmark.sourceforge.net/>. It is not kept in
 this repository; download it from there to read the specification and the
 code this harness follows. It is an ODBC client written in C and needs an
-ODBC driver for the database it tests, which Turso does not have, so this
+ODBC driver for the database it tests, which ZefirDB does not have, so this
 harness implements the same workload in Rust instead. The suite is
 copyright IBM Corporation 2004, 2011 and is distributed under the Common
 Public License 1.0 (`../../licenses/perf/tatp-cpl-license.md`), which

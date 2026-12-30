@@ -1,6 +1,6 @@
 # SQLancer Testing
 
-Run [SQLancer](https://github.com/sqlancer/sqlancer) against Limbo to find bugs.
+Run [SQLancer](https://github.com/sqlancer/sqlancer) against ZefirDB to find bugs.
 
 ## Usage
 
@@ -17,10 +17,10 @@ Run [SQLancer](https://github.com/sqlancer/sqlancer) against Limbo to find bugs.
 
 ## Logs
 
-`/tmp/sqlancer-limbo/logs/limbo/` - one file per database with all executed SQL.
+`/tmp/sqlancer-zefirdb/logs/zefirdb/` - one file per database with all executed SQL.
 
 ## Updating
 
-Edit `patches/LimboProvider.java`:
-- Remove from `LIMBO_EXPECTED_ERRORS` when features are implemented
+Edit `patches/ZefirProvider.java`:
+- Remove from `ZEFIRDB_EXPECTED_ERRORS` when features are implemented
 - Add to `DEFAULT_PRAGMAS` when new pragmas are supported

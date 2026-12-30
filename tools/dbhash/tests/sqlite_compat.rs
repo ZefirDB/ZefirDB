@@ -1,15 +1,15 @@
 //! Integration tests for SQLite dbhash compatibility.
 //!
-//! These tests verify that turso-dbhash produces the same hashes as SQLite's dbhash tool.
+//! These tests verify that zefirdb-dbhash produces the same hashes as SQLite's dbhash tool.
 //!
 //! All tests are marked with `#[ignore]` by default because they require SQLite's dbhash
 //! binary to be installed. See tests/README.md for setup instructions.
 //!
-//! Run with: cargo test -p turso-dbhash -- --include-ignored
+//! Run with: cargo test -p zefirdb-dbhash -- --include-ignored
 
 use std::process::Command;
 use tempfile::NamedTempFile;
-use turso_dbhash::{hash_database, DbHashOptions};
+use zefirdb_dbhash::{hash_database, DbHashOptions};
 
 /// Helper to create a test database with SQLite and return the file path.
 fn create_test_db(sql: &str) -> NamedTempFile {
@@ -51,10 +51,11 @@ fn test_compat_simple_table() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for simple table"
     );
 }
@@ -66,15 +67,16 @@ fn test_compat_empty_database() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for empty database"
     );
     // Empty database has the SHA1 of empty input
     assert_eq!(
-        turso_result.hash,
+        zefirdb_result.hash,
         "da39a3ee5e6b4b0d3255bfef95601890afd80709"
     );
 }
@@ -95,10 +97,11 @@ fn test_compat_integer_bounds() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for integer bounds"
     );
 }
@@ -117,10 +120,11 @@ fn test_compat_negative_integers() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for negative integers"
     );
 }
@@ -141,10 +145,11 @@ fn test_compat_float_special_values() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for float special values"
     );
 }
@@ -163,10 +168,11 @@ fn test_compat_float_precision() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for float precision"
     );
 }
@@ -187,10 +193,11 @@ fn test_compat_text_unicode() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for unicode text"
     );
 }
@@ -209,10 +216,11 @@ line2');
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for special chars in text"
     );
 }
@@ -231,10 +239,11 @@ fn test_compat_blob_data() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for blob data"
     );
 }
@@ -253,10 +262,11 @@ fn test_compat_null_values() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for null values"
     );
 }
@@ -275,10 +285,11 @@ fn test_compat_mixed_types() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for mixed types (type prefixes)"
     );
 }
@@ -298,10 +309,11 @@ fn test_compat_table_ordering() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for table ordering"
     );
 }
@@ -317,10 +329,11 @@ fn test_compat_table_name_with_quotes() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for table name with quotes"
     );
 }
@@ -335,10 +348,11 @@ fn test_compat_table_name_with_spaces() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for table name with spaces"
     );
 }
@@ -354,20 +368,20 @@ fn test_compat_schema_only() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &["--schema-only"]);
-    let turso_result = hash_database(
+    let zefirdb_result = hash_database(
         path,
         &DbHashOptions {
             schema_only: true,
             ..Default::default()
         },
     )
-    .expect("turso-dbhash failed");
+    .expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for --schema-only"
     );
-    assert_eq!(turso_result.tables_hashed, 0);
+    assert_eq!(zefirdb_result.tables_hashed, 0);
 }
 
 #[test]
@@ -381,17 +395,17 @@ fn test_compat_without_schema() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &["--without-schema"]);
-    let turso_result = hash_database(
+    let zefirdb_result = hash_database(
         path,
         &DbHashOptions {
             without_schema: true,
             ..Default::default()
         },
     )
-    .expect("turso-dbhash failed");
+    .expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for --without-schema"
     );
 }
@@ -411,20 +425,20 @@ fn test_compat_like_filter() {
 
     // Test filtering to only 'order%' tables
     let sqlite_hash = sqlite_dbhash(path, &["--like", "order%"]);
-    let turso_result = hash_database(
+    let zefirdb_result = hash_database(
         path,
         &DbHashOptions {
             table_filter: Some("order%".to_string()),
             ..Default::default()
         },
     )
-    .expect("turso-dbhash failed");
+    .expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for --like filter"
     );
-    assert_eq!(turso_result.tables_hashed, 2); // orders and order_items
+    assert_eq!(zefirdb_result.tables_hashed, 2); // orders and order_items
 }
 
 #[test]
@@ -440,13 +454,14 @@ fn test_compat_excludes_sqlite_sequence() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch (sqlite_sequence should be excluded)"
     );
-    assert_eq!(turso_result.tables_hashed, 1); // Only 't', not sqlite_sequence
+    assert_eq!(zefirdb_result.tables_hashed, 1); // Only 't', not sqlite_sequence
 }
 
 #[test]
@@ -456,14 +471,15 @@ fn test_compat_empty_table() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for empty table"
     );
-    assert_eq!(turso_result.tables_hashed, 1);
-    assert_eq!(turso_result.rows_hashed, 0);
+    assert_eq!(zefirdb_result.tables_hashed, 1);
+    assert_eq!(zefirdb_result.rows_hashed, 0);
 }
 
 #[test]
@@ -479,10 +495,11 @@ fn test_compat_row_ordering_integer_pk() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for row ordering"
     );
 }
@@ -497,10 +514,11 @@ fn test_compat_large_text() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for large text"
     );
 }
@@ -517,11 +535,12 @@ fn test_compat_many_rows() {
     let path = db.path().to_str().unwrap();
 
     let sqlite_hash = sqlite_dbhash(path, &[]);
-    let turso_result = hash_database(path, &DbHashOptions::default()).expect("turso-dbhash failed");
+    let zefirdb_result =
+        hash_database(path, &DbHashOptions::default()).expect("zefirdb-dbhash failed");
 
     assert_eq!(
-        turso_result.hash, sqlite_hash,
+        zefirdb_result.hash, sqlite_hash,
         "Hash mismatch for many rows"
     );
-    assert_eq!(turso_result.rows_hashed, 1000);
+    assert_eq!(zefirdb_result.rows_hashed, 1000);
 }

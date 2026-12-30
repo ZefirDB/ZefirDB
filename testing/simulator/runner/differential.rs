@@ -82,7 +82,7 @@ fn execute_interactions(
 
     for _tick in 0..env.opts.ticks {
         let connection_index = interaction.connection_index;
-        let turso_conn_state = &mut conn_states[connection_index];
+        let zefirdb_conn_state = &mut conn_states[connection_index];
         let rusqlite_conn_state = &mut rusqlite_states[connection_index];
 
         history
@@ -92,8 +92,9 @@ fn execute_interactions(
         last_execution.connection_index = connection_index;
         last_execution.interaction_index = state.interaction_pointer;
 
-        // first execute turso
-        let turso_res = super::execution::execute_plan(&mut env, &interaction, turso_conn_state);
+        // first execute zefirdb
+        let zefirdb_res =
+            super::execution::execute_plan(&mut env, &interaction, zefirdb_conn_state);
 
         // second execute rusqlite
         let rusqlite_res =
@@ -101,8 +102,8 @@ fn execute_interactions(
 
         // Compare results
         let next = match compare_results(
-            turso_res,
-            turso_conn_state,
+            zefirdb_res,
+            zefirdb_conn_state,
             rusqlite_res,
             rusqlite_conn_state,
         ) {
@@ -141,7 +142,7 @@ fn execute_interactions(
         if now.elapsed().as_secs() >= env.opts.max_time_simulation as u64 {
             return ExecutionResult::new(
                 history,
-                Some(turso_core::LimboError::InternalError(
+                Some(zefirdb_core::ZefirError::InternalError(
                     "maximum time for simulation reached".into(),
                 )),
             );
@@ -152,28 +153,28 @@ fn execute_interactions(
 }
 
 fn compare_results(
-    turso_res: turso_core::Result<ExecutionContinuation>,
-    turso_conn_state: &mut ConnectionState,
-    rusqlite_res: turso_core::Result<ExecutionContinuation>,
+    zefirdb_res: zefirdb_core::Result<ExecutionContinuation>,
+    zefirdb_conn_state: &mut ConnectionState,
+    rusqlite_res: zefirdb_core::Result<ExecutionContinuation>,
     rusqlite_conn_state: &mut ConnectionState,
-) -> turso_core::Result<ExecutionContinuation> {
-    let next = match (turso_res, rusqlite_res) {
+) -> zefirdb_core::Result<ExecutionContinuation> {
+    let next = match (zefirdb_res, rusqlite_res) {
         (Ok(v1), Ok(v2)) => {
             assert_eq!(v1, v2);
-            let turso_values = turso_conn_state.stack.last();
+            let zefirdb_values = zefirdb_conn_state.stack.last();
             let rusqlite_values = rusqlite_conn_state.stack.last();
-            match (turso_values, rusqlite_values) {
-                (Some(turso_values), Some(rusqlite_values)) => {
-                    match (turso_values, rusqlite_values) {
-                        (Ok(turso_values), Ok(rusqlite_values)) => {
-                            if !compare_order_insensitive(turso_values, rusqlite_values) {
+            match (zefirdb_values, rusqlite_values) {
+                (Some(zefirdb_values), Some(rusqlite_values)) => {
+                    match (zefirdb_values, rusqlite_values) {
+                        (Ok(zefirdb_values), Ok(rusqlite_values)) => {
+                            if !compare_order_insensitive(zefirdb_values, rusqlite_values) {
                                 tracing::error!(
-                                    "returned values from limbo and rusqlite results do not match"
+                                    "returned values from zefirdb and rusqlite results do not match"
                                 );
 
                                 fn val_to_string(sim_val: &SimValue) -> String {
                                     match &sim_val.0 {
-                                        turso_core::Value::Blob(blob) => {
+                                        zefirdb_core::Value::Blob(blob) => {
                                             let convert_blob = || -> anyhow::Result<String> {
                                                 let val = String::from_utf8(blob.clone())?;
                                                 Ok(val)
@@ -185,7 +186,7 @@ fn compare_results(
                                     }
                                 }
 
-                                let turso_string_values: Vec<Vec<_>> = turso_values
+                                let zefirdb_string_values: Vec<Vec<_>> = zefirdb_values
                                     .iter()
                                     .map(|rows| rows.iter().map(val_to_string).collect())
                                     .sorted()
@@ -197,44 +198,44 @@ fn compare_results(
                                     .sorted()
                                     .collect();
 
-                                let turso_string = format!("{turso_string_values:#?}");
+                                let zefirdb_string = format!("{zefirdb_string_values:#?}");
                                 let rusqlite_string = format!("{rusqlite_string_values:#?}");
                                 let diff = SimpleDiff::from_str(
-                                    &turso_string,
+                                    &zefirdb_string,
                                     &rusqlite_string,
-                                    "turso",
+                                    "zefirdb",
                                     "rusqlite",
                                 );
                                 tracing::error!(%diff);
 
-                                return Err(turso_core::LimboError::InternalError(
-                                    "returned values from limbo and rusqlite results do not match"
+                                return Err(zefirdb_core::ZefirError::InternalError(
+                                    "returned values from zefirdb and rusqlite results do not match"
                                         .into(),
                                 ));
                             }
                         }
-                        (Err(turso_err), Err(rusqlite_err)) => {
-                            tracing::warn!("limbo and rusqlite both fail, requires manual check");
-                            tracing::warn!("limbo error {}", turso_err);
+                        (Err(zefirdb_err), Err(rusqlite_err)) => {
+                            tracing::warn!("zefirdb and rusqlite both fail, requires manual check");
+                            tracing::warn!("zefirdb error {}", zefirdb_err);
                             tracing::warn!("rusqlite error {}", rusqlite_err);
                         }
-                        (Ok(turso_err), Err(rusqlite_err)) => {
+                        (Ok(zefirdb_err), Err(rusqlite_err)) => {
                             tracing::error!(
-                                "limbo and rusqlite results do not match, limbo returned values but rusqlite failed"
+                                "zefirdb and rusqlite results do not match, zefirdb returned values but rusqlite failed"
                             );
-                            tracing::error!("limbo values {:?}", turso_err);
+                            tracing::error!("zefirdb values {:?}", zefirdb_err);
                             tracing::error!("rusqlite error {}", rusqlite_err);
-                            return Err(turso_core::LimboError::InternalError(
-                                "limbo and rusqlite results do not match".into(),
+                            return Err(zefirdb_core::ZefirError::InternalError(
+                                "zefirdb and rusqlite results do not match".into(),
                             ));
                         }
-                        (Err(turso_err), Ok(_)) => {
+                        (Err(zefirdb_err), Ok(_)) => {
                             tracing::error!(
-                                "limbo and rusqlite results do not match, limbo failed but rusqlite returned values"
+                                "zefirdb and rusqlite results do not match, zefirdb failed but rusqlite returned values"
                             );
-                            tracing::error!("limbo error {}", turso_err);
-                            return Err(turso_core::LimboError::InternalError(
-                                "limbo and rusqlite results do not match".into(),
+                            tracing::error!("zefirdb error {}", zefirdb_err);
+                            return Err(zefirdb_core::ZefirError::InternalError(
+                                "zefirdb and rusqlite results do not match".into(),
                             ));
                         }
                     }
@@ -242,27 +243,27 @@ fn compare_results(
                 }
                 (None, None) => v1,
                 _ => {
-                    tracing::error!("limbo and rusqlite results do not match");
-                    return Err(turso_core::LimboError::InternalError(
-                        "limbo and rusqlite results do not match".into(),
+                    tracing::error!("zefirdb and rusqlite results do not match");
+                    return Err(zefirdb_core::ZefirError::InternalError(
+                        "zefirdb and rusqlite results do not match".into(),
                     ));
                 }
             }
         }
         (Err(err), Ok(_)) => {
-            tracing::error!("limbo and rusqlite results do not match");
-            tracing::error!("limbo error {}", err);
+            tracing::error!("zefirdb and rusqlite results do not match");
+            tracing::error!("zefirdb error {}", err);
             return Err(err);
         }
         (Ok(val), Err(err)) => {
-            tracing::error!("limbo and rusqlite results do not match");
-            tracing::error!("limbo {:?}", val);
+            tracing::error!("zefirdb and rusqlite results do not match");
+            tracing::error!("zefirdb {:?}", val);
             tracing::error!("rusqlite error {}", err);
             return Err(err);
         }
         (Err(err), Err(err_rusqlite)) => {
-            tracing::error!("limbo and rusqlite both fail, requires manual check");
-            tracing::error!("limbo error {}", err);
+            tracing::error!("zefirdb and rusqlite both fail, requires manual check");
+            tracing::error!("zefirdb error {}", err);
             tracing::error!("rusqlite error {}", err_rusqlite);
             // todo: Previously, we returned an error here, but now we just log it.
             //       The problem is that the errors might be different, and we cannot
@@ -292,15 +293,15 @@ fn count_rows(values: &[Vec<SimValue>]) -> BTreeMap<&Vec<SimValue>, i32> {
 }
 
 fn compare_order_insensitive(
-    turso_values: &[Vec<SimValue>],
+    zefirdb_values: &[Vec<SimValue>],
     rusqlite_values: &[Vec<SimValue>],
 ) -> bool {
-    if turso_values.len() != rusqlite_values.len() {
+    if zefirdb_values.len() != rusqlite_values.len() {
         return false;
     }
 
-    let turso_counter = count_rows(turso_values);
+    let zefirdb_counter = count_rows(zefirdb_values);
     let rusqlite_counter = count_rows(rusqlite_values);
 
-    turso_counter == rusqlite_counter
+    zefirdb_counter == rusqlite_counter
 }

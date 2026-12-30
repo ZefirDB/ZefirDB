@@ -221,7 +221,7 @@ export function findSqlancerDatabases(sqlancerDir: string): string[] {
 
 	// Check common locations where SQLancer creates databases
 	const searchDirs = [
-		path.join(sqlancerDir, "logs", "limbo"),
+		path.join(sqlancerDir, "logs", "zefirdb"),
 		path.join(sqlancerDir, "logs"),
 		sqlancerDir,
 		"/tmp",

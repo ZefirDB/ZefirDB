@@ -2,9 +2,9 @@
 # /// script
 # dependencies = ["matplotlib", "numpy", "scienceplots"]
 # ///
-"""Plot transaction latency as an eCDF from turso-txn-latency CSV output.
+"""Plot transaction latency as an eCDF from zefirdb-txn-latency CSV output.
 
-Usage: uv run plot-latency-ecdf.py sqlite-c{1,8,16,32}.csv turso-c{1,8,16,32}.csv \
+Usage: uv run plot-latency-ecdf.py sqlite-c{1,8,16,32}.csv zefirdb-c{1,8,16,32}.csv \
            -o latency-ecdf.png -o latency-ecdf.pdf -o latency-ecdf.tikz
 
 Latency along the x axis on a log scale, the share of transactions at or
@@ -37,7 +37,7 @@ import numpy as np
 # reader knows. `tikz_mark` is the pgfplots name of the matplotlib `marker`.
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00", "marker": "s", "tikz_mark": "square*"},
-    "turso": {"name": "Turso", "color": "#0072B2", "marker": "o", "tikz_mark": "*"},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2", "marker": "o", "tikz_mark": "*"},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 FALLBACK_MARKERS = [("^", "triangle*"), ("D", "diamond*"), ("v", "triangle*")]
@@ -65,7 +65,7 @@ def main():
                         help="output file; repeat for several formats "
                              "(default latency-ecdf.png)")
     parser.add_argument("--name", action="append", default=[], metavar="ENGINE=NAME",
-                        help="legend name for an engine, e.g. turso=Limbo")
+                        help="legend name for an engine, e.g. zefirdb=ZefirDB")
     args = parser.parse_args()
     names = dict(name.split("=", 1) for name in args.name)
 

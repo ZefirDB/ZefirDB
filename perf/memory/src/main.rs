@@ -7,7 +7,7 @@ use memory_benchmark::workload::{
 };
 use std::time::{Duration, Instant};
 
-// Workspace Clippy runs with `--all-features`, which enables `turso`'s
+// Workspace Clippy runs with `--all-features`, which enables `zefirdb`'s
 // mimalloc-backed global allocator. Skip the benchmark-only dhat allocator
 // under Clippy so the lint build does not try to link two allocators.
 #[cfg(not(clippy))]
@@ -23,7 +23,7 @@ enum OutputFormat {
 
 #[derive(Parser)]
 #[command(name = "memory-benchmark")]
-#[command(about = "Memory usage benchmark for Turso SQL workloads")]
+#[command(about = "Memory usage benchmark for ZefirDB SQL workloads")]
 struct Args {
     /// Journal mode
     #[arg(short = 'm', long = "mode", default_value = "wal")]

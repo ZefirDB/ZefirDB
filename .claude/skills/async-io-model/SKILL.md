@@ -4,7 +4,7 @@ description: Use when writing or changing code that returns IOResult or keeps I/
 ---
 # Async I/O model
 
-Turso uses cooperative yielding with explicit state machines instead of async/await.
+ZefirDB uses cooperative yielding with explicit state machines instead of async/await.
 
 ## Types
 
@@ -14,7 +14,7 @@ pub enum IOResult<T> {
     IO(IOCompletions),  // wait for the completion, then call again
 }
 pub struct IOCompletions(pub Completion);
-pub type IOResultOr<T> = Result<IOResult<T>, Box<LimboError>>;
+pub type IOResultOr<T> = Result<IOResult<T>, Box<ZefirError>>;
 ```
 
 A function returning `IOResult` is called repeatedly until it returns `Done`.

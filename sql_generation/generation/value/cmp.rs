@@ -1,4 +1,4 @@
-use turso_core::{Numeric, Value};
+use zefirdb_core::{Numeric, Value};
 
 use crate::{
     generation::{ArbitraryFrom, GenerationContext},
@@ -228,11 +228,11 @@ mod tests {
             (SimValue(Value::from_f64(1e10)), ColumnType::Float),
             (SimValue(Value::from_f64(2e10)), ColumnType::Float),
             (
-                SimValue(Value::Blob(turso_core::alloc::vec![])),
+                SimValue(Value::Blob(zefirdb_core::alloc::vec![])),
                 ColumnType::Blob,
             ),
             (
-                SimValue(Value::Blob(turso_core::alloc::vec![0, 255])),
+                SimValue(Value::Blob(zefirdb_core::alloc::vec![0, 255])),
                 ColumnType::Blob,
             ),
         ];

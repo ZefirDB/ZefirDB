@@ -1,5 +1,5 @@
 use super::helpers;
-use core_tester::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+use core_tester::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
 use rand::{
     seq::{IndexedRandom, SliceRandom},
     Rng,
@@ -62,9 +62,9 @@ fn sqlite_generated_file_format_fuzz() {
                         .expect("close SQLite database after verification");
 
                     let db = TempDatabase::new_with_existent(&path);
-                    let conn = db.connect_limbo();
+                    let conn = db.connect_zefirdb();
                     for (query, expected) in queries.iter().zip(expected) {
-                        let actual = limbo_exec_rows(&conn, query);
+                        let actual = zefirdb_exec_rows(&conn, query);
                         assert_eq!(actual.len(), expected.len(), "{context}\nquery: {query}");
                         for (row_number, (actual, expected)) in
                             actual.iter().zip(&expected).enumerate()

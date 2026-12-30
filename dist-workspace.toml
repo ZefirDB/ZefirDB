@@ -14,7 +14,7 @@ targets = ["aarch64-apple-darwin", "aarch64-pc-windows-msvc", "aarch64-unknown-l
 # Which actions to run on pull requests
 pr-run-mode = "plan"
 # Path that installers should place binaries in
-install-path = "~/.turso"
+install-path = "~/.zefirdb"
 # Whether to install an updater program. Must stay off: dist provides no
 # prebuilt updater binary for aarch64-pc-windows-msvc, and the setting cannot
 # be toggled per target, so enabling it fails the Windows ARM64 release build.

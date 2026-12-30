@@ -1,4 +1,4 @@
-# Turso SQL conformance test Makefile
+# ZefirDB SQL conformance test Makefile
 #
 # The .sqltest corpora live here; the sqltest runner crates live in
 # testing/sqltest and testing/sqltest-sqlite. The targets that run all tests also run
@@ -20,7 +20,7 @@ else
     TARGET_DIR := debug
 endif
 
-# A debug build of the runner is enough when the runner does not run Turso
+# A debug build of the runner is enough when the runner does not run ZefirDB
 # itself, as with the JavaScript backend. SQLTEST_RUNNER_DEBUG=1 selects
 # it.
 ifdef SQLTEST_RUNNER_DEBUG
@@ -42,7 +42,7 @@ endif
 # same in all recipes. Give all of them the absolute path.
 override CARGO_TARGET_DIR := $(TARGET_ROOT)
 export CARGO_TARGET_DIR
-TURSODB := $(TARGET_ROOT)/$(TARGET_DIR)/tursodb
+ZEFIRDB := $(TARGET_ROOT)/$(TARGET_DIR)/zefirdb
 # `cargo run` finds the runner that it built, also when a setting such as
 # CARGO_BUILD_TARGET changes the path. See PREBUILT below.
 ifdef PREBUILT
@@ -53,25 +53,25 @@ endif
 
 # Test corpora (relative to this directory)
 SQLITE_TESTS := sqlite-sqltests
-TURSO_TESTS := turso-sqltests
+ZEFIRDB_TESTS := zefirdb-sqltests
 SHARED_TESTS := ../../testing/shared-sqltests
 
-.PHONY: all build build-tursodb build-runner check run test run-examples install-sqlite test-sqlite convert clean run-js build-js-bindings
+.PHONY: all build build-zefirdb build-runner check run test run-examples install-sqlite test-sqlite convert clean run-js build-js-bindings
 
 # Build everything
 all: build
 
-# Build both tursodb and test runner
-build: build-tursodb build-runner
+# Build both zefirdb and test runner
+build: build-zefirdb build-runner
 
 # CI builds in a separate step and sets PREBUILT=1. Then the run targets use
 # the binaries as they are and do not call cargo again.
 ifdef PREBUILT
-build-tursodb build-runner build-js-bindings:
+build-zefirdb build-runner build-js-bindings:
 else
-# Build tursodb CLI
-build-tursodb:
-	cd $(ROOT_DIR) && cargo build $(CARGO_PROFILE) --package turso_cli --features test_helper
+# Build zefirdb CLI
+build-zefirdb:
+	cd $(ROOT_DIR) && cargo build $(CARGO_PROFILE) --package zefirdb-cli --features test_helper
 
 # Build the test runner
 build-runner:
@@ -80,13 +80,13 @@ build-runner:
 # Build JavaScript bindings (requires Node.js and yarn)
 JS_DIR := $(ROOT_DIR)/bindings/javascript
 build-js-bindings:
-	cd $(JS_DIR) && yarn install && yarn workspace @tursodatabase/database-common build && yarn workspace @tursodatabase/database build:test-helper
+	cd $(JS_DIR) && yarn install && yarn workspace @zefirdb/common build && yarn workspace zefirdb build:test-helper
 endif
 
 # Check syntax of all test files
 check: build-runner
 	$(TEST_RUNNER) check $(SQLITE_TESTS)
-	$(TEST_RUNNER) check $(TURSO_TESTS)
+	$(TEST_RUNNER) check $(ZEFIRDB_TESTS)
 	$(TEST_RUNNER) check $(SHARED_TESTS)
 
 # MVCC mode flag (set MVCC=1 to enable)
@@ -108,46 +108,46 @@ endif
 
 # Run all tests with selected backend
 run: build
-	$(TEST_RUNNER) run $(SQLITE_TESTS) --timeout 600 --backend $(BACKEND) --binary $(TURSODB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG)
-	$(TEST_RUNNER) run $(TURSO_TESTS) $(SHARED_TESTS) --backend $(BACKEND) --binary $(TURSODB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG)
+	$(TEST_RUNNER) run $(SQLITE_TESTS) --timeout 600 --backend $(BACKEND) --binary $(ZEFIRDB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG)
+	$(TEST_RUNNER) run $(ZEFIRDB_TESTS) $(SHARED_TESTS) --backend $(BACKEND) --binary $(ZEFIRDB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG)
 
-# Run tests with CLI backend (spawns tursodb subprocess)
+# Run tests with CLI backend (spawns zefirdb subprocess)
 run-cli: build
-	$(TEST_RUNNER) run $(SQLITE_TESTS) --timeout 600 --backend cli --binary $(TURSODB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG) $(ARGS)
-	$(TEST_RUNNER) run $(TURSO_TESTS) $(SHARED_TESTS) --backend cli --binary $(TURSODB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG) $(ARGS)
+	$(TEST_RUNNER) run $(SQLITE_TESTS) --timeout 600 --backend cli --binary $(ZEFIRDB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG) $(ARGS)
+	$(TEST_RUNNER) run $(ZEFIRDB_TESTS) $(SHARED_TESTS) --backend cli --binary $(ZEFIRDB) $(MVCC_FLAG) $(CROSS_CHECK_FLAG) $(ARGS)
 
-# Run tests with Rust backend (native turso bindings)
+# Run tests with Rust backend (native zefirdb bindings)
 run-rust: build-runner
 	$(TEST_RUNNER) run $(SQLITE_TESTS) --backend rust $(MVCC_FLAG) $(ARGS)
-	$(TEST_RUNNER) run $(TURSO_TESTS) $(SHARED_TESTS) --backend rust $(MVCC_FLAG) $(ARGS)
+	$(TEST_RUNNER) run $(ZEFIRDB_TESTS) $(SHARED_TESTS) --backend rust $(MVCC_FLAG) $(ARGS)
 
-# Run tests with JavaScript backend (Node.js + @tursodatabase/database)
+# Run tests with JavaScript backend (Node.js + zefirdb)
 run-js: build-runner build-js-bindings
 	$(TEST_RUNNER) run $(SQLITE_TESTS) --backend js $(MVCC_FLAG)
-	$(TEST_RUNNER) run $(TURSO_TESTS) $(SHARED_TESTS) --backend js $(MVCC_FLAG)
+	$(TEST_RUNNER) run $(ZEFIRDB_TESTS) $(SHARED_TESTS) --backend js $(MVCC_FLAG)
 
 # Alias for run
 test: run
 
 # Run tests with filter
 run-filter: build
-	$(TEST_RUNNER) run $(SQLITE_TESTS) --binary $(TURSODB) --filter $(FILTER) $(MVCC_FLAG)
+	$(TEST_RUNNER) run $(SQLITE_TESTS) --binary $(ZEFIRDB) --filter $(FILTER) $(MVCC_FLAG)
 
 # Run a single test file: make run-one FILE=sqlite-sqltests/orderby/memory.sqltest
 run-one: build
-	$(TEST_RUNNER) run $(FILE) --binary $(TURSODB) $(MVCC_FLAG)
+	$(TEST_RUNNER) run $(FILE) --binary $(ZEFIRDB) $(MVCC_FLAG)
 
 # Run only core tests
 run-tests: build
-	$(TEST_RUNNER) run $(SQLITE_TESTS) --binary $(TURSODB) $(MVCC_FLAG)
+	$(TEST_RUNNER) run $(SQLITE_TESTS) --binary $(ZEFIRDB) $(MVCC_FLAG)
 
-# Run only turso-specific tests
-run-turso-tests: build
-	$(TEST_RUNNER) run $(TURSO_TESTS) --binary $(TURSODB) $(MVCC_FLAG)
+# Run only zefirdb-specific tests
+run-zefirdb-tests: build
+	$(TEST_RUNNER) run $(ZEFIRDB_TESTS) --binary $(ZEFIRDB) $(MVCC_FLAG)
 
 # Run example tests
 run-examples: build
-	$(TEST_RUNNER) run $(ROOT_DIR)/testing/sqltest/examples --binary $(TURSODB) $(MVCC_FLAG)
+	$(TEST_RUNNER) run $(ROOT_DIR)/testing/sqltest/examples --binary $(ZEFIRDB) $(MVCC_FLAG)
 
 # Install SQLite binary
 install-sqlite:

@@ -1,14 +1,14 @@
 use crate::common::ExecRows;
 use asserting::prelude::*;
 use std::sync::Arc;
-use turso::IoBackend;
-use turso_core::sync::RwLock;
-use turso_core::{
+use zefirdb::IoBackend;
+use zefirdb_core::sync::RwLock;
+use zefirdb_core::{
     ConnectOpts, Database, InternalVirtualTable, InternalVirtualTableCursor, OpenFlags,
     SessionRole, Value,
 };
-use turso_sdk_kit::rsapi::{TursoDatabase, TursoDatabaseConfig, TursoStatusCode};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sdk_kit::rsapi::{ZefirDatabase, ZefirDatabaseConfig, ZefirStatusCode};
+use zefirdb_sqlite::SqliteDialect;
 
 /// Regression test: DATABASE_MANAGER registry returns stale Database after
 /// the underlying file is renamed.
@@ -25,14 +25,14 @@ fn test_database_rename_registry_stale() {
     let path_a = tmp_dir.path().join("A.db");
     let path_b = tmp_dir.path().join("B.db");
 
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
 
     // 1. Open database A and populate it.
     let db_a = Database::open_file_with_flags(
         io.clone(),
         path_a.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -66,7 +66,7 @@ fn test_database_rename_registry_stale() {
         io.clone(),
         path_a.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -81,19 +81,19 @@ fn test_database_rename_registry_stale() {
     assert_that!(conn_a2.execute("SELECT x FROM t")).is_err();
 }
 
-fn open_plain_file(path: &std::path::Path) -> turso_core::Result<Arc<Database>> {
-    open_plain_file_with_io(Arc::new(turso_core::PlatformIO::new().unwrap()), path)
+fn open_plain_file(path: &std::path::Path) -> zefirdb_core::Result<Arc<Database>> {
+    open_plain_file_with_io(Arc::new(zefirdb_core::PlatformIO::new().unwrap()), path)
 }
 
 fn open_plain_file_with_io(
-    io: Arc<dyn turso_core::IO>,
+    io: Arc<dyn zefirdb_core::IO>,
     path: &std::path::Path,
-) -> turso_core::Result<Arc<Database>> {
+) -> zefirdb_core::Result<Arc<Database>> {
     Database::open_file_with_flags(
         io,
         path.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -112,16 +112,19 @@ fn assert_sqlite_says_not_a_database(path: &std::path::Path) {
     assert_that!(failure.code).is_equal_to(rusqlite::ErrorCode::NotADatabase);
 }
 
-fn assert_turso_says_not_a_database(path: &std::path::Path) {
-    assert_turso_says_not_a_database_with_io(
-        Arc::new(turso_core::PlatformIO::new().unwrap()),
+fn assert_zefirdb_says_not_a_database(path: &std::path::Path) {
+    assert_zefirdb_says_not_a_database_with_io(
+        Arc::new(zefirdb_core::PlatformIO::new().unwrap()),
         path,
     );
 }
 
-fn assert_turso_says_not_a_database_with_io(io: Arc<dyn turso_core::IO>, path: &std::path::Path) {
+fn assert_zefirdb_says_not_a_database_with_io(
+    io: Arc<dyn zefirdb_core::IO>,
+    path: &std::path::Path,
+) {
     match open_plain_file_with_io(io, path) {
-        Err(turso_core::LimboError::NotADB) => {}
+        Err(zefirdb_core::ZefirError::NotADB) => {}
         Err(other) => panic!("expected NotADB for {}, got {other:?}", path.display()),
         Ok(_) => panic!(
             "expected NotADB for {}, got a successful open",
@@ -143,7 +146,7 @@ fn test_open_garbage_header_reports_not_a_database() {
     std::fs::write(&path, vec![0u8; 1050]).unwrap();
 
     assert_sqlite_says_not_a_database(&path);
-    assert_turso_says_not_a_database(&path);
+    assert_zefirdb_says_not_a_database(&path);
 }
 
 /// A non-empty file shorter than the 512-byte header can never be a valid
@@ -157,14 +160,14 @@ fn test_open_short_file_reports_not_a_database() {
     let garbage = tmp_dir.path().join("short-garbage.db");
     std::fs::write(&garbage, vec![0x42u8; 100]).unwrap();
     assert_sqlite_says_not_a_database(&garbage);
-    assert_turso_says_not_a_database(&garbage);
+    assert_zefirdb_says_not_a_database(&garbage);
 
     let truncated = tmp_dir.path().join("short-truncated.db");
     let mut bytes = b"SQLite format 3\0".to_vec();
     bytes.resize(100, 0);
     std::fs::write(&truncated, bytes).unwrap();
     assert_sqlite_says_not_a_database(&truncated);
-    assert_turso_says_not_a_database(&truncated);
+    assert_zefirdb_says_not_a_database(&truncated);
 }
 
 /// The same short files must give "file is not a database" when the I/O back
@@ -183,13 +186,13 @@ fn test_open_short_file_reports_not_a_database_when_the_read_completes_later() {
     for path in [&garbage, &magic_only] {
         assert_sqlite_says_not_a_database(path);
         let io = Arc::new(crate::queued_io::QueuedIo::new_with_io(Arc::new(
-            turso_core::PlatformIO::new().unwrap(),
+            zefirdb_core::PlatformIO::new().unwrap(),
         )));
-        assert_turso_says_not_a_database_with_io(io, path);
+        assert_zefirdb_says_not_a_database_with_io(io, path);
     }
 }
 
-/// Turso has no fts5 module. Opening a file that has an fts5 table must fail:
+/// ZefirDB has no fts5 module. Opening a file that has an fts5 table must fail:
 /// with only part of the schema loaded, writes skip index updates and
 /// corrupt the file.
 #[test]
@@ -207,7 +210,7 @@ fn test_open_refuses_file_with_unknown_virtual_table_module() {
     drop(sqlite);
 
     match open_plain_file(&path) {
-        Err(turso_core::LimboError::ExtensionError(msg)) => {
+        Err(zefirdb_core::ZefirError::ExtensionError(msg)) => {
             assert_that!(msg).contains("fts5");
         }
         Err(other) => panic!("expected missing fts5 module error, got {other:?}"),
@@ -232,7 +235,7 @@ fn test_open_file_with_double_quoted_virtual_table_argument() {
     drop(sqlite);
 
     match open_plain_file(&path) {
-        Err(turso_core::LimboError::ExtensionError(msg)) => {
+        Err(zefirdb_core::ZefirError::ExtensionError(msg)) => {
             assert_that!(msg).contains("Virtual table module not found: fts5");
         }
         Err(other) => panic!("expected missing fts5 module error, got {other:?}"),
@@ -242,7 +245,7 @@ fn test_open_file_with_double_quoted_virtual_table_argument() {
 
 /// The SQLite dialect must refuse a table written by the PostgreSQL frontend,
 /// as sqlite3 does. Reading it as a plain SQLite table drops the PostgreSQL
-/// column types and rowid alias, so writes store values tursopg cannot read.
+/// column types and rowid alias, so writes store values zefirdbpg cannot read.
 #[test]
 fn test_open_refuses_file_with_postgres_table() {
     let tmp_dir = tempfile::TempDir::new().unwrap();
@@ -252,7 +255,7 @@ fn test_open_refuses_file_with_postgres_table() {
         .execute_batch(
             "CREATE TABLE t(id serial PRIMARY KEY, n numeric(10,2));
              PRAGMA writable_schema = ON;
-             UPDATE sqlite_schema SET sql = '/* turso_frontend:postgres */ ' || sql
+             UPDATE sqlite_schema SET sql = '/* zefirdb_frontend:postgres */ ' || sql
               WHERE name = 't';",
         )
         .unwrap();
@@ -262,7 +265,7 @@ fn test_open_refuses_file_with_postgres_table() {
         Err(err) => err,
         Ok(_) => panic!("expected malformed schema error, got a successful open"),
     };
-    let turso_core::LimboError::Corrupt(msg) = err else {
+    let zefirdb_core::ZefirError::Corrupt(msg) = err else {
         panic!("expected malformed schema error, got {err:?}");
     };
     assert_that!(msg).contains("malformed database schema");
@@ -270,7 +273,7 @@ fn test_open_refuses_file_with_postgres_table() {
 
 /// A file whose schema stores a generated column that CREATE TABLE refuses,
 /// written by SQLite with writable_schema. SQLite refuses the schema, so
-/// Turso must not compute the column.
+/// ZefirDB must not compute the column.
 #[test]
 fn test_stored_generated_column_with_random_is_refused() {
     let tmp_dir = tempfile::TempDir::new().unwrap();
@@ -408,7 +411,7 @@ fn test_partial_index_with_unknown_function_allows_reads() {
     assert_that!(err.to_string()).contains("no such function: nosuchfn");
 }
 
-/// Earlier Turso versions accepted a FOREIGN KEY on a column that the table
+/// Earlier ZefirDB versions accepted a FOREIGN KEY on a column that the table
 /// does not have. A database with such a table must still open. VACUUM, which
 /// creates the tables of the database again, and ALTER TABLE on the table
 /// must still work.
@@ -431,7 +434,7 @@ fn test_file_with_foreign_key_on_unknown_column_opens_vacuums_and_alters() {
     drop(sqlite);
 
     let db = crate::common::TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let rows: Vec<(i64,)> = conn.exec_rows("SELECT a FROM c");
     assert_eq!(rows, vec![(1,)]);
     conn.execute("VACUUM").unwrap();
@@ -467,7 +470,7 @@ fn sqlite_integrity_check(path: &std::path::Path) -> String {
 
 /// SQLite keeps the case that CREATE gave a name in the name and tbl_name
 /// columns of sqlite_schema. The tbl_name of a trigger is the table name as
-/// CREATE TRIGGER wrote it. Turso must find these rows when it drops or
+/// CREATE TRIGGER wrote it. ZefirDB must find these rows when it drops or
 /// renames the objects.
 #[test]
 fn test_drop_and_rename_objects_of_sqlite_file_with_mixed_case_names() {
@@ -490,7 +493,7 @@ fn test_drop_and_rename_objects_of_sqlite_file_with_mixed_case_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("DROP INDEX myidx").unwrap();
         conn.execute("DROP VIEW myview").unwrap();
         conn.execute("DROP TRIGGER mytrig").unwrap();
@@ -522,9 +525,9 @@ fn test_drop_and_rename_objects_of_sqlite_file_with_mixed_case_names() {
     assert_eq!(sqlite_integrity_check(&path), "ok");
 }
 
-/// Older Turso versions wrote names in lowercase in the name and tbl_name
+/// Older ZefirDB versions wrote names in lowercase in the name and tbl_name
 /// columns of sqlite_schema, while the SQL text keeps the case that CREATE
-/// gave the name. Turso must find these rows by the names they have.
+/// gave the name. ZefirDB must find these rows by the names they have.
 #[test]
 fn test_drop_objects_of_file_with_lowercase_schema_names() {
     let tmp_dir = tempfile::TempDir::new().unwrap();
@@ -546,7 +549,7 @@ fn test_drop_objects_of_file_with_lowercase_schema_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE INDEX NewIdx ON MIXEDCASE(a)").unwrap();
         conn.execute("DROP INDEX MYIDX").unwrap();
         conn.execute("DROP VIEW MyView").unwrap();
@@ -571,7 +574,7 @@ fn test_drop_objects_of_file_with_lowercase_schema_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("DROP TABLE MixedCase").unwrap();
         conn.execute("DROP TABLE Other").unwrap();
     }
@@ -602,8 +605,8 @@ fn sqlite_rows(path: &std::path::Path, query: &str) -> Vec<String> {
 }
 
 /// SQLite keeps the case that CREATE gave a table name in sqlite_sequence.
-/// Turso must find these rows and write the names in the same case, so that
-/// SQLite finds the rows that Turso wrote.
+/// ZefirDB must find these rows and write the names in the same case, so that
+/// SQLite finds the rows that ZefirDB wrote.
 #[test]
 fn test_sequence_rows_of_sqlite_file_with_mixed_case_names() {
     let tmp_dir = tempfile::TempDir::new().unwrap();
@@ -620,7 +623,7 @@ fn test_sequence_rows_of_sqlite_file_with_mixed_case_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("INSERT INTO mixedcase(y) VALUES (4)").unwrap();
         conn.execute(r#"ALTER TABLE mixedcase RENAME TO "NewName""#)
             .unwrap();
@@ -641,7 +644,7 @@ fn test_sequence_rows_of_sqlite_file_with_mixed_case_names() {
         vec!["NewName|5", "Other|2"]
     );
 
-    // SQLite finds the sqlite_sequence row that Turso wrote.
+    // SQLite finds the sqlite_sequence row that ZefirDB wrote.
     let sqlite = rusqlite::Connection::open(&path).unwrap();
     sqlite
         .execute_batch("INSERT INTO other(y) VALUES (3)")
@@ -655,8 +658,8 @@ fn test_sequence_rows_of_sqlite_file_with_mixed_case_names() {
     assert_eq!(sqlite_integrity_check(&path), "ok");
 }
 
-/// Older Turso versions wrote lowercase names in sqlite_sequence, as in
-/// sqlite_schema. Turso must find these rows and must not add a row for the
+/// Older ZefirDB versions wrote lowercase names in sqlite_sequence, as in
+/// sqlite_schema. ZefirDB must find these rows and must not add a row for the
 /// same table in another case.
 #[test]
 fn test_sequence_rows_of_file_with_lowercase_names() {
@@ -677,7 +680,7 @@ fn test_sequence_rows_of_file_with_lowercase_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("INSERT INTO mixedcase(y) VALUES (4)").unwrap();
     }
 
@@ -692,7 +695,7 @@ fn test_sequence_rows_of_file_with_lowercase_names() {
 }
 
 /// SQLite keeps the case that CREATE gave the names of tables and indexes in
-/// sqlite_stat1. ANALYZE in Turso must replace these rows and write the names
+/// sqlite_stat1. ANALYZE in ZefirDB must replace these rows and write the names
 /// in the same case.
 #[test]
 fn test_stat_rows_of_sqlite_file_with_mixed_case_names() {
@@ -711,7 +714,7 @@ fn test_stat_rows_of_sqlite_file_with_mixed_case_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("INSERT INTO mixedcase(y) VALUES (3)").unwrap();
         conn.execute("ANALYZE").unwrap();
     }
@@ -723,7 +726,7 @@ fn test_stat_rows_of_sqlite_file_with_mixed_case_names() {
     assert_eq!(sqlite_integrity_check(&path), "ok");
 }
 
-/// Older Turso versions wrote lowercase names in sqlite_stat1, as in
+/// Older ZefirDB versions wrote lowercase names in sqlite_stat1, as in
 /// sqlite_schema. ANALYZE replaces these rows and writes the names as the
 /// CREATE statements wrote them.
 #[test]
@@ -746,7 +749,7 @@ fn test_stat_rows_of_file_with_lowercase_names() {
 
     {
         let db = crate::common::TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("INSERT INTO mixedcase(y) VALUES (3)").unwrap();
         conn.execute("ANALYZE").unwrap();
     }
@@ -757,14 +760,14 @@ fn test_stat_rows_of_file_with_lowercase_names() {
     );
 }
 
-/// Regression test: TursoConnection.close() must finalize outstanding statements
+/// Regression test: ZefirConnection.close() must finalize outstanding statements
 /// so that the Statement → Arc<Connection> → Arc<Database> chain is broken.
 ///
 /// Without the fix, un-finalized statements keep the Database alive in
 /// DATABASE_MANAGER. After a file rename, reopening the same path returns
 /// the stale Database.
 ///
-/// This exercises the SDK-level fix: TursoConnection tracks all prepared
+/// This exercises the SDK-level fix: ZefirConnection tracks all prepared
 /// statements and close() drops them before closing the connection.
 #[test]
 fn test_sdk_close_finalizes_leaked_statements() {
@@ -773,7 +776,7 @@ fn test_sdk_close_finalizes_leaked_statements() {
     let path_b = tmp_dir.path().join("B.db");
 
     // 1. Open database A via SDK and populate it.
-    let db_a = TursoDatabase::new(TursoDatabaseConfig {
+    let db_a = ZefirDatabase::new(ZefirDatabaseConfig {
         path: path_a.to_str().unwrap().to_string(),
         experimental_features: None,
         async_io: false,
@@ -790,22 +793,22 @@ fn test_sdk_close_finalizes_leaked_statements() {
     let mut create_stmt = conn_a.prepare_single("CREATE TABLE t(x INTEGER)").unwrap();
     assert_eq!(
         create_stmt.execute(None).unwrap().status,
-        TursoStatusCode::Done
+        ZefirStatusCode::Done
     );
 
     let mut insert_stmt = conn_a.prepare_single("INSERT INTO t VALUES (42)").unwrap();
     assert_eq!(
         insert_stmt.execute(None).unwrap().status,
-        TursoStatusCode::Done
+        ZefirStatusCode::Done
     );
 
     // 2. Prepare a statement but do NOT finalize or drop it — simulates an
     //    un-GC'd binding-level Statement object.
     let mut leaked_stmt = conn_a.prepare_single("SELECT x FROM t").unwrap();
-    assert_eq!(leaked_stmt.step(None).unwrap(), TursoStatusCode::Row);
+    assert_eq!(leaked_stmt.step(None).unwrap(), ZefirStatusCode::Row);
 
     // 3. close() finalizes all outstanding statements (the fix).
-    //    This drops the inner turso_core::Statement, releasing the
+    //    This drops the inner zefirdb_core::Statement, releasing the
     //    Arc<Connection> → Arc<Database> chain.
     conn_a.close().unwrap();
 
@@ -830,12 +833,12 @@ fn test_sdk_close_finalizes_leaked_statements() {
     }
 
     // 6. Open a new database at the original path A.db.
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let db_a2 = Database::open_file_with_flags(
         io,
         path_a.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -868,18 +871,18 @@ fn test_last_close_checkpoints_the_wal_while_open_state_is_kept() {
             .map(|m| m.len())
             .unwrap_or(0)
     };
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let file = io.open_file(path, OpenFlags::Create, false).unwrap();
-    let options = turso_core::OpenOptions::new(Arc::new(SqliteDialect))
-        .storage(Arc::new(turso_core::storage::database::DatabaseFile::new(
-            file,
-        )))
+    let options = zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
+        .storage(Arc::new(
+            zefirdb_core::storage::database::DatabaseFile::new(file),
+        ))
         .flags(OpenFlags::Create);
-    let mut state = turso_core::OpenDbAsyncState::new();
+    let mut state = zefirdb_core::OpenDbAsyncState::new();
     let db = loop {
         match Database::open_async(&mut state, io.clone(), path, &options).unwrap() {
-            turso_core::IOResult::Done(db) => break db,
-            turso_core::IOResult::IO(completion) => completion.wait(&*io).unwrap(),
+            zefirdb_core::IOResult::Done(db) => break db,
+            zefirdb_core::IOResult::IO(completion) => completion.wait(&*io).unwrap(),
         }
     };
     let conn = db
@@ -906,14 +909,14 @@ fn test_database_open_with_options() {
     let path = tmp_dir.path().join("opts.db");
     let path = path.to_str().unwrap();
 
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
 
     let file = io.open_file(path, OpenFlags::Create, false).unwrap();
-    let db_file = Arc::new(turso_core::storage::database::DatabaseFile::new(file));
+    let db_file = Arc::new(zefirdb_core::storage::database::DatabaseFile::new(file));
     let db = Database::open(
         io.clone(),
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file)
             .flags(OpenFlags::Create),
     )
@@ -929,7 +932,7 @@ fn test_database_open_with_options() {
     let db_default = Database::open(
         io,
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect)).flags(OpenFlags::Create),
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect)).flags(OpenFlags::Create),
     )
     .unwrap();
     assert!(
@@ -947,17 +950,17 @@ fn test_open_async_requires_storage() {
     let path = tmp_dir.path().join("async-needs-storage.db");
     let path = path.to_str().unwrap();
 
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
-    let mut state = turso_core::OpenDbAsyncState::new();
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
+    let mut state = zefirdb_core::OpenDbAsyncState::new();
     let err = Database::open_async(
         &mut state,
         io,
         path,
-        &turso_core::OpenOptions::new(Arc::new(SqliteDialect)),
+        &zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect)),
     )
     .expect_err("open_async without storage must fail");
     assert!(
-        matches!(*err, turso_core::LimboError::InvalidArgument(ref m) if m.contains("storage")),
+        matches!(*err, zefirdb_core::ZefirError::InvalidArgument(ref m) if m.contains("storage")),
         "expected InvalidArgument about missing storage, got {err:?}"
     );
 }
@@ -971,21 +974,21 @@ fn test_open_rejects_wal_path() {
     let path = tmp_dir.path().join("reject-wal.db");
     let path = path.to_str().unwrap();
 
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let file = io.open_file(path, OpenFlags::Create, false).unwrap();
-    let db_file = Arc::new(turso_core::storage::database::DatabaseFile::new(file));
+    let db_file = Arc::new(zefirdb_core::storage::database::DatabaseFile::new(file));
 
     let err = Database::open(
         io.clone(),
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file)
             .flags(OpenFlags::Create)
             .wal_path(format!("{path}-wal-override")),
     )
     .expect_err("Database::open must reject a custom wal_path");
     assert!(
-        matches!(err, turso_core::LimboError::InvalidArgument(ref m) if m.contains("wal_path")),
+        matches!(err, zefirdb_core::ZefirError::InvalidArgument(ref m) if m.contains("wal_path")),
         "expected InvalidArgument about wal_path, got {err:?}"
     );
 
@@ -995,19 +998,19 @@ fn test_open_rejects_wal_path() {
     let _registered = Database::open(
         io.clone(),
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect)).flags(OpenFlags::Create),
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect)).flags(OpenFlags::Create),
     )
     .unwrap();
     let err = Database::open(
         io,
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .flags(OpenFlags::Create)
             .wal_path(format!("{path}-wal-override")),
     )
     .expect_err("Database::open must reject a custom wal_path even with a registry hit");
     assert!(
-        matches!(err, turso_core::LimboError::InvalidArgument(ref m) if m.contains("wal_path")),
+        matches!(err, zefirdb_core::ZefirError::InvalidArgument(ref m) if m.contains("wal_path")),
         "expected InvalidArgument about wal_path on the registry-hit path, got {err:?}"
     );
 }
@@ -1022,15 +1025,15 @@ fn test_do_open_skips_registry() {
     let path = tmp_dir.path().join("do-open-distinct.db");
     let path = path.to_str().unwrap();
 
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let file = io.open_file(path, OpenFlags::Create, false).unwrap();
-    let db_file = Arc::new(turso_core::storage::database::DatabaseFile::new(file));
+    let db_file = Arc::new(zefirdb_core::storage::database::DatabaseFile::new(file));
 
     // Register a canonical instance via the registry-aware open.
     let registered = Database::open(
         io.clone(),
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file.clone())
             .flags(OpenFlags::Create),
     )
@@ -1040,7 +1043,7 @@ fn test_do_open_skips_registry() {
     let detached = Database::do_open(
         io.clone(),
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file.clone())
             .flags(OpenFlags::Create),
     )
@@ -1055,7 +1058,7 @@ fn test_do_open_skips_registry() {
     let registered_again = Database::open(
         io,
         path,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file)
             .flags(OpenFlags::Create),
     )
@@ -1068,12 +1071,12 @@ fn test_do_open_skips_registry() {
 
 #[test]
 fn registered_internal_vtab_is_visible_to_connections() {
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
         ":memory:",
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -1100,7 +1103,7 @@ fn registered_internal_vtab_is_visible_to_connections() {
                 other => panic!("unexpected key type {other:?}"),
             };
             let value = match &cols[1] {
-                Value::Numeric(turso_core::Numeric::Integer(i)) => *i,
+                Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i,
                 other => panic!("unexpected value type {other:?}"),
             };
             (key, value)
@@ -1114,12 +1117,12 @@ fn registered_internal_vtab_is_visible_to_connections() {
 
 #[test]
 fn registered_internal_vtab_lookup_folds_ascii_only() {
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
         ":memory:",
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -1153,10 +1156,10 @@ impl InternalVirtualTable for StaticTable {
     fn name(&self) -> String {
         self.name.to_string()
     }
-    fn columns(&self) -> Vec<turso_core::ast::ColumnDefinition> {
+    fn columns(&self) -> Vec<zefirdb_core::ast::ColumnDefinition> {
         vec![
-            turso_core::vtab::column_definition("key", "TEXT"),
-            turso_core::vtab::column_definition("value", "INTEGER"),
+            zefirdb_core::vtab::column_definition("key", "TEXT"),
+            zefirdb_core::vtab::column_definition("value", "INTEGER"),
         ]
     }
     fn superuser_only(&self) -> bool {
@@ -1164,8 +1167,8 @@ impl InternalVirtualTable for StaticTable {
     }
     fn open(
         &self,
-        _conn: Arc<turso_core::Connection>,
-    ) -> turso_core::Result<Arc<RwLock<dyn InternalVirtualTableCursor>>> {
+        _conn: Arc<zefirdb_core::Connection>,
+    ) -> zefirdb_core::Result<Arc<RwLock<dyn InternalVirtualTableCursor>>> {
         Ok(Arc::new(RwLock::new(StaticCursor {
             rows: vec![("alpha".to_string(), 1), ("beta".to_string(), 2)],
             position: -1,
@@ -1173,10 +1176,10 @@ impl InternalVirtualTable for StaticTable {
     }
     fn best_index(
         &self,
-        constraints: &[turso_ext::ConstraintInfo],
-        _order_by: &[turso_ext::OrderByInfo],
-    ) -> Result<turso_ext::IndexInfo, turso_ext::ResultCode> {
-        Ok(turso_ext::IndexInfo {
+        constraints: &[zefirdb_ext::ConstraintInfo],
+        _order_by: &[zefirdb_ext::OrderByInfo],
+    ) -> Result<zefirdb_ext::IndexInfo, zefirdb_ext::ResultCode> {
+        Ok(zefirdb_ext::IndexInfo {
             idx_num: 0,
             idx_str: None,
             order_by_consumed: false,
@@ -1184,7 +1187,7 @@ impl InternalVirtualTable for StaticTable {
             estimated_rows: 2,
             constraint_usages: constraints
                 .iter()
-                .map(|_| turso_ext::ConstraintUsage {
+                .map(|_| zefirdb_ext::ConstraintUsage {
                     argv_index: None,
                     omit: false,
                 })
@@ -1199,19 +1202,19 @@ struct StaticCursor {
 }
 
 impl InternalVirtualTableCursor for StaticCursor {
-    fn next(&mut self) -> turso_core::Result<bool> {
+    fn next(&mut self) -> zefirdb_core::Result<bool> {
         self.position += 1;
         Ok((self.position as usize) < self.rows.len())
     }
     fn rowid(&self) -> i64 {
         self.position
     }
-    fn column(&self, column: usize) -> turso_core::Result<Value> {
+    fn column(&self, column: usize) -> zefirdb_core::Result<Value> {
         let (key, value) = &self.rows[self.position as usize];
         match column {
             0 => Ok(Value::build_text(key.clone())),
             1 => Ok(Value::from_i64(*value)),
-            _ => Err(turso_core::LimboError::InternalError(format!(
+            _ => Err(zefirdb_core::ZefirError::InternalError(format!(
                 "column index {column} out of range"
             ))),
         }
@@ -1221,7 +1224,7 @@ impl InternalVirtualTableCursor for StaticCursor {
         _args: &[Value],
         _idx_str: Option<String>,
         _idx_num: i32,
-    ) -> turso_core::Result<bool> {
+    ) -> zefirdb_core::Result<bool> {
         self.position = -1;
         self.next()
     }

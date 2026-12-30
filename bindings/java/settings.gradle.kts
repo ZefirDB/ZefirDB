@@ -1,1 +1,1 @@
-rootProject.name = "turso"
+rootProject.name = "zefirdb"

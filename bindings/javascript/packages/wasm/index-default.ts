@@ -1,12 +1,12 @@
-import { setupMainThread } from "@tursodatabase/database-wasm-common";
+import { setupMainThread } from "@zefirdb/wasm-common";
 
-const __wasmUrl = new URL('./turso.wasm32-wasi.wasm', import.meta.url).href;
+const __wasmUrl = new URL('./zefirdb.wasm32-wasi.wasm', import.meta.url).href;
 const __wasmFile = await fetch(__wasmUrl).then((res) => res.arrayBuffer())
 
 export let MainWorker = null;
 const napiModule = await setupMainThread(__wasmFile, () => {
   const worker = new Worker(new URL('./worker.js', import.meta.url), {
-    name: 'turso-database',
+    name: 'zefirdb-database',
     type: 'module',
   })
   MainWorker = worker;

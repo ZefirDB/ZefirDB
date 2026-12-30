@@ -1558,56 +1558,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tursodatabase/database-common@npm:^0.9.0-pre.10, @tursodatabase/database-common@workspace:packages/common":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/database-common@workspace:packages/common"
-  dependencies:
-    typescript: "npm:^5.9.2"
-    vitest: "npm:^4.1.12"
-  languageName: unknown
-  linkType: soft
-
-"@tursodatabase/database-wasm-common@npm:^0.9.0-pre.10, @tursodatabase/database-wasm-common@workspace:packages/wasm-common":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/database-wasm-common@workspace:packages/wasm-common"
-  dependencies:
-    "@emnapi/core": "npm:1.8.1"
-    "@emnapi/runtime": "npm:1.8.1"
-    "@napi-rs/wasm-runtime": "npm:1.0.7"
-    typescript: "npm:^5.9.2"
-  languageName: unknown
-  linkType: soft
-
-"@tursodatabase/database-wasm@workspace:packages/wasm":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/database-wasm@workspace:packages/wasm"
-  dependencies:
-    "@napi-rs/cli": "npm:^3.1.5"
-    "@tursodatabase/database-common": "npm:^0.9.0-pre.10"
-    "@tursodatabase/database-wasm-common": "npm:^0.9.0-pre.10"
-    "@vitest/browser-playwright": "npm:^4.1.12"
-    playwright: "npm:^1.55.0"
-    typescript: "npm:^5.9.2"
-    vite: "npm:^7.3.8"
-    vitest: "npm:^4.1.12"
-  languageName: unknown
-  linkType: soft
-
-"@tursodatabase/database@workspace:packages/native":
-  version: 0.0.0-use.local
-  resolution: "@tursodatabase/database@workspace:packages/native"
-  dependencies:
-    "@napi-rs/cli": "npm:^3.1.5"
-    "@tursodatabase/database-common": "npm:^0.9.0-pre.10"
-    "@types/node": "npm:^24.3.1"
-    better-sqlite3: "npm:12.9.0"
-    drizzle-kit: "npm:^0.31.4"
-    drizzle-orm: "npm:^0.45.2"
-    typescript: "npm:^5.9.2"
-    vitest: "npm:^4.1.12"
-  languageName: unknown
-  linkType: soft
-
 "@tybys/wasm-util@npm:^0.10.1, @tybys/wasm-util@npm:^0.10.3":
   version: 0.10.3
   resolution: "@tybys/wasm-util@npm:0.10.3"
@@ -1641,7 +1591,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^24.12.2, @types/node@npm:^24.3.1":
+"@types/node@npm:^24.3.1":
   version: 24.12.2
   resolution: "@types/node@npm:24.12.2"
   dependencies:
@@ -1766,6 +1716,41 @@ __metadata:
   checksum: 10c0/b70518b3a046700e080537f3aecd1fca3a88733000df55b4bdb24751c0209bd45fddf80fb5e217862e1e7d6b3fb63da5113fe04a27a177a3c04c1c0231ecfe18
   languageName: node
   linkType: hard
+
+"@zefirdb/common@npm:^0.1.0, @zefirdb/common@workspace:packages/common":
+  version: 0.0.0-use.local
+  resolution: "@zefirdb/common@workspace:packages/common"
+  dependencies:
+    typescript: "npm:^5.9.2"
+    vitest: "npm:^4.1.12"
+  languageName: unknown
+  linkType: soft
+
+"@zefirdb/wasm-common@npm:^0.1.0, @zefirdb/wasm-common@workspace:packages/wasm-common":
+  version: 0.0.0-use.local
+  resolution: "@zefirdb/wasm-common@workspace:packages/wasm-common"
+  dependencies:
+    "@emnapi/core": "npm:1.8.1"
+    "@emnapi/runtime": "npm:1.8.1"
+    "@napi-rs/wasm-runtime": "npm:1.0.7"
+    typescript: "npm:^5.9.2"
+  languageName: unknown
+  linkType: soft
+
+"@zefirdb/wasm@workspace:packages/wasm":
+  version: 0.0.0-use.local
+  resolution: "@zefirdb/wasm@workspace:packages/wasm"
+  dependencies:
+    "@napi-rs/cli": "npm:^3.1.5"
+    "@vitest/browser-playwright": "npm:^4.1.12"
+    "@zefirdb/common": "npm:^0.1.0"
+    "@zefirdb/wasm-common": "npm:^0.1.0"
+    playwright: "npm:^1.55.0"
+    typescript: "npm:^5.9.2"
+    vite: "npm:^7.3.8"
+    vitest: "npm:^4.1.12"
+  languageName: unknown
+  linkType: soft
 
 "abbrev@npm:^5.0.0":
   version: 5.0.0
@@ -3604,3 +3589,18 @@ __metadata:
   checksum: 10c0/584168ef98eb5d913473a4858dce128803c4a6cd87c0f09e954fa01126a59a33ab9e513b633ad9ab953786ed16efdd8c8700097a51635aafaeed3fef7712fa79
   languageName: node
   linkType: hard
+
+"zefirdb@workspace:packages/native":
+  version: 0.0.0-use.local
+  resolution: "zefirdb@workspace:packages/native"
+  dependencies:
+    "@napi-rs/cli": "npm:^3.1.5"
+    "@types/node": "npm:^24.3.1"
+    "@zefirdb/common": "npm:^0.1.0"
+    better-sqlite3: "npm:12.9.0"
+    drizzle-kit: "npm:^0.31.4"
+    drizzle-orm: "npm:^0.45.2"
+    typescript: "npm:^5.9.2"
+    vitest: "npm:^4.1.12"
+  languageName: unknown
+  linkType: soft

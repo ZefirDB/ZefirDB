@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-/// JavaScript backend that executes SQL via Node.js and @tursodatabase/database
+/// JavaScript backend that executes SQL via Node.js and zefirdb
 pub(crate) struct JsBackend {
     /// Path to the Node.js binary
     node_path: PathBuf,
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn js_backend_reports_trigger_capability() {
-        let backend = JsBackend::new("node", "bindings/javascript/turso-sql-runner.mjs");
+        let backend = JsBackend::new("node", "bindings/javascript/zefirdb-sql-runner.mjs");
         let capabilities = backend.capabilities();
         assert!(capabilities.contains(&Capability::Trigger));
     }

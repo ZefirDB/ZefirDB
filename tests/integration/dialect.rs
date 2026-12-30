@@ -1,45 +1,45 @@
 use std::sync::Arc;
-use turso_core::ast::Cmd;
-use turso_core::ast::CreateTableBody;
-use turso_core::ast::Expr;
-use turso_core::ast::QualifiedName;
-use turso_core::ast::Stmt;
-use turso_core::dialect::*;
-use turso_core::function::ScalarFunc;
-use turso_core::io::PlatformIO;
-use turso_core::native_ext::VirtualTable;
-use turso_core::native_ext::VirtualTableCursor;
-use turso_core::native_ext::VirtualTableModule;
-use turso_core::schema::BTreeTable;
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::database::DatabaseFile;
-use turso_core::sync::atomic::AtomicUsize;
-use turso_core::sync::atomic::Ordering;
-use turso_core::types::IOResultOr;
-use turso_core::vdbe::Register;
-use turso_core::ConnectOpts;
-use turso_core::Connection;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::Func;
-use turso_core::IOResult;
-use turso_core::LimboError;
-use turso_core::MemoryIO;
-use turso_core::Numeric;
-use turso_core::OpenFlags;
-use turso_core::OpenOptions;
-use turso_core::Result;
-use turso_core::StatementStatusCounter;
-use turso_core::Value;
-use turso_core::ValueRef;
-use turso_core::IO;
-use turso_ext::ConstraintInfo;
-use turso_ext::ConstraintUsage;
-use turso_ext::IndexInfo;
-use turso_ext::OrderByInfo;
-use turso_ext::ResultCode;
-use turso_ext::VTabKind;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::ast::Cmd;
+use zefirdb_core::ast::CreateTableBody;
+use zefirdb_core::ast::Expr;
+use zefirdb_core::ast::QualifiedName;
+use zefirdb_core::ast::Stmt;
+use zefirdb_core::dialect::*;
+use zefirdb_core::function::ScalarFunc;
+use zefirdb_core::io::PlatformIO;
+use zefirdb_core::native_ext::VirtualTable;
+use zefirdb_core::native_ext::VirtualTableCursor;
+use zefirdb_core::native_ext::VirtualTableModule;
+use zefirdb_core::schema::BTreeTable;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::database::DatabaseFile;
+use zefirdb_core::sync::atomic::AtomicUsize;
+use zefirdb_core::sync::atomic::Ordering;
+use zefirdb_core::types::IOResultOr;
+use zefirdb_core::vdbe::Register;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Connection;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::Func;
+use zefirdb_core::IOResult;
+use zefirdb_core::MemoryIO;
+use zefirdb_core::Numeric;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::OpenOptions;
+use zefirdb_core::Result;
+use zefirdb_core::StatementStatusCounter;
+use zefirdb_core::Value;
+use zefirdb_core::ValueRef;
+use zefirdb_core::ZefirError;
+use zefirdb_core::IO;
+use zefirdb_ext::ConstraintInfo;
+use zefirdb_ext::ConstraintUsage;
+use zefirdb_ext::IndexInfo;
+use zefirdb_ext::OrderByInfo;
+use zefirdb_ext::ResultCode;
+use zefirdb_ext::VTabKind;
+use zefirdb_sqlite::SqliteDialect;
 
 /// A dialect that counts schema-row parses and strips a `/* test */ `
 /// marker before delegating to SQLite parsing, mirroring how a frontend
@@ -51,7 +51,7 @@ struct TestDialect {
     statement_parse_calls: AtomicUsize,
 }
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for TestDialect {
     fn name(&self) -> &'static str {
         "test"
@@ -69,23 +69,23 @@ impl Dialect for TestDialect {
 
     fn parse_table_sql(
         &self,
-        _schema: &turso_core::schema::Schema,
+        _schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
         self.parse_calls.fetch_add(1, Ordering::SeqCst);
         let sql = sql.strip_prefix("/* test */ ").unwrap_or(sql);
-        turso_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
+        zefirdb_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
     }
 
     fn parse_table_sql_ast(&self, sql: &str) -> Result<Stmt> {
         let sql = sql.strip_prefix("/* test */ ").unwrap_or(sql);
-        turso_core::dialect::parse_table_sql_ast(self, sql)
+        zefirdb_core::dialect::parse_table_sql_ast(self, sql)
     }
 
     fn table_sql_for_replay(&self, sql: &str) -> Result<String> {
         let sql = sql.strip_prefix("/* test */ ").unwrap_or(sql);
-        turso_core::dialect::table_sql_for_replay(self, sql)
+        zefirdb_core::dialect::table_sql_for_replay(self, sql)
     }
 
     fn format_table_sql(
@@ -99,16 +99,16 @@ impl Dialect for TestDialect {
 
     fn format_rewritten_table_sql(
         &self,
-        stmt: &turso_core::ast::Stmt,
-    ) -> turso_core::Result<String> {
-        turso_core::dialect::format_rewritten_table_sql(self, stmt)
+        stmt: &zefirdb_core::ast::Stmt,
+    ) -> zefirdb_core::Result<String> {
+        zefirdb_core::dialect::format_rewritten_table_sql(self, stmt)
     }
 
     fn resolve_function(&self, name: &str, arg_count: usize) -> Result<Option<Func>> {
         if name.eq_ignore_ascii_case("nvl") {
-            return turso_core::dialect::resolve_builtin_function("coalesce", arg_count);
+            return zefirdb_core::dialect::resolve_builtin_function("coalesce", arg_count);
         }
-        turso_core::dialect::resolve_builtin_function(name, arg_count)
+        zefirdb_core::dialect::resolve_builtin_function(name, arg_count)
     }
 
     fn register_native_extensions(&self, options: OpenOptions) -> OpenOptions {
@@ -128,7 +128,7 @@ impl StrictTestDialect {
     const PREFIX: &'static str = "strict: ";
 }
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for StrictTestDialect {
     fn name(&self) -> &'static str {
         "strict-test"
@@ -140,22 +140,22 @@ impl Dialect for StrictTestDialect {
 
     fn parse_table_sql(
         &self,
-        _schema: &turso_core::schema::Schema,
+        _schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
         let sql = sql.strip_prefix(Self::PREFIX).unwrap_or(sql);
-        turso_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
+        zefirdb_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
     }
 
     fn parse_table_sql_ast(&self, sql: &str) -> Result<Stmt> {
         let sql = sql.strip_prefix(Self::PREFIX).unwrap_or(sql);
-        turso_core::dialect::parse_table_sql_ast(self, sql)
+        zefirdb_core::dialect::parse_table_sql_ast(self, sql)
     }
 
     fn table_sql_for_replay(&self, sql: &str) -> Result<String> {
         let sql = sql.strip_prefix(Self::PREFIX).unwrap_or(sql);
-        turso_core::dialect::table_sql_for_replay(self, sql)
+        zefirdb_core::dialect::table_sql_for_replay(self, sql)
     }
 
     fn format_table_sql(
@@ -169,13 +169,13 @@ impl Dialect for StrictTestDialect {
 
     fn format_rewritten_table_sql(
         &self,
-        stmt: &turso_core::ast::Stmt,
-    ) -> turso_core::Result<String> {
-        turso_core::dialect::format_rewritten_table_sql(self, stmt)
+        stmt: &zefirdb_core::ast::Stmt,
+    ) -> zefirdb_core::Result<String> {
+        zefirdb_core::dialect::format_rewritten_table_sql(self, stmt)
     }
 
     fn resolve_function(&self, name: &str, arg_count: usize) -> Result<Option<Func>> {
-        turso_core::dialect::resolve_builtin_function(name, arg_count)
+        zefirdb_core::dialect::resolve_builtin_function(name, arg_count)
     }
 }
 
@@ -459,7 +459,7 @@ fn create_table_stores_dialect_formatted_sql() {
         // A frontend prepares its translated AST while supplying the
         // original statement text.
         let input = "CREATE TABLE t (x INTEGER)";
-        let stmt = match turso_core::dialect::parse_statement(&SqliteDialect, input)
+        let stmt = match zefirdb_core::dialect::parse_statement(&SqliteDialect, input)
             .unwrap()
             .unwrap()
         {
@@ -506,7 +506,7 @@ fn create_table_stores_dialect_formatted_sql() {
 /// not the engine — owns the function name surface of user SQL.
 struct NoFunctionsDialect;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for NoFunctionsDialect {
     fn name(&self) -> &'static str {
         "nofuncs"
@@ -518,19 +518,19 @@ impl Dialect for NoFunctionsDialect {
 
     fn parse_table_sql(
         &self,
-        _schema: &turso_core::schema::Schema,
+        _schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
-        turso_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
+        zefirdb_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
     }
 
     fn parse_table_sql_ast(&self, sql: &str) -> Result<Stmt> {
-        turso_core::dialect::parse_table_sql_ast(self, sql)
+        zefirdb_core::dialect::parse_table_sql_ast(self, sql)
     }
 
     fn table_sql_for_replay(&self, sql: &str) -> Result<String> {
-        turso_core::dialect::table_sql_for_replay(self, sql)
+        zefirdb_core::dialect::table_sql_for_replay(self, sql)
     }
 
     fn format_table_sql(
@@ -548,9 +548,9 @@ impl Dialect for NoFunctionsDialect {
 
     fn format_rewritten_table_sql(
         &self,
-        stmt: &turso_core::ast::Stmt,
-    ) -> turso_core::Result<String> {
-        turso_core::dialect::format_rewritten_table_sql(self, stmt)
+        stmt: &zefirdb_core::ast::Stmt,
+    ) -> zefirdb_core::Result<String> {
+        zefirdb_core::dialect::format_rewritten_table_sql(self, stmt)
     }
 
     fn resolve_function(&self, _name: &str, _arg_count: usize) -> Result<Option<Func>> {
@@ -563,7 +563,7 @@ impl Dialect for NoFunctionsDialect {
 /// dialect.
 struct ShoutingUpperDialect;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for ShoutingUpperDialect {
     fn name(&self) -> &'static str {
         "shouting"
@@ -575,19 +575,19 @@ impl Dialect for ShoutingUpperDialect {
 
     fn parse_table_sql(
         &self,
-        _schema: &turso_core::schema::Schema,
+        _schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
-        turso_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
+        zefirdb_core::schema::BTreeTable::from_stored_sql(self, sql, root_page, false)
     }
 
     fn parse_table_sql_ast(&self, sql: &str) -> Result<Stmt> {
-        turso_core::dialect::parse_table_sql_ast(self, sql)
+        zefirdb_core::dialect::parse_table_sql_ast(self, sql)
     }
 
     fn table_sql_for_replay(&self, sql: &str) -> Result<String> {
-        turso_core::dialect::table_sql_for_replay(self, sql)
+        zefirdb_core::dialect::table_sql_for_replay(self, sql)
     }
 
     fn format_table_sql(
@@ -596,18 +596,18 @@ impl Dialect for ShoutingUpperDialect {
         tbl_name: &QualifiedName,
         body: &CreateTableBody,
     ) -> Result<String> {
-        turso_core::dialect::format_table_sql(tbl_name, body)
+        zefirdb_core::dialect::format_table_sql(tbl_name, body)
     }
 
     fn format_rewritten_table_sql(
         &self,
-        stmt: &turso_core::ast::Stmt,
-    ) -> turso_core::Result<String> {
-        turso_core::dialect::format_rewritten_table_sql(self, stmt)
+        stmt: &zefirdb_core::ast::Stmt,
+    ) -> zefirdb_core::Result<String> {
+        zefirdb_core::dialect::format_rewritten_table_sql(self, stmt)
     }
 
     fn resolve_function(&self, name: &str, arg_count: usize) -> Result<Option<Func>> {
-        turso_core::dialect::resolve_builtin_function(name, arg_count)
+        zefirdb_core::dialect::resolve_builtin_function(name, arg_count)
     }
 
     fn call_scalar(
@@ -616,7 +616,7 @@ impl Dialect for ShoutingUpperDialect {
         func: &ScalarFunc,
         args: &[Register],
     ) -> Result<Value> {
-        let value = turso_core::dialect::call_builtin_scalar(context, func, args)?;
+        let value = zefirdb_core::dialect::call_builtin_scalar(context, func, args)?;
         if !matches!(func, ScalarFunc::Upper) {
             return Ok(value);
         }
@@ -745,7 +745,7 @@ fn cdc_generated_functions_bypass_the_dialect() {
     let rows = conn
         .prepare(
             "SELECT change_type, table_name, id, change_txn_id \
-             FROM turso_cdc ORDER BY change_id",
+             FROM zefirdb_cdc ORDER BY change_id",
         )
         .unwrap()
         .run_collect_rows()
@@ -885,7 +885,7 @@ fn alter_table_changes_stored_text_that_the_dialect_wrote_through_the_dialect() 
         let error = conn
             .execute("ALTER TABLE u ALTER COLUMN e TO e INTEGER")
             .unwrap_err();
-        assert!(matches!(error, LimboError::NotSupported(_)), "{error}");
+        assert!(matches!(error, ZefirError::NotSupported(_)), "{error}");
         conn.execute("INSERT INTO u VALUES (1, 'x', 2, 'y')")
             .unwrap();
         conn.close().unwrap();
@@ -914,7 +914,7 @@ impl OwnTextDialect {
     const PREFIX: &'static str = "own text: ";
 }
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for OwnTextDialect {
     fn name(&self) -> &'static str {
         "own-text-test"
@@ -926,7 +926,7 @@ impl Dialect for OwnTextDialect {
 
     fn parse_table_sql(
         &self,
-        _schema: &turso_core::schema::Schema,
+        _schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
@@ -940,12 +940,12 @@ impl Dialect for OwnTextDialect {
 
     fn parse_table_sql_ast(&self, sql: &str) -> Result<Stmt> {
         let sql = sql.strip_prefix(Self::PREFIX).unwrap_or(sql);
-        turso_core::dialect::parse_table_sql_ast(self, sql)
+        zefirdb_core::dialect::parse_table_sql_ast(self, sql)
     }
 
     fn table_sql_for_replay(&self, sql: &str) -> Result<String> {
         let sql = sql.strip_prefix(Self::PREFIX).unwrap_or(sql);
-        turso_core::dialect::table_sql_for_replay(self, sql)
+        zefirdb_core::dialect::table_sql_for_replay(self, sql)
     }
 
     fn format_table_sql(
@@ -958,7 +958,7 @@ impl Dialect for OwnTextDialect {
     }
 
     fn format_rewritten_table_sql(&self, _stmt: &Stmt) -> Result<String> {
-        Err(LimboError::InternalError(
+        Err(ZefirError::InternalError(
             "the engine printed a table that the dialect stores in its own syntax".to_string(),
         ))
     }
@@ -991,7 +991,7 @@ impl Dialect for OwnTextDialect {
     }
 
     fn resolve_function(&self, name: &str, arg_count: usize) -> Result<Option<Func>> {
-        turso_core::dialect::resolve_builtin_function(name, arg_count)
+        zefirdb_core::dialect::resolve_builtin_function(name, arg_count)
     }
 }
 
@@ -1039,7 +1039,7 @@ fn alter_table_does_not_store_text_that_the_dialect_cannot_read() {
 /// [OwnTextDialect], but each edit gives text that does not parse.
 struct UnreadableRewriteDialect;
 
-#[turso_macros::delegate(to = OwnTextDialect)]
+#[zefirdb_macros::delegate(to = OwnTextDialect)]
 impl Dialect for UnreadableRewriteDialect {
     fn rewrite_stored_table_sql(
         &self,
@@ -1248,8 +1248,8 @@ struct DialectWithCatalog<C> {
     namespaces: bool,
 }
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
-impl<C: turso_core::Catalog + 'static> Dialect for DialectWithCatalog<C> {
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
+impl<C: zefirdb_core::Catalog + 'static> Dialect for DialectWithCatalog<C> {
     fn name(&self) -> &'static str {
         "catalog-test"
     }
@@ -1269,7 +1269,7 @@ impl<C: turso_core::Catalog + 'static> Dialect for DialectWithCatalog<C> {
         }
     }
 
-    fn catalog(&self) -> &dyn turso_core::Catalog {
+    fn catalog(&self) -> &dyn zefirdb_core::Catalog {
         &self.catalog
     }
 }
@@ -1279,9 +1279,9 @@ struct CatalogWithAStep {
     table_seen_by_each_load: Arc<std::sync::Mutex<Vec<bool>>>,
 }
 
-#[turso_macros::delegate(to = turso_core::SqliteCatalog)]
-impl turso_core::Catalog for CatalogWithAStep {
-    fn load_steps(&self) -> Vec<Box<dyn turso_core::LoadStep>> {
+#[zefirdb_macros::delegate(to = zefirdb_core::SqliteCatalog)]
+impl zefirdb_core::Catalog for CatalogWithAStep {
+    fn load_steps(&self) -> Vec<Box<dyn zefirdb_core::LoadStep>> {
         vec![Box::new(LooksForTheTable {
             queried: false,
             table_seen_by_each_load: self.table_seen_by_each_load.clone(),
@@ -1296,23 +1296,23 @@ struct LooksForTheTable {
     table_seen_by_each_load: Arc<std::sync::Mutex<Vec<bool>>>,
 }
 
-impl turso_core::LoadStep for LooksForTheTable {
+impl zefirdb_core::LoadStep for LooksForTheTable {
     fn next_query(
         &mut self,
-        _load: &mut turso_core::SchemaLoad,
-    ) -> Result<Option<turso_core::LoadQuery>> {
+        _load: &mut zefirdb_core::SchemaLoad,
+    ) -> Result<Option<zefirdb_core::LoadQuery>> {
         let query = (!self.queried).then(|| {
-            turso_core::LoadQuery::engine_metadata_read("SELECT count(*) FROM sqlite_schema")
+            zefirdb_core::LoadQuery::engine_metadata_read("SELECT count(*) FROM sqlite_schema")
         });
         self.queried = true;
         Ok(query)
     }
 
-    fn row(&mut self, load: &mut turso_core::SchemaLoad, _row: &turso_core::Row) -> Result<()> {
-        self.table_seen_by_each_load
-            .lock()
-            .unwrap()
-            .push(load.schema().has_table(turso_core::NamespaceId::ROOT, "t"));
+    fn row(&mut self, load: &mut zefirdb_core::SchemaLoad, _row: &zefirdb_core::Row) -> Result<()> {
+        self.table_seen_by_each_load.lock().unwrap().push(
+            load.schema()
+                .has_table(zefirdb_core::NamespaceId::ROOT, "t"),
+        );
         Ok(())
     }
 }
@@ -1346,14 +1346,14 @@ struct NotesStoredRows {
     notes: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
-#[turso_macros::delegate(to = turso_core::SqliteCatalog)]
-impl turso_core::Catalog for NotesStoredRows {
+#[zefirdb_macros::delegate(to = zefirdb_core::SqliteCatalog)]
+impl zefirdb_core::Catalog for NotesStoredRows {
     fn add_stored_row(
         &self,
-        schema: &mut turso_core::schema::Schema,
-        row: &turso_core::StoredSchemaRow<'_>,
-        syms: &turso_core::SymbolTable,
-        unbuilt: &mut turso_core::schema::UnbuiltViewsAndIndexes,
+        schema: &mut zefirdb_core::schema::Schema,
+        row: &zefirdb_core::StoredSchemaRow<'_>,
+        syms: &zefirdb_core::SymbolTable,
+        unbuilt: &mut zefirdb_core::schema::UnbuiltViewsAndIndexes,
         resolve_attached_db: &dyn Fn(&str) -> Option<usize>,
         dialect: &dyn Dialect,
     ) -> Result<()> {
@@ -1361,7 +1361,7 @@ impl turso_core::Catalog for NotesStoredRows {
             .lock()
             .unwrap()
             .push(format!("{} {}", row.kind, row.name));
-        turso_core::SqliteCatalog.add_stored_row(
+        zefirdb_core::SqliteCatalog.add_stored_row(
             schema,
             row,
             syms,
@@ -1373,15 +1373,15 @@ impl turso_core::Catalog for NotesStoredRows {
 
     fn build_views_and_indexes(
         &self,
-        schema: &mut turso_core::schema::Schema,
+        schema: &mut zefirdb_core::schema::Schema,
         dialect: &Arc<dyn Dialect>,
-        syms: &turso_core::SymbolTable,
-        unbuilt: turso_core::schema::UnbuiltViewsAndIndexes,
+        syms: &zefirdb_core::SymbolTable,
+        unbuilt: zefirdb_core::schema::UnbuiltViewsAndIndexes,
         mvcc_enabled: bool,
-        bind: Option<turso_core::schema::StoredBindFailure>,
+        bind: Option<zefirdb_core::schema::StoredBindFailure>,
     ) -> Result<()> {
         self.notes.lock().unwrap().push("build".to_string());
-        turso_core::SqliteCatalog.build_views_and_indexes(
+        zefirdb_core::SqliteCatalog.build_views_and_indexes(
             schema,
             dialect,
             syms,
@@ -1471,7 +1471,7 @@ fn mvcc_recovery_gives_each_stored_row_to_the_catalog_of_the_dialect() {
     let (_db, conn) = open();
     let notes: Vec<String> = std::mem::take(&mut *notes.lock().unwrap())
         .into_iter()
-        .filter(|note| !note.contains("__turso_internal_"))
+        .filter(|note| !note.contains("__zefirdb_internal_"))
         .collect();
     // The database file has only internal rows, and the open reads it two times. Recovery
     // adds the last five notes: the log has a transaction with the table, and then a
@@ -1496,21 +1496,21 @@ struct NotesSchemaBuilds {
     builds: Arc<std::sync::Mutex<Vec<Vec<String>>>>,
 }
 
-#[turso_macros::delegate(to = turso_core::SqliteCatalog)]
-impl turso_core::Catalog for NotesSchemaBuilds {
+#[zefirdb_macros::delegate(to = zefirdb_core::SqliteCatalog)]
+impl zefirdb_core::Catalog for NotesSchemaBuilds {
     fn build_schema(
         &self,
         connection: &Arc<Connection>,
-        stored: &turso_core::StoredSchema<'_>,
-    ) -> Result<Arc<turso_core::schema::Schema>> {
+        stored: &zefirdb_core::StoredSchema<'_>,
+    ) -> Result<Arc<zefirdb_core::schema::Schema>> {
         let rows = stored
             .rows
             .iter()
-            .filter(|row| !row.name.starts_with("__turso_internal_"))
+            .filter(|row| !row.name.starts_with("__zefirdb_internal_"))
             .map(|row| format!("{} {}", row.kind, row.name))
             .collect();
         self.builds.lock().unwrap().push(rows);
-        turso_core::SqliteCatalog.build_schema(connection, stored)
+        zefirdb_core::SqliteCatalog.build_schema(connection, stored)
     }
 }
 
@@ -1567,28 +1567,28 @@ struct NotesCommands {
     commands: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
-#[turso_macros::delegate(to = turso_core::SqliteCatalog)]
-impl turso_core::Catalog for NotesCommands {
+#[zefirdb_macros::delegate(to = zefirdb_core::SqliteCatalog)]
+impl zefirdb_core::Catalog for NotesCommands {
     fn emit(
         &self,
-        program: &mut turso_core::ProgramBuilder,
-        ctx: &turso_core::CmdContext<'_>,
-        cmd: &turso_core::CatalogCmd<'_>,
+        program: &mut zefirdb_core::ProgramBuilder,
+        ctx: &zefirdb_core::CmdContext<'_>,
+        cmd: &zefirdb_core::CatalogCmd<'_>,
     ) -> Result<()> {
         match cmd {
-            turso_core::CatalogCmd::CreateTrigger(trigger) => {
+            zefirdb_core::CatalogCmd::CreateTrigger(trigger) => {
                 self.commands.lock().unwrap().push(format!(
                     "create {} on {}: {}",
                     trigger.name, trigger.table, trigger.sql
                 ));
             }
-            turso_core::CatalogCmd::DropTrigger(trigger) => {
+            zefirdb_core::CatalogCmd::DropTrigger(trigger) => {
                 self.commands
                     .lock()
                     .unwrap()
                     .push(format!("drop {}", trigger.name));
             }
-            turso_core::CatalogCmd::CreateVirtualTable(table) => {
+            zefirdb_core::CatalogCmd::CreateVirtualTable(table) => {
                 self.commands
                     .lock()
                     .unwrap()
@@ -1596,18 +1596,18 @@ impl turso_core::Catalog for NotesCommands {
             }
             // The catalog of SQLite stores no namespaces, so this catalog
             // gives the namespace its id and stores nothing.
-            turso_core::CatalogCmd::CreateSchema(schema) => {
+            zefirdb_core::CatalogCmd::CreateSchema(schema) => {
                 self.commands
                     .lock()
                     .unwrap()
                     .push(format!("create schema {}", schema.name));
-                program.emit_insn(turso_core::vdbe::insn::Insn::Integer {
+                program.emit_insn(zefirdb_core::vdbe::insn::Insn::Integer {
                     dest: schema.id_reg,
                     value: 1,
                 });
                 return Ok(());
             }
-            turso_core::CatalogCmd::DropSchema(schema) => {
+            zefirdb_core::CatalogCmd::DropSchema(schema) => {
                 self.commands
                     .lock()
                     .unwrap()
@@ -1616,14 +1616,14 @@ impl turso_core::Catalog for NotesCommands {
             }
             // SQLite's catalog stores no functions, so this one stores
             // nothing either.
-            turso_core::CatalogCmd::CreateFunction(function) => {
+            zefirdb_core::CatalogCmd::CreateFunction(function) => {
                 self.commands.lock().unwrap().push(format!(
                     "create function {} with {} parameters: {}",
                     function.name, function.argument_count, function.sql
                 ));
                 return Ok(());
             }
-            turso_core::CatalogCmd::DropFunction(drop) => {
+            zefirdb_core::CatalogCmd::DropFunction(drop) => {
                 for function in drop.functions {
                     self.commands
                         .lock()
@@ -1634,7 +1634,7 @@ impl turso_core::Catalog for NotesCommands {
             }
             _ => {}
         }
-        turso_core::SqliteCatalog.emit(program, ctx, cmd)
+        zefirdb_core::SqliteCatalog.emit(program, ctx, cmd)
     }
 }
 
@@ -1667,16 +1667,16 @@ fn the_catalog_gets_a_new_trigger_and_a_dropped_trigger() {
 }
 
 /// A CREATE FUNCTION and a DROP FUNCTION as a frontend translates them.
-fn function_statements() -> [turso_core::ast::Stmt; 2] {
-    use turso_core::ast::{FunctionSignature, Name, QualifiedName, Stmt};
+fn function_statements() -> [zefirdb_core::ast::Stmt; 2] {
+    use zefirdb_core::ast::{FunctionSignature, Name, QualifiedName, Stmt};
     let name = QualifiedName::single(Name::exact("answer".to_string()));
     [
         Stmt::CreateFunction {
             or_replace: false,
             name: name.clone(),
             argument_count: 0,
-            body: Box::new(turso_core::ast::Expr::Literal(
-                turso_core::ast::Literal::Numeric("42".to_string()),
+            body: Box::new(zefirdb_core::ast::Expr::Literal(
+                zefirdb_core::ast::Literal::Numeric("42".to_string()),
             )),
             types: None,
             sql: "CREATE FUNCTION answer() RETURNS int AS 'SELECT 42'".to_string(),
@@ -1724,7 +1724,7 @@ fn the_catalog_gets_a_new_function_and_a_dropped_function() {
 
 #[test]
 fn a_printed_create_function_has_the_parameters_and_the_body() {
-    use turso_core::ast::{Expr, Name, Operator, Parameter, QualifiedName, Stmt};
+    use zefirdb_core::ast::{Expr, Name, Operator, Parameter, QualifiedName, Stmt};
     let parameter = |position| {
         Box::new(Expr::Parameter(Parameter::indexed(
             std::num::NonZeroU32::new(position).unwrap(),
@@ -1781,7 +1781,7 @@ fn the_catalog_gets_a_new_virtual_table() {
     });
     let options = OpenOptions::new(dialect).native_module(
         "one_row",
-        turso_ext::VTabKind::VirtualTable,
+        zefirdb_ext::VTabKind::VirtualTable,
         TestCatalogTable,
     );
     let db = Database::open(Arc::new(MemoryIO::new()), ":memory:", options).unwrap();
@@ -1820,7 +1820,7 @@ fn the_catalog_gets_a_new_schema_and_a_dropped_schema() {
 
 struct DialectThatKeepsNan;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for DialectThatKeepsNan {
     fn name(&self) -> &'static str {
         "nan-test"
@@ -1858,7 +1858,7 @@ fn a_dialect_that_keeps_nan_stores_it_and_reads_it_back() {
             .with_db_path(&path)
             .with_dialect(Arc::new(DialectThatKeepsNan))
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         if !reopen {
             conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x REAL)")
                 .unwrap();
@@ -1906,7 +1906,7 @@ fn a_dialect_that_keeps_nan_sorts_and_groups_all_nans_alike() {
     let db = crate::common::TempDatabase::builder()
         .with_dialect(Arc::new(DialectThatKeepsNan))
         .build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let nans = [
         f64::NAN,
         f64::from_bits(0xfff8_0000_0000_0001),
@@ -1941,11 +1941,11 @@ mod typing {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use turso_core::ast::{
+    use zefirdb_core::ast::{
         self, CollationId, ColumnTypes, Datum, DialectType, FunctionId, Literal, Operator,
         OperatorId, TypeId, Typed, ValueType,
     };
-    use turso_core::DialectError;
+    use zefirdb_core::DialectError;
 
     const UNKNOWN: TypeId = TypeId(705);
     /// Stored as an integer in the range of 4 bytes.
@@ -2082,12 +2082,12 @@ mod typing {
         }
     }
 
-    fn type_error(message: String) -> LimboError {
-        LimboError::ParseError(message)
+    fn type_error(message: String) -> ZefirError {
+        ZefirError::ParseError(message)
     }
 
-    fn dialect_error(code: &'static str, message: String) -> LimboError {
-        LimboError::Dialect(Box::new(DialectError {
+    fn dialect_error(code: &'static str, message: String) -> ZefirError {
+        ZefirError::Dialect(Box::new(DialectError {
             code,
             message,
             detail: None,
@@ -2599,12 +2599,12 @@ mod typing {
             // (SELECT c FROM u WHERE u.a = $1): reads a table.
             9307 => {
                 let mut parser =
-                    turso_parser::parser::Parser::new(b"SELECT (SELECT c FROM u WHERE u.a = ?1)");
+                    zefirdb_parser::parser::Parser::new(b"SELECT (SELECT c FROM u WHERE u.a = ?1)");
                 let Some(ast::Cmd::Stmt(ast::Stmt::Select(select))) = parser.next_cmd().unwrap()
                 else {
                     panic!("a SELECT parses to a SELECT");
                 };
-                let turso_core::ast::OneSelect::Select { mut columns, .. } = select.body.select
+                let zefirdb_core::ast::OneSelect::Select { mut columns, .. } = select.body.select
                 else {
                     panic!("a plain SELECT");
                 };
@@ -2970,12 +2970,12 @@ mod typing {
         }
 
         /// The search order that the last statement or column type got.
-        pub(super) fn search_order(&self) -> Vec<turso_core::NamespaceRef> {
+        pub(super) fn search_order(&self) -> Vec<zefirdb_core::NamespaceRef> {
             self.typer.search_order.lock().unwrap().clone()
         }
     }
 
-    #[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+    #[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
     impl Dialect for TypingDialect {
         fn name(&self) -> &'static str {
             "typing-test"
@@ -3022,7 +3022,7 @@ mod typing {
 
         fn typer<'a>(
             &'a self,
-            _schema: Option<&'a turso_core::schema::Schema>,
+            _schema: Option<&'a zefirdb_core::schema::Schema>,
         ) -> Option<&'a dyn DialectTyper> {
             Some(&self.typer)
         }
@@ -3041,14 +3041,14 @@ mod typing {
         // SQLite tables keep engine types, because untyped engine statements read them.
         fn parse_table_sql(
             &self,
-            schema: &turso_core::schema::Schema,
+            schema: &zefirdb_core::schema::Schema,
             sql: &str,
             root_page: i64,
         ) -> Result<BTreeTable> {
             let Stmt::CreateTable { tbl_name, .. } = SqliteDialect.parse_table_sql_ast(sql)? else {
                 unreachable!("parse_table_sql_ast gives only CREATE TABLE");
             };
-            if turso_core::schema::is_system_table(tbl_name.name.as_str()) {
+            if zefirdb_core::schema::is_system_table(tbl_name.name.as_str()) {
                 return SqliteDialect.parse_table_sql(schema, sql, root_page);
             }
             BTreeTable::from_stored_sql(self, sql, root_page, false)
@@ -3059,7 +3059,7 @@ mod typing {
         }
     }
 
-    #[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+    #[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
     impl DialectChecks for TypingDialect {
         // As in PostgreSQL: a generated column or an index can call only immutable functions.
         fn check_schema_expression_is_immutable(
@@ -3074,7 +3074,7 @@ mod typing {
                     | SelfReference::PartialIndexWhere
             );
             if checked && calls_not_immutable()? {
-                return Err(LimboError::ParseError(format!("{kind:?} is not immutable")));
+                return Err(ZefirError::ParseError(format!("{kind:?} is not immutable")));
             }
             Ok(())
         }
@@ -3091,7 +3091,7 @@ mod typing {
 
         // The typer has no types for a sequence's state.
         fn check_reads_sequence_as_relation(&self) -> Result<()> {
-            Err(LimboError::NotSupported(
+            Err(ZefirError::NotSupported(
                 "reading a sequence as a relation is not supported".to_string(),
             ))
         }
@@ -3107,16 +3107,16 @@ mod typing {
         log: Arc<Mutex<Vec<String>>>,
         keeps_literals: std::sync::atomic::AtomicBool,
         calls: Calls,
-        search_order: Mutex<Vec<turso_core::NamespaceRef>>,
+        search_order: Mutex<Vec<zefirdb_core::NamespaceRef>>,
     }
 
     impl DialectTyper for MockTyper {
         // The mock reads no role and no clock: it types no `s.f()` and no `'now'::date`.
         fn statement_typer(
             &self,
-            search_order: &[turso_core::NamespaceRef],
-            _usage_role: &turso_core::UsageRole,
-            _clock: &turso_core::dialect::StatementClock,
+            search_order: &[zefirdb_core::NamespaceRef],
+            _usage_role: &zefirdb_core::UsageRole,
+            _clock: &zefirdb_core::dialect::StatementClock,
         ) -> Box<dyn StatementTyper> {
             *self.search_order.lock().unwrap() = search_order.to_vec();
             Box::new(MockStatement {
@@ -3132,8 +3132,8 @@ mod typing {
             &self,
             ty: &ast::Type,
             _collation: Option<&ast::Name>,
-            search_order: &[turso_core::NamespaceRef],
-            _usage_role: &turso_core::UsageRole,
+            search_order: &[zefirdb_core::NamespaceRef],
+            _usage_role: &zefirdb_core::UsageRole,
         ) -> Result<ValueType> {
             *self.search_order.lock().unwrap() = search_order.to_vec();
             named_type(&ty.name)
@@ -3145,7 +3145,7 @@ mod typing {
             &self,
             column: &str,
             ty: ValueType,
-        ) -> Result<turso_core::dialect::DeclaredType> {
+        ) -> Result<zefirdb_core::dialect::DeclaredType> {
             let name = match ty.ty.id {
                 INT => "integer",
                 TEXT => "text",
@@ -3162,7 +3162,7 @@ mod typing {
                     ))
                 }
             };
-            Ok(turso_core::dialect::DeclaredType {
+            Ok(zefirdb_core::dialect::DeclaredType {
                 ty: ast::Type {
                     namespace: None,
                     name: name.to_string(),
@@ -3310,9 +3310,9 @@ mod typing {
         fn sql_function_body(
             &self,
             function: FunctionId,
-        ) -> Result<Option<turso_core::dialect::SqlFunctionBody>> {
+        ) -> Result<Option<zefirdb_core::dialect::SqlFunctionBody>> {
             Ok(
-                sql_function_body(function).map(|body| turso_core::dialect::SqlFunctionBody {
+                sql_function_body(function).map(|body| zefirdb_core::dialect::SqlFunctionBody {
                     name: find_function(function)
                         .expect("a function written in SQL is in FUNCTIONS")
                         .name
@@ -3325,15 +3325,15 @@ mod typing {
         // Compares stored values of two columns of the same type, and refuses two types.
         fn foreign_key_comparison(
             &self,
-            _fk: &turso_core::schema::ForeignKey,
+            _fk: &zefirdb_core::schema::ForeignKey,
             _child_table: &str,
             child_column: &str,
             child: ValueType,
             parent_column: &str,
             parent: ValueType,
-        ) -> Result<turso_core::dialect::ForeignKeyComparison> {
+        ) -> Result<zefirdb_core::dialect::ForeignKeyComparison> {
             if child.ty.id == parent.ty.id {
-                return Ok(turso_core::dialect::ForeignKeyComparison::StoredValues);
+                return Ok(zefirdb_core::dialect::ForeignKeyComparison::StoredValues);
             }
             Err(type_error(format!(
                 "foreign key columns {child_column} and {parent_column} have other types"
@@ -3347,7 +3347,7 @@ mod typing {
                         function,
                         calls: self.calls.clone(),
                     })),
-                    _ => Err(LimboError::NotSupported(format!(
+                    _ => Err(ZefirError::NotSupported(format!(
                         "the test dialect has no implementation for function {}",
                         function.0
                     ))),
@@ -3373,7 +3373,7 @@ mod typing {
                         }
                     };
                     if !has_code {
-                        return Err(LimboError::NotSupported(format!(
+                        return Err(ZefirError::NotSupported(format!(
                             "the test dialect has no implementation for {node:?}"
                         )));
                     }
@@ -3385,7 +3385,7 @@ mod typing {
             }
         }
 
-        fn sequence_of(&self, _value: &ast::Datum) -> Result<(turso_core::NamespaceRef, String)> {
+        fn sequence_of(&self, _value: &ast::Datum) -> Result<(zefirdb_core::NamespaceRef, String)> {
             unreachable!("the test dialect has no function of a sequence")
         }
 
@@ -3407,12 +3407,12 @@ mod typing {
                     function,
                     calls: self.calls.clone(),
                 })),
-                AggregateRequest::Function(other) => Err(LimboError::NotSupported(format!(
+                AggregateRequest::Function(other) => Err(ZefirError::NotSupported(format!(
                     "the test dialect has no implementation for aggregate {}",
                     other.0
                 ))),
                 AggregateRequest::ArraySubLink { column } => {
-                    Err(LimboError::NotSupported(format!(
+                    Err(ZefirError::NotSupported(format!(
                         "the test dialect has no ARRAY subquery of type {}",
                         type_name(column.ty.id)
                     )))
@@ -3425,7 +3425,7 @@ mod typing {
                 SERIES => Ok(Arc::new(MockSeries {
                     calls: self.calls.clone(),
                 })),
-                other => Err(LimboError::NotSupported(format!(
+                other => Err(ZefirError::NotSupported(format!(
                     "the test dialect has no implementation for function {} in FROM",
                     other.0
                 ))),
@@ -3438,7 +3438,7 @@ mod typing {
                     element,
                     calls: self.calls.clone(),
                 })),
-                None => Err(LimboError::NotSupported(format!(
+                None => Err(ZefirError::NotSupported(format!(
                     "the test dialect has no array code for type {}",
                     type_name(array.ty.id)
                 ))),
@@ -3490,11 +3490,11 @@ mod typing {
         fn domain_constraints(
             &self,
             _domain: TypeId,
-        ) -> turso_core::Result<turso_core::dialect::DomainConstraints> {
+        ) -> zefirdb_core::Result<zefirdb_core::dialect::DomainConstraints> {
             unreachable!("the test dialect has no domains")
         }
 
-        fn type_default(&self, _ty: TypeId) -> turso_core::Result<Option<Expr>> {
+        fn type_default(&self, _ty: TypeId) -> zefirdb_core::Result<Option<Expr>> {
             // The types of the test dialect have no DEFAULT.
             Ok(None)
         }
@@ -3693,7 +3693,7 @@ mod typing {
                         result: DialectType::plain(TEXT),
                         collation: CollationId::NONE,
                         input_collation: CollationId::NONE,
-                        format: turso_core::ast::CoercionForm::ExplicitCall,
+                        format: zefirdb_core::ast::CoercionForm::ExplicitCall,
                     });
                     Some(())
                 }
@@ -3703,7 +3703,7 @@ mod typing {
                         arg,
                         ty: DialectType::plain(target),
                         collation: CollationId::NONE,
-                        format: turso_core::ast::CoercionForm::ImplicitCast,
+                        format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                     });
                     Some(())
                 }
@@ -3713,7 +3713,7 @@ mod typing {
                         arg,
                         ty: DialectType::plain(target),
                         collation: CollationId::NONE,
-                        format: turso_core::ast::CoercionForm::ImplicitCast,
+                        format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                     });
                     Some(())
                 }
@@ -3735,7 +3735,7 @@ mod typing {
                     arg: expr,
                     ty: DialectType::plain(target),
                     collation: CollationId::NONE,
-                    format: turso_core::ast::CoercionForm::ImplicitCast,
+                    format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                 }),
                 // An array cast converts each element, which the node reads as a CaseTest.
                 (INT_ARRAY, TEXT_ARRAY) => typed(Typed::ArrayCoerce {
@@ -3748,11 +3748,11 @@ mod typing {
                         source: INT,
                         ty: TEXT,
                         collation: CollationId::NONE,
-                        format: turso_core::ast::CoercionForm::ImplicitCast,
+                        format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                     }),
                     ty: DialectType::plain(TEXT_ARRAY),
                     collation: CollationId::NONE,
-                    format: turso_core::ast::CoercionForm::ImplicitCast,
+                    format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                 }),
                 // The only cast function is the assignment cast, so other casts go through text.
                 (_, INT | TEXT | PAIR) => typed(Typed::CoerceViaIo {
@@ -3760,7 +3760,7 @@ mod typing {
                     source,
                     ty: target,
                     collation: CollationId::NONE,
-                    format: turso_core::ast::CoercionForm::ImplicitCast,
+                    format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                 }),
                 _ => {
                     return Err(type_error(format!(
@@ -3846,7 +3846,7 @@ mod typing {
                         Typed::Row {
                             args,
                             ty: RECORD,
-                            format: turso_core::ast::CoercionForm::ImplicitCast,
+                            format: zefirdb_core::ast::CoercionForm::ImplicitCast,
                         },
                         RECORD,
                     )
@@ -4067,7 +4067,7 @@ mod typing {
                         });
                     }
                     other => {
-                        return Err(LimboError::NotSupported(format!(
+                        return Err(ZefirError::NotSupported(format!(
                             "the test dialect does not type {other:?}"
                         )))
                     }
@@ -4183,7 +4183,7 @@ mod typing {
                         },
                 } => {
                     let [column] = context.subquery_columns(subquery_id)[..] else {
-                        return Err(LimboError::NotSupported(
+                        return Err(ZefirError::NotSupported(
                             "the test dialect compares one column of a subquery".to_string(),
                         ));
                     };
@@ -4230,7 +4230,7 @@ mod typing {
                 | Expr::Unary(ast::UnaryOperator::Not, _)
                 | Expr::Typed(_)) => *node = kept,
                 other => {
-                    return Err(LimboError::NotSupported(format!(
+                    return Err(ZefirError::NotSupported(format!(
                         "the test dialect does not type {other}"
                     )))
                 }
@@ -4373,7 +4373,7 @@ mod typing {
                 result: DialectType::plain(function.result),
                 collation: CollationId::NONE,
                 input_collation,
-                format: turso_core::ast::CoercionForm::ExplicitCall,
+                format: zefirdb_core::ast::CoercionForm::ExplicitCall,
             });
             Ok(chosen(function.id, CallKind::Scalar, function.result))
         }
@@ -4462,7 +4462,7 @@ mod typing {
             context: &dyn ColumnTypes,
         ) -> Result<()> {
             let mut strict = true;
-            turso_core::walk_expr(body, &mut |node: &Expr| {
+            zefirdb_core::walk_expr(body, &mut |node: &Expr| {
                 if let Expr::Typed(typed) = node {
                     // `(1, NULL) < (2, 0)` is true, so a row comparison is not strict.
                     strict &= !matches!(**typed, Typed::RowCompare { .. });
@@ -4472,7 +4472,7 @@ mod typing {
                         .filter_map(|function| find_function(*function))
                         .all(|function| function.strict);
                 }
-                Ok(turso_core::WalkControl::Continue)
+                Ok(zefirdb_core::WalkControl::Continue)
             })?;
             if strict {
                 return Ok(());
@@ -4571,12 +4571,12 @@ mod typing {
             call: &Expr,
             name: &str,
             alias: Option<&str>,
-            columns: Option<&turso_core::ast::TableCallColumns>,
+            columns: Option<&zefirdb_core::ast::TableCallColumns>,
             _clause: ExprClauseKind,
             context: &dyn ColumnTypes,
         ) -> Result<(String, Vec<(String, ValueType)>)> {
             if columns.is_some() {
-                return Err(LimboError::NotSupported(
+                return Err(ZefirError::NotSupported(
                     "the test dialect has no column list for a function in FROM".to_string(),
                 ));
             }
@@ -5909,7 +5909,7 @@ fn typed_rows(conn: &Arc<Connection>, sql: &str) -> Vec<String> {
 
 /// The error of `sql`, from its preparation or from its run.
 #[track_caller]
-fn typed_error(conn: &Arc<Connection>, sql: &str) -> LimboError {
+fn typed_error(conn: &Arc<Connection>, sql: &str) -> ZefirError {
     match conn.prepare(sql) {
         Err(error) => error,
         Ok(mut statement) => statement
@@ -5922,7 +5922,7 @@ fn typed_error(conn: &Arc<Connection>, sql: &str) -> LimboError {
 #[track_caller]
 fn assert_not_supported(conn: &Arc<Connection>, sql: &str, message: &str) {
     match conn.prepare(sql).err() {
-        Some(LimboError::NotSupported(actual)) if actual.contains(message) => {}
+        Some(ZefirError::NotSupported(actual)) if actual.contains(message) => {}
         other => panic!("{sql}: the error is {other:?}, and the test expects {message}"),
     }
 }
@@ -6156,7 +6156,7 @@ fn typer_runs_a_function_as_often_as_its_volatility_says() {
 fn typer_passes_the_errors_of_the_code_on() {
     let (_dialect, _db, conn) = typed_table_db("typer_passes_the_errors_of_the_code_on.db");
     let check = |sql: &str, code: &str, message: &str| match typed_error(&conn, sql) {
-        LimboError::Dialect(error) => {
+        ZefirError::Dialect(error) => {
             assert_eq!(
                 (error.code, error.message.as_str()),
                 (code, message),
@@ -6581,7 +6581,7 @@ fn typer_runs_constants_in_stored_form() {
 #[test]
 fn typer_gives_the_type_of_each_result_column() {
     let (_dialect, _db, conn) = typed_tables_db("typer_gives_result_column_types.db");
-    let check = |sql: &str, types: &[turso_core::ast::TypeId]| {
+    let check = |sql: &str, types: &[zefirdb_core::ast::TypeId]| {
         let statement = conn
             .prepare(sql)
             .unwrap_or_else(|error| panic!("{sql}: {error}"));
@@ -6892,7 +6892,7 @@ fn typer_runs_insert_update_and_delete() {
     // An error of the code ends the statement, and it changes no row.
     assert!(matches!(
         typed_error(&conn, "UPDATE d SET a = a + 2147483640"),
-        LimboError::Dialect(_)
+        ZefirError::Dialect(_)
     ));
     check("SELECT a FROM d", &["13", "33", "NULL"]);
 }
@@ -7059,7 +7059,7 @@ fn typer_tests_the_count_of_limit_and_offset() {
                 .unwrap();
         }
         match statement.run_collect_rows() {
-            Err(LimboError::Dialect(error)) => {
+            Err(ZefirError::Dialect(error)) => {
                 assert_eq!(error.message, format!("negative {clause}"), "{sql}")
             }
             other => panic!("{sql}: {other:?}"),
@@ -7130,7 +7130,7 @@ fn typer_runs_in_subquery_only_with_the_equality_of_the_dialect() {
         .prepare("SELECT a FROM t WHERE CAST(b AS VARCHAR) IN (SELECT a FROM u)")
         .err()
     {
-        Some(LimboError::ParseError(message)) => {
+        Some(ZefirError::ParseError(message)) => {
             assert_eq!(message, "operator does not exist: varchar = integer")
         }
         other => panic!("the error is {other:?}"),
@@ -7153,7 +7153,7 @@ fn typer_runs_in_of_values() {
 fn typer_chooses_a_function_in_from() {
     let (_dialect, _db, conn) = typed_tables_db("typer_chooses_a_function_in_from.db");
     match conn.prepare("SELECT * FROM generate_series(1, 3)").err() {
-        Some(LimboError::ParseError(message)) => assert_eq!(
+        Some(ZefirError::ParseError(message)) => assert_eq!(
             message,
             "function generate_series(integer, integer) does not exist"
         ),
@@ -7181,7 +7181,7 @@ impl VirtualTableModule for DeclaredColumns {
 fn typed_db_with_module(schema: &'static str) -> Arc<Connection> {
     let options = OpenOptions::new(Arc::new(typing::TypingDialect::default())).native_module(
         "declared",
-        turso_ext::VTabKind::VirtualTable,
+        zefirdb_ext::VTabKind::VirtualTable,
         DeclaredColumns(schema),
     );
     let db = Database::open(Arc::new(MemoryIO::new()), ":memory:", options).unwrap();
@@ -7194,7 +7194,7 @@ fn typed_db_with_module(schema: &'static str) -> Arc<Connection> {
 fn typer_refuses_a_virtual_table_column_with_a_type_it_does_not_have() {
     let conn = typed_db_with_module("CREATE TABLE x (value INTEGER, other REAL)");
     match conn.execute("CREATE VIRTUAL TABLE v USING declared") {
-        Err(LimboError::NotSupported(message)) => assert!(
+        Err(ZefirError::NotSupported(message)) => assert!(
             message.contains("column \"other\" of virtual table \"v\""),
             "{message}"
         ),
@@ -7215,7 +7215,9 @@ fn typer_types_a_hidden_column_of_a_virtual_table() {
 #[test]
 fn typer_gets_the_search_order_of_the_statement() {
     let (dialect, _db, conn) = typed_tables_db("typer_gets_the_search_order.db");
-    let main = vec![turso_core::NamespaceRef::root_of(turso_core::MAIN_DB_ID)];
+    let main = vec![zefirdb_core::NamespaceRef::root_of(
+        zefirdb_core::MAIN_DB_ID,
+    )];
     typed_rows(&conn, "SELECT a FROM t");
     assert_eq!(dialect.search_order(), main);
     // A search path with no namespace that exists finds no name.
@@ -7312,7 +7314,7 @@ fn typer_refuses_aggregate_calls_that_the_engine_cannot_run() {
     assert!(error.to_string().contains("misuse of aggregate"), "{error}");
     let error = typed_error(&conn, "CREATE TABLE c (a INTEGER CHECK (sum(a) > 0))");
     assert!(
-        matches!(error, LimboError::MisusedAggregate(_)),
+        matches!(error, ZefirError::MisusedAggregate(_)),
         "{error:?}"
     );
 }
@@ -7887,7 +7889,7 @@ fn typer_completes_the_result_list_of_a_parenthesized_join() {
     ] {
         let error = typed_error(&conn, sql);
         assert!(
-            matches!(error, LimboError::NotSupported(_)),
+            matches!(error, ZefirError::NotSupported(_)),
             "{sql}: {error}"
         );
     }
@@ -8047,7 +8049,7 @@ fn typer_passes_the_errors_of_the_comparison_on() {
     ] {
         let error = typed_error(&conn, sql);
         assert!(
-            matches!(&error, LimboError::Dialect(error) if error.code == "22000"),
+            matches!(&error, ZefirError::Dialect(error) if error.code == "22000"),
             "{sql}: {error:?}"
         );
     }
@@ -8103,7 +8105,7 @@ fn typer_merges_sorted_chunks_with_the_comparison_of_the_dialect() {
         .unwrap();
     let error = typed_error(&conn, "SELECT n FROM big ORDER BY b");
     assert!(
-        matches!(&error, LimboError::Dialect(error) if error.code == "22000"),
+        matches!(&error, ZefirError::Dialect(error) if error.code == "22000"),
         "{error:?}"
     );
 }
@@ -8205,7 +8207,7 @@ fn typer_refuses_a_strict_table() {
     }
     let sql = "CREATE TABLE s STRICT AS SELECT a FROM t";
     let error = typed_error(&conn, sql);
-    assert!(matches!(error, LimboError::LexerError(_)), "{sql}: {error}");
+    assert!(matches!(error, ZefirError::LexerError(_)), "{sql}: {error}");
     conn.execute("CREATE TABLE c AS SELECT a, b FROM t")
         .unwrap();
     conn.execute("INSERT INTO c VALUES (4, 'w')").unwrap();
@@ -8223,7 +8225,7 @@ fn typer_keeps_index_keys_in_the_order_of_the_dialect() {
     let path = "typer_keeps_index_keys.db";
     let constraint = |conn: &Arc<Connection>, sql: &str| {
         let error = typed_error(conn, sql);
-        assert!(matches!(error, LimboError::Constraint(_)), "{sql}: {error}");
+        assert!(matches!(error, ZefirError::Constraint(_)), "{sql}: {error}");
     };
     {
         let dialect = Arc::new(typing::TypingDialect::default());
@@ -8278,7 +8280,7 @@ fn typer_keeps_index_keys_in_the_order_of_the_dialect() {
         // A comparison function's error is the statement's error.
         let error = typed_error(&conn, "INSERT INTO k VALUES (6, 6, '!')");
         assert!(
-            matches!(&error, LimboError::Dialect(error) if error.code == "22000"),
+            matches!(&error, ZefirError::Dialect(error) if error.code == "22000"),
             "{error:?}"
         );
         assert_eq!(
@@ -8502,7 +8504,7 @@ fn typer_searches_an_index_with_the_operators_of_its_family() {
     // A comparison function's error is the statement's error.
     let error = typed_error(&conn, "SELECT a FROM k WHERE b = '!'");
     assert!(
-        matches!(&error, LimboError::Dialect(error) if error.code == "22000"),
+        matches!(&error, ZefirError::Dialect(error) if error.code == "22000"),
         "{error:?}"
     );
 }
@@ -8523,7 +8525,7 @@ fn typer_keeps_keys_with_a_total_comparison_in_each_journal_mode() {
         let constraint = |sql: &str| {
             let error = typed_error(&conn, sql);
             assert!(
-                matches!(error, LimboError::Constraint(_)),
+                matches!(error, ZefirError::Constraint(_)),
                 "mvcc {mvcc}: {sql}: {error}"
             );
         };
@@ -8683,7 +8685,7 @@ fn typer_reads_engine_order_keys_in_each_journal_mode() {
         let constraint = |sql: &str| {
             let error = typed_error(&conn, sql);
             assert!(
-                matches!(error, LimboError::Constraint(_)),
+                matches!(error, ZefirError::Constraint(_)),
                 "mvcc {mvcc}: {sql}: {error}"
             );
         };
@@ -8842,7 +8844,7 @@ fn typer_refuses_index_keys_that_the_engine_cannot_compare() {
         "INSERT INTO k VALUES (3, 'y', 6)",
     ] {
         let error = typed_error(&conn, sql);
-        assert!(matches!(error, LimboError::Constraint(_)), "{sql}: {error}");
+        assert!(matches!(error, ZefirError::Constraint(_)), "{sql}: {error}");
     }
     assert_eq!(
         typed_rows(&conn, "PRAGMA integrity_check"),
@@ -8872,7 +8874,7 @@ fn typer_decides_the_type_of_an_expression_key() {
         let constraint = |conn: &Arc<Connection>, sql: &str| {
             let error = typed_error(conn, sql);
             assert!(
-                matches!(error, LimboError::Constraint(_)),
+                matches!(error, ZefirError::Constraint(_)),
                 "mvcc {mvcc}: {sql}: {error}"
             );
         };
@@ -9020,7 +9022,7 @@ fn typer_decides_which_primary_key_is_the_row_id() {
             );
             let error = typed_error(&conn, &format!("INSERT INTO {table} VALUES (2, 'again')"));
             assert!(
-                matches!(error, LimboError::Constraint(_)),
+                matches!(error, ZefirError::Constraint(_)),
                 "mvcc {mvcc}: {table}: {error}"
             );
         }
@@ -9126,7 +9128,7 @@ fn dialect_that_generates_no_keys_refuses_a_null_rowid_key() {
         let refused = |conn: &Arc<Connection>, sql: &str, message: &str| {
             let error = typed_error(conn, sql);
             assert!(
-                matches!(&error, LimboError::Constraint(text) if text.contains(message)),
+                matches!(&error, ZefirError::Constraint(text) if text.contains(message)),
                 "mvcc {mvcc}: {sql}: {error}"
             );
         };
@@ -9561,7 +9563,7 @@ fn typer_does_not_get_the_update_of_sqlite_schema_of_alter_table() {
     };
     let (dialect, db) = open(crate::common::TempDatabase::builder());
     let path = db.path.clone();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER, b TEXT)").unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'x'), (2, 'Y')")
         .unwrap();
@@ -9610,7 +9612,7 @@ fn typer_does_not_get_the_update_of_sqlite_schema_of_alter_table() {
     drop(db);
 
     let (_dialect, db) = open(crate::common::TempDatabase::builder().with_db_path(&path));
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_eq!(typed_rows(&conn, "SELECT a, c, d FROM u ORDER BY a"), rows);
     assert_eq!(typed_rows(&conn, "SELECT c FROM v"), ["'x'", "'Y'", "'z'"]);
     // The typer types the new column. `%` joins the digits of its operands.
@@ -9621,43 +9623,43 @@ fn typer_does_not_get_the_update_of_sqlite_schema_of_alter_table() {
 /// table `w` can only be built when the state is loaded.
 struct DialectWithAStateTable;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for DialectWithAStateTable {
     fn name(&self) -> &'static str {
         "state-table-test"
     }
 
-    fn catalog(&self) -> &dyn turso_core::Catalog {
+    fn catalog(&self) -> &dyn zefirdb_core::Catalog {
         &CatalogWithAStateTable
     }
 
     fn parse_table_sql(
         &self,
-        schema: &turso_core::schema::Schema,
+        schema: &zefirdb_core::schema::Schema,
         sql: &str,
         root_page: i64,
     ) -> Result<BTreeTable> {
         if sql.starts_with("CREATE TABLE w ") && schema.dialect_schema.is_none() {
-            return Err(LimboError::InternalError(
+            return Err(ZefirError::InternalError(
                 "w is built before the state".into(),
             ));
         }
-        turso_sqlite::SqliteDialect.parse_table_sql(schema, sql, root_page)
+        zefirdb_sqlite::SqliteDialect.parse_table_sql(schema, sql, root_page)
     }
 }
 
 /// The catalog of [`DialectWithAStateTable`]. It stores what SQLite's stores.
 struct CatalogWithAStateTable;
 
-#[turso_macros::delegate(to = turso_core::SqliteCatalog)]
-impl turso_core::Catalog for CatalogWithAStateTable {
+#[zefirdb_macros::delegate(to = zefirdb_core::SqliteCatalog)]
+impl zefirdb_core::Catalog for CatalogWithAStateTable {
     fn state_tables(&self) -> &'static [&'static str] {
         &["st"]
     }
 
     fn apply_state_rows(
         &self,
-        schema: &mut turso_core::schema::Schema,
+        schema: &mut zefirdb_core::schema::Schema,
         rows: &[SchemaStateRow],
     ) -> Result<()> {
         assert!(rows.iter().all(|row| row.table == "st"));
@@ -9686,7 +9688,7 @@ fn a_load_gives_the_state_rows_to_the_dialect_before_it_builds_other_tables() {
     };
     let db = open(crate::common::TempDatabase::builder());
     let path = db.path.clone();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE w (x)").unwrap();
     conn.execute("CREATE INDEX wi ON w (x)").unwrap();
     conn.execute("CREATE TABLE st (x)").unwrap();
@@ -9700,7 +9702,7 @@ fn a_load_gives_the_state_rows_to_the_dialect_before_it_builds_other_tables() {
     drop(db);
 
     let db = open(crate::common::TempDatabase::builder().with_db_path(&path));
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_eq!(state_of(&conn), 2);
     let mut stmt = conn.prepare("SELECT x FROM w WHERE x = 7").unwrap();
     assert_eq!(
@@ -9723,7 +9725,7 @@ fn typer_does_not_get_the_statements_of_the_engine() {
     };
     let (dialect, db) = open(crate::common::TempDatabase::builder());
     let path = db.path.clone();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_eq!(dialect.take_log(), [""; 0], "a new file");
     conn.execute("CREATE TABLE t (a INTEGER UNIQUE, b TEXT)")
         .unwrap();
@@ -9735,7 +9737,7 @@ fn typer_does_not_get_the_statements_of_the_engine() {
 
     // The rows are in the logical log, so the open reads `sqlite_schema` to replay it.
     let (dialect, db) = open(crate::common::TempDatabase::builder().with_db_path(&path));
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_eq!(dialect.take_log(), [""; 0], "a file that is opened again");
     assert_eq!(
         typed_rows(&conn, "SELECT a, b FROM t WHERE a = 2"),
@@ -9753,16 +9755,16 @@ fn typer_does_not_get_the_statements_of_the_engine() {
 #[derive(Default)]
 struct AssignsNewDialect(typing::TypingDialect);
 
-#[turso_macros::delegate(to = self.0)]
+#[zefirdb_macros::delegate(to = self.0)]
 impl Dialect for AssignsNewDialect {
     fn compile_trigger_body(
         &self,
-        trigger: &turso_core::schema::Trigger,
-        builder: &mut turso_core::trigger_body::TriggerBodyBuilder<'_>,
+        trigger: &zefirdb_core::schema::Trigger,
+        builder: &mut zefirdb_core::trigger_body::TriggerBodyBuilder<'_>,
     ) -> Result<()> {
         SqliteDialect.compile_trigger_body(trigger, builder)?;
         builder.append_new_row_assignment(
-            &turso_core::ast::Name::exact("a".to_string()),
+            &zefirdb_core::ast::Name::exact("a".to_string()),
             text_literal_7(),
         )
     }
@@ -9770,14 +9772,14 @@ impl Dialect for AssignsNewDialect {
 
 /// The expression `'7'`, a text literal.
 fn text_literal_7() -> Expr {
-    let mut parser = turso_parser::parser::Parser::new(b"SELECT '7'");
+    let mut parser = zefirdb_parser::parser::Parser::new(b"SELECT '7'");
     let Some(Cmd::Stmt(Stmt::Select(select))) = parser.next_cmd().unwrap() else {
         panic!("a SELECT parses to a SELECT");
     };
-    let turso_core::ast::OneSelect::Select { mut columns, .. } = select.body.select else {
+    let zefirdb_core::ast::OneSelect::Select { mut columns, .. } = select.body.select else {
         panic!("a plain SELECT");
     };
-    let turso_core::ast::ResultColumn::Expr(expr, _) = columns.remove(0) else {
+    let zefirdb_core::ast::ResultColumn::Expr(expr, _) = columns.remove(0) else {
         panic!("an expression column");
     };
     *expr
@@ -9821,7 +9823,7 @@ fn typed_before_update_trigger_sets_new() {
     assert_eq!(typed_rows(&conn, "SELECT b FROM t WHERE a = 1"), [""; 0]);
 }
 
-/// Each statement gives the same rows when its operators are [turso_core::ast::Unresolved]
+/// Each statement gives the same rows when its operators are [zefirdb_core::ast::Unresolved]
 /// nodes, as a PostgreSQL parser writes them, and when they are SQLite's `Expr::Binary` nodes.
 #[test]
 fn unresolved_operators_give_the_rows_of_binary_operators() {
@@ -9887,12 +9889,12 @@ fn unresolved_operators_give_the_rows_of_binary_operators() {
 }
 
 /// The typed test dialect. Its parser writes each operator of a SELECT that the typer has as an
-/// [turso_core::ast::Unresolved::Operator], also in subqueries.
+/// [zefirdb_core::ast::Unresolved::Operator], also in subqueries.
 struct UnresolvedOperatorsDialect {
     inner: typing::TypingDialect,
 }
 
-#[turso_macros::delegate(to = self.inner)]
+#[zefirdb_macros::delegate(to = self.inner)]
 impl Dialect for UnresolvedOperatorsDialect {
     fn parse(&self, sql: &str) -> Result<(Option<Cmd>, usize)> {
         let (mut cmd, offset) = self.inner.parse(sql)?;
@@ -9903,9 +9905,9 @@ impl Dialect for UnresolvedOperatorsDialect {
     }
 }
 
-fn unresolve_operators(select: &mut turso_core::ast::Select) -> Result<()> {
-    use turso_core::ast::{OperatorName, Unresolved};
-    turso_core::rewrite_select_expressions(select, &mut |node| {
+fn unresolve_operators(select: &mut zefirdb_core::ast::Select) -> Result<()> {
+    use zefirdb_core::ast::{OperatorName, Unresolved};
+    zefirdb_core::rewrite_select_expressions(select, &mut |node| {
         match node {
             // AND, OR and IS are not operators in PostgreSQL, so they stay binary nodes.
             Expr::Binary(_, operator, _) => {

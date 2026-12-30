@@ -149,7 +149,7 @@ expect {
 # Expression index CAST(col AS TEXT) with numeric literal WHERE clause.
 # The index stores TEXT values; a numeric comparison literal must be
 # coerced to TEXT before the index lookup. SQLite returns the row for
-# both scan and indexed paths; Turso must match.
+# both scan and indexed paths; ZefirDB must match.
 test cast-expr-index-numeric-literal-lookup {
     CREATE TABLE t7 (id INTEGER PRIMARY KEY, v REAL);
     INSERT INTO t7 VALUES (1, -22.51);

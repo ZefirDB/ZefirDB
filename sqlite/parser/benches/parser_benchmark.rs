@@ -6,9 +6,9 @@ use codspeed_criterion_compat::{
     black_box, criterion_group, criterion_main, BenchmarkId, Criterion,
 };
 
-use turso_parser::{lexer::Lexer, parser::Parser};
+use zefirdb_parser::{lexer::Lexer, parser::Parser};
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_parser(criterion: &mut Criterion) {
     let queries = [
         "SELECT 1",
@@ -20,7 +20,7 @@ fn bench_parser(criterion: &mut Criterion) {
         let mut group = criterion.benchmark_group(format!("Parser `{query}`"));
         let qb = query.as_bytes();
 
-        group.bench_function(BenchmarkId::new("limbo_parser_query", ""), |b| {
+        group.bench_function(BenchmarkId::new("zefirdb_parser_query", ""), |b| {
             b.iter(|| Parser::new(black_box(qb)).next().unwrap());
         });
 
@@ -28,7 +28,7 @@ fn bench_parser(criterion: &mut Criterion) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_parser_insert_batch(criterion: &mut Criterion) {
     for batch_size in [1, 10, 100] {
         let mut values = String::from("INSERT INTO test VALUES ");
@@ -42,7 +42,7 @@ fn bench_parser_insert_batch(criterion: &mut Criterion) {
         let mut group = criterion.benchmark_group(format!("Parser insert batch `{values}`"));
         let qb = values.as_bytes();
 
-        group.bench_function(BenchmarkId::new("limbo_parser_insert_batch", ""), |b| {
+        group.bench_function(BenchmarkId::new("zefirdb_parser_insert_batch", ""), |b| {
             b.iter(|| Parser::new(black_box(qb)).next().unwrap());
         });
 
@@ -50,7 +50,7 @@ fn bench_parser_insert_batch(criterion: &mut Criterion) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_lexer(criterion: &mut Criterion) {
     let queries = [
         "SELECT 1",
@@ -62,7 +62,7 @@ fn bench_lexer(criterion: &mut Criterion) {
         let mut group = criterion.benchmark_group(format!("Lexer `{query}`"));
         let qb = query.as_bytes();
 
-        group.bench_function(BenchmarkId::new("limbo_lexer_query", ""), |b| {
+        group.bench_function(BenchmarkId::new("zefirdb_lexer_query", ""), |b| {
             b.iter(|| {
                 for token in Lexer::new(black_box(qb)) {
                     token.unwrap();

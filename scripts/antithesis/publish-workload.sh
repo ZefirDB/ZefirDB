@@ -4,7 +4,7 @@ set -e
 
 export DOCKER_REPO_URL=$ANTITHESIS_DOCKER_REPO
 
-export IMAGE_NAME=limbo-workload
+export IMAGE_NAME=zefirdb-workload
 
 export DOCKER_IMAGE_VERSION=antithesis-latest
 

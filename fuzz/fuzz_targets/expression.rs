@@ -4,8 +4,8 @@ use std::{error::Error, num::NonZero, sync::Arc};
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::{fuzz_target, Corpus};
-use turso_core::{ConnectOpts, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
 macro_rules! str_enum {
     ($vis:vis enum $name:ident { $($variant:ident => $value:literal),*, }) => {
@@ -72,14 +72,14 @@ enum Value {
     Blob(Vec<u8>),
 }
 
-impl From<Value> for turso_core::Value {
-    fn from(value: Value) -> turso_core::Value {
+impl From<Value> for zefirdb_core::Value {
+    fn from(value: Value) -> zefirdb_core::Value {
         match value {
-            Value::Null => turso_core::Value::Null,
-            Value::Integer(v) => turso_core::Value::from_i64(v),
-            Value::Real(v) => turso_core::Value::from_f64(v),
-            Value::Text(v) => turso_core::Value::from_text(v),
-            Value::Blob(v) => turso_core::Value::from_blob(v.to_owned()),
+            Value::Null => zefirdb_core::Value::Null,
+            Value::Integer(v) => zefirdb_core::Value::from_i64(v),
+            Value::Real(v) => zefirdb_core::Value::from_f64(v),
+            Value::Text(v) => zefirdb_core::Value::from_text(v),
+            Value::Blob(v) => zefirdb_core::Value::from_blob(v.to_owned()),
         }
     }
 }
@@ -251,7 +251,7 @@ fn do_fuzz(expr: Expr) -> Result<Corpus, Box<dyn Error>> {
     let expr = expr.lower();
     let sql = format!("SELECT {}", expr.query);
 
-    // FIX: `turso_core::translate::expr::translate_expr` causes a overflow if this is any higher.
+    // FIX: `zefirdb_core::translate::expr::translate_expr` causes a overflow if this is any higher.
     if expr.depth > 100 {
         return Ok(Corpus::Reject);
     }
@@ -266,8 +266,9 @@ fn do_fuzz(expr: Expr) -> Result<Corpus, Box<dyn Error>> {
     };
 
     let found = 'value: {
-        let io = Arc::new(turso_core::MemoryIO::new());
-        let db = turso_core::Database::open_file(io.clone(), ":memory:", Arc::new(SqliteDialect))?;
+        let io = Arc::new(zefirdb_core::MemoryIO::new());
+        let db =
+            zefirdb_core::Database::open_file(io.clone(), ":memory:", Arc::new(SqliteDialect))?;
         let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
 
         let mut stmt = conn.prepare(sql)?;
@@ -275,7 +276,7 @@ fn do_fuzz(expr: Expr) -> Result<Corpus, Box<dyn Error>> {
             stmt.bind_at(NonZero::new(idx + 1).unwrap(), value.clone().into())?;
         }
         loop {
-            use turso_core::StepResult;
+            use zefirdb_core::StepResult;
             match stmt.step()? {
                 StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => {
                     stmt.get_pager().io.step()?
@@ -291,7 +292,7 @@ fn do_fuzz(expr: Expr) -> Result<Corpus, Box<dyn Error>> {
     };
 
     assert_eq!(
-        turso_core::Value::from(Value::from(expected.clone())),
+        zefirdb_core::Value::from(Value::from(expected.clone())),
         found.clone(),
         "with expression {:?}",
         expr,

@@ -47,7 +47,7 @@
 //! A build with debug assertions has a hash table budget of 32 KiB, so the
 //! benchmark needs a build without them, such as `cargo bench`.
 //!
-//! Run:  cargo bench -p turso_benches --bench hash_join_sql_benchmark --features bench
+//! Run:  cargo bench -p zefirdb_benches --bench hash_join_sql_benchmark --features bench
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{criterion_group, criterion_main, Criterion, SamplingMode};
@@ -56,8 +56,8 @@ use criterion::{criterion_group, criterion_main, Criterion, SamplingMode};
 use codspeed_criterion_compat::{criterion_group, criterion_main, Criterion, SamplingMode};
 
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement};
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -134,7 +134,7 @@ const CASES: &[Case] = &[
     },
 ];
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_hash_sql(c: &mut Criterion) {
     assert!(
         !cfg!(debug_assertions),
@@ -219,7 +219,7 @@ fn result_row(stmt: &mut Statement) -> Vec<i64> {
         rows.push(
             (0..num_columns)
                 .map(|i| row.get::<i64>(i))
-                .collect::<turso_core::Result<Vec<_>>>()?,
+                .collect::<zefirdb_core::Result<Vec<_>>>()?,
         );
         Ok(())
     })

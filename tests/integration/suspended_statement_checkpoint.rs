@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use turso_core::{
-    ConnectOpts, Connection, Database, LimboError, MemoryYieldIO, SessionRole, StepResult, IO,
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, MemoryYieldIO, SessionRole, StepResult, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 fn open_conn(io: Arc<MemoryYieldIO>, path: &str) -> Arc<Connection> {
     Database::open_file(io, path, Arc::new(SqliteDialect))
@@ -78,7 +78,7 @@ fn test_wal_checkpoint_with_suspended_write_statement_keeps_statement_resumable(
             .run_collect_rows()
             .expect_err("checkpoint must reject a concurrent statement");
         assert!(
-            matches!(err, LimboError::StatementsInProgress(_)),
+            matches!(err, ZefirError::StatementsInProgress(_)),
             "unexpected checkpoint error: {err:?}"
         );
 
@@ -152,7 +152,7 @@ fn test_checkpoint_rejected_while_parked_statement_holds_pragma_helper() {
         .run_collect_rows()
         .expect_err("checkpoint must reject the parked SELECT");
     assert!(
-        matches!(err, LimboError::StatementsInProgress(_)),
+        matches!(err, ZefirError::StatementsInProgress(_)),
         "unexpected checkpoint error: {err:?}"
     );
 
@@ -179,7 +179,7 @@ fn test_open_blob_handle_does_not_block_explicit_checkpoints() {
     // A blob handle keeps a Root statement parked at its row until close.
     // That must not count as "a statement in progress" for explicit
     // checkpoints (SQLite checkpoints fine with open blob handles).
-    use turso_core::CheckpointMode;
+    use zefirdb_core::CheckpointMode;
     let io = Arc::new(MemoryYieldIO::new());
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("blob-checkpoint.db");
@@ -211,7 +211,7 @@ fn test_open_blob_handle_does_not_block_explicit_checkpoints() {
     match blob.read(4, &mut buf) {
         Ok(()) => assert_eq!(buf, [0x44, 0x55, 0x66, 0x77]),
         Err(err) => assert!(
-            matches!(err, LimboError::BlobHandleExpired),
+            matches!(err, ZefirError::BlobHandleExpired),
             "unexpected blob read error: {err:?}"
         ),
     }
@@ -255,7 +255,7 @@ fn test_suspended_wal_checkpoint_rejects_new_statement() {
         .step()
         .expect_err("suspended checkpoint must reject a new statement");
     assert!(
-        matches!(err, LimboError::StatementsInProgress(_)),
+        matches!(err, ZefirError::StatementsInProgress(_)),
         "unexpected INSERT error: {err:?}"
     );
     drop(insert);
@@ -277,7 +277,7 @@ fn test_suspended_wal_checkpoint_rejects_new_statement() {
 
 #[test]
 fn test_checkpoint_api_rejects_suspended_statement_and_keeps_it_resumable() {
-    use turso_core::CheckpointMode;
+    use zefirdb_core::CheckpointMode;
     for target_io in 1..=512 {
         let io = Arc::new(MemoryYieldIO::new());
         let temp_dir = tempfile::TempDir::new().unwrap();
@@ -324,7 +324,7 @@ fn test_checkpoint_api_rejects_suspended_statement_and_keeps_it_resumable() {
             })
             .expect_err("Connection::checkpoint must reject a suspended statement");
         assert!(
-            matches!(err, LimboError::StatementsInProgress(_)),
+            matches!(err, ZefirError::StatementsInProgress(_)),
             "unexpected checkpoint error: {err:?}"
         );
 

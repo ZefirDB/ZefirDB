@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Measure Turso FTS query-phase peak heap with dhat")
+    parser = argparse.ArgumentParser(description="Measure ZefirDB FTS query-phase peak heap with dhat")
     parser.add_argument("output", type=Path)
     parser.add_argument("--documents", type=int, default=10000)
     parser.add_argument("--connections", type=int, nargs="+", default=[1, 2, 4, 8, 16, 32])
@@ -124,7 +124,7 @@ def measurement(report, queries_per_connection, run, profile):
         raise ValueError("inconsistent heap measurements")
     return dict(
         benchmark="memory",
-        engine="turso",
+        engine="zefirdb",
         mode=report["mode"],
         state=report["state"],
         documents=documents,

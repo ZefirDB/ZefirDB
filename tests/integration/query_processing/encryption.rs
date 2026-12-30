@@ -5,11 +5,11 @@ use crate::common::{
 use asserting::prelude::*;
 use rand::{rng, RngCore};
 use std::sync::Arc;
-use turso_core::{
+use zefirdb_core::{
     CompletionError, ConnectOpts, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, IOResult,
-    LimboError, OpenFlags, OpenOptions, PlatformIO, Row, SessionRole, IO,
+    OpenFlags, OpenOptions, PlatformIO, Row, SessionRole, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 const ENABLE_ENCRYPTION: bool = true;
 
@@ -40,7 +40,7 @@ fn attach_encryption_matrix() -> anyhow::Result<()> {
                 let attached_path = directory.path().join("attached.db");
                 let disk: Arc<dyn IO> = Arc::new(PlatformIO::new()?);
                 let main_io: Arc<dyn IO> = if main_memory {
-                    Arc::new(turso_core::MemoryIO::new())
+                    Arc::new(zefirdb_core::MemoryIO::new())
                 } else {
                     disk.clone()
                 };
@@ -255,7 +255,7 @@ fn invalid_encryption_options_are_rejected_before_creating_a_file() -> anyhow::R
             path.display(),
             hexkey.replace(' ', "%20")
         );
-        let error = match turso_core::Connection::from_uri(
+        let error = match zefirdb_core::Connection::from_uri(
             &uri,
             DatabaseOpts::new().with_encryption(ENABLE_ENCRYPTION),
             Arc::new(SqliteDialect),
@@ -268,18 +268,19 @@ fn invalid_encryption_options_are_rejected_before_creating_a_file() -> anyhow::R
 
         // The SDK kit, which most bindings use, opens the file before it calls core.
         let path = directory.path().join(format!("sdk-kit-{index}.db"));
-        let database =
-            turso_sdk_kit::rsapi::TursoDatabase::new(turso_sdk_kit::rsapi::TursoDatabaseConfig {
+        let database = zefirdb_sdk_kit::rsapi::ZefirDatabase::new(
+            zefirdb_sdk_kit::rsapi::ZefirDatabaseConfig {
                 path: path.to_str().unwrap().to_string(),
                 experimental_features: Some("encryption".to_string()),
                 async_io: false,
                 encryption: Some(encryption),
-                vfs: turso_sdk_kit::IoBackend::Default,
+                vfs: zefirdb_sdk_kit::IoBackend::Default,
                 io: None,
                 db_file: None,
                 page_codec: None,
                 open_flags: OpenFlags::default(),
-            });
+            },
+        );
         let error = match database.open() {
             Ok(_) => panic!("the SDK kit accepted cipher {cipher:?} with key {hexkey:?}"),
             Err(error) => error.to_string(),
@@ -316,7 +317,7 @@ fn authenticated_wal_import_preserves_target_encryption() -> anyhow::Result<()> 
         let source = TempDatabaseBuilder::new()
             .with_encryption(cipher, KEY_A)
             .build();
-        let writer = source.connect_limbo();
+        let writer = source.connect_zefirdb();
         writer.execute("CREATE TABLE secrets(value TEXT)")?;
         writer.execute("INSERT INTO secrets VALUES ('imported secret')")?;
         let directory = tempfile::tempdir()?;
@@ -332,7 +333,7 @@ fn authenticated_wal_import_preserves_target_encryption() -> anyhow::Result<()> 
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         )?;
         importer.execute("CREATE TABLE old(value)")?;
-        importer.checkpoint(turso_core::CheckpointMode::Truncate {
+        importer.checkpoint(zefirdb_core::CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         })?;
         importer.wal_insert_begin()?;
@@ -407,7 +408,7 @@ fn synchronous_connect_keeps_statistics_read_failures_best_effort() -> anyhow::R
     owner.execute("ANALYZE")?;
     let roots: Vec<(i64,)> =
         owner.exec_rows("SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_stat1'");
-    owner.checkpoint(turso_core::CheckpointMode::Truncate {
+    owner.checkpoint(zefirdb_core::CheckpointMode::Truncate {
         upper_bound_inclusive: None,
     })?;
     let offset = (roots[0].0 as u64 - 1) * owner.get_page_size().get() as u64;
@@ -429,24 +430,24 @@ struct ConnectFaultIo {
     inner: Arc<crate::queued_io::QueuedIo>,
     fail_read_offset: std::sync::atomic::AtomicU64,
 }
-#[turso_macros::delegate(to = *self.inner)]
-impl turso_core::Clock for ConnectFaultIo {}
+#[zefirdb_macros::delegate(to = *self.inner)]
+impl zefirdb_core::Clock for ConnectFaultIo {}
 impl IO for ConnectFaultIo {
     fn open_file(
         &self,
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn turso_core::File>> {
+    ) -> zefirdb_core::Result<Arc<dyn zefirdb_core::File>> {
         self.inner.open_file(path, flags, direct)
     }
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         let offset = self
             .fail_read_offset
             .load(std::sync::atomic::Ordering::SeqCst);
@@ -526,7 +527,7 @@ fn cached_plaintext_open_with_key_reports_plaintext_database() {
     assert!(
         matches!(
             err,
-            LimboError::InvalidArgument(ref message)
+            ZefirError::InvalidArgument(ref message)
                 if message == "database is already open without encryption"
         ),
         "{err}"
@@ -554,7 +555,7 @@ fn run_non_4k_page_size_encryption_test(
     let db_path = tmp_db.path.clone();
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         if enable_mvcc {
             run_query(tmp_db, &conn, "PRAGMA journal_mode = 'mvcc';")?;
         }
@@ -585,7 +586,7 @@ fn run_non_4k_page_size_encryption_test(
             "file:{}?cipher=aegis256&hexkey=b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327",
             db_path.to_str().unwrap()
         );
-        let (_io, conn) = turso_core::Connection::from_uri(
+        let (_io, conn) = zefirdb_core::Connection::from_uri(
             &uri,
             DatabaseOpts::new().with_encryption(ENABLE_ENCRYPTION),
             Arc::new(SqliteDialect),
@@ -609,7 +610,7 @@ fn run_corruption_associated_data_bytes_test(
     let db_path = tmp_db.path.clone();
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         if enable_mvcc {
             run_query(tmp_db, &conn, "PRAGMA journal_mode = 'mvcc';")?;
         }
@@ -662,7 +663,7 @@ fn run_corruption_associated_data_bytes_test(
         );
 
         assert!(
-            turso_core::Connection::from_uri(
+            zefirdb_core::Connection::from_uri(
                 &uri,
                 DatabaseOpts::new().with_encryption(true),
                 Arc::new(SqliteDialect)
@@ -676,7 +677,7 @@ fn run_corruption_associated_data_bytes_test(
 }
 
 // TODO: mvcc does not error here
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let tmp_db = encrypted_fixture(&tmp_db, 4096);
     let _ = env_logger::try_init();
@@ -684,7 +685,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let opts = tmp_db.db_opts;
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -711,7 +712,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
             "file:{}?cipher=aegis256&hexkey=b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327",
             db_path.to_str().unwrap()
         );
-        let (_io, conn) = turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
+        let (_io, conn) = zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
         let mut row_count = 0;
         run_query_on_row(&tmp_db, &conn, "SELECT * FROM test", |row: &Row| {
             assert_eq!(row.get::<i64>(0).unwrap(), 1);
@@ -726,7 +727,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
             "file:{}?cipher=aegis256&hexkey=b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327",
             db_path.to_str().unwrap()
         );
-        let (_io, conn) = turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
+        let (_io, conn) = zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
         run_query(
             &tmp_db,
             &conn,
@@ -740,7 +741,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
             "file:{}?cipher=aegis256&hexkey=b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327",
             db_path.to_str().unwrap()
         );
-        let (_io, conn) = turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
+        let (_io, conn) = zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
         run_query(
             &tmp_db,
             &conn,
@@ -763,8 +764,8 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
             db_path.to_str().unwrap()
         );
         assert!(matches!(
-            turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)),
-            Err(LimboError::CompletionError(
+            zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)),
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ));
@@ -775,7 +776,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
         // `from_uri` returns a connection handle that is not Debug, so the
         // result cannot go through `assert_that!`.
         assert!(
-            turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)).is_err(),
+            zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)).is_err(),
             "opening an encrypted database without a hexkey in the URI must fail"
         );
     }
@@ -785,7 +786,7 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
             db_path.to_str().unwrap()
         );
         assert!(
-            turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)).is_err(),
+            zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)).is_err(),
             "opening an encrypted database without a cipher in the URI must fail"
         );
     }
@@ -793,26 +794,26 @@ fn test_per_page_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
         // test connecting to encrypted db without using URI.
         assert!(tmp_db
             .db
-            .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+            .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
             .is_err());
     }
 
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_non_4k_page_size_encryption(tmp_db: TempDatabase) -> anyhow::Result<()> {
     run_non_4k_page_size_encryption_test(&tmp_db, false)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_non_4k_page_size_encryption_mvcc(tmp_db: TempDatabase) -> anyhow::Result<()> {
     run_non_4k_page_size_encryption_test(&tmp_db, true)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_rejects_late_encryption_pragmas(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     run_query(&tmp_db, &conn, "PRAGMA journal_mode = 'mvcc';")?;
 
     assert!(Database::open(
@@ -873,7 +874,7 @@ fn test_mvcc_rejects_late_encryption_pragmas(tmp_db: TempDatabase) -> anyhow::Re
     )?;
     do_flush(&conn, &tmp_db)?;
 
-    let reopened = tmp_db.connect_limbo();
+    let reopened = tmp_db.connect_zefirdb();
     let mut row_count = 0;
     run_query_on_row(&tmp_db, &reopened, "SELECT value FROM test", |row: &Row| {
         assert_eq!(row.get::<String>(0).unwrap(), "still plaintext");
@@ -885,8 +886,8 @@ fn test_mvcc_rejects_late_encryption_pragmas(tmp_db: TempDatabase) -> anyhow::Re
 }
 
 // TODO: mvcc for some reason does not error on corruption here
-#[turso_macros::test]
-fn test_corruption_turso_magic_bytes(tmp_db: TempDatabase) -> anyhow::Result<()> {
+#[zefirdb_macros::test]
+fn test_corruption_zefirdb_magic_bytes(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let tmp_db = encrypted_fixture(&tmp_db, 4096);
     let _ = env_logger::try_init();
     let db_path = tmp_db.path.clone();
@@ -894,7 +895,7 @@ fn test_corruption_turso_magic_bytes(tmp_db: TempDatabase) -> anyhow::Result<()>
     let opts = tmp_db.db_opts;
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -928,8 +929,8 @@ fn test_corruption_turso_magic_bytes(tmp_db: TempDatabase) -> anyhow::Result<()>
         );
 
         assert!(matches!(
-            turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)),
-            Err(LimboError::CompletionError(
+            zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect)),
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ));
@@ -938,18 +939,18 @@ fn test_corruption_turso_magic_bytes(tmp_db: TempDatabase) -> anyhow::Result<()>
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_corruption_associated_data_bytes(tmp_db: TempDatabase) -> anyhow::Result<()> {
     run_corruption_associated_data_bytes_test(&tmp_db, false)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_corruption_associated_data_bytes_mvcc(tmp_db: TempDatabase) -> anyhow::Result<()> {
     run_corruption_associated_data_bytes_test(&tmp_db, true)
 }
 
-#[turso_macros::test(mvcc)]
-fn test_turso_header_structure(db: TempDatabase) -> anyhow::Result<()> {
+#[zefirdb_macros::test(mvcc)]
+fn test_zefirdb_header_structure(db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
     let verify_header =
@@ -1044,7 +1045,7 @@ fn test_turso_header_structure(db: TempDatabase) -> anyhow::Result<()> {
         let db_path = tmp_db.path.clone();
 
         {
-            let conn = tmp_db.connect_limbo();
+            let conn = tmp_db.connect_zefirdb();
             run_query(
                 &tmp_db,
                 &conn,
@@ -1067,7 +1068,7 @@ fn test_turso_header_structure(db: TempDatabase) -> anyhow::Result<()> {
 ///
 /// This test ensures that opening with wrong encryption key (or no key) fails even after
 /// the database has been opened with the correct key (which populates the cache).
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
@@ -1100,10 +1101,10 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
     // step 1: Create encrypted database with correct key
     {
         let correct_encryption_key =
-            turso_core::EncryptionKey::from_hex_string(correct_key).unwrap();
+            zefirdb_core::EncryptionKey::from_hex_string(correct_key).unwrap();
 
         let conn = main_db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(correct_encryption_key)),
         )?;
 
@@ -1118,7 +1119,7 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
     // Step 2: re-open with correct key (this uses the DATABASE_MANAGER cache)
     {
         let correct_encryption_key =
-            turso_core::EncryptionKey::from_hex_string(correct_key).unwrap();
+            zefirdb_core::EncryptionKey::from_hex_string(correct_key).unwrap();
 
         let db = Database::open_file_with_flags(
             io.clone(),
@@ -1130,7 +1131,7 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
         )?;
 
         let conn = db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(correct_encryption_key)),
         )?;
 
@@ -1139,17 +1140,17 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
         if let Some(mut rows) = rows {
             loop {
                 match rows.step()? {
-                    turso_core::StepResult::Row => {
+                    zefirdb_core::StepResult::Row => {
                         let row = rows.row().unwrap();
                         assert_eq!(row.get::<String>(1).unwrap(), "top secret");
                         row_count += 1;
                     }
-                    turso_core::StepResult::Done => break,
-                    turso_core::StepResult::Interrupt => break,
-                    turso_core::StepResult::Busy
-                    | turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => continue,
+                    zefirdb_core::StepResult::Done => break,
+                    zefirdb_core::StepResult::Interrupt => break,
+                    zefirdb_core::StepResult::Busy
+                    | zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => continue,
                 }
             }
         }
@@ -1172,7 +1173,7 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
 
         assert!(matches!(
             result,
-            Err(LimboError::CompletionError(
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ));
@@ -1199,7 +1200,7 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
     // Step 5: verify correct key still works after wrong key attempt
     {
         let correct_encryption_key =
-            turso_core::EncryptionKey::from_hex_string(correct_key).unwrap();
+            zefirdb_core::EncryptionKey::from_hex_string(correct_key).unwrap();
 
         let db = Database::open_file_with_flags(
             io.clone(),
@@ -1211,7 +1212,7 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
         )?;
 
         let conn = db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(correct_encryption_key)),
         )?;
 
@@ -1220,17 +1221,17 @@ fn test_encryption_key_validation_with_cached_database(_db: TempDatabase) -> any
         if let Some(mut rows) = rows {
             loop {
                 match rows.step()? {
-                    turso_core::StepResult::Row => {
+                    zefirdb_core::StepResult::Row => {
                         let row = rows.row().unwrap();
                         assert_eq!(row.get::<String>(1).unwrap(), "top secret");
                         row_count += 1;
                     }
-                    turso_core::StepResult::Done => break,
-                    turso_core::StepResult::Interrupt => break,
-                    turso_core::StepResult::Busy
-                    | turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => continue,
+                    zefirdb_core::StepResult::Done => break,
+                    zefirdb_core::StepResult::Interrupt => break,
+                    zefirdb_core::StepResult::Busy
+                    | zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => continue,
                 }
             }
         }
@@ -1282,7 +1283,7 @@ fn create_encrypted_db(
 
     let key = EncryptionKey::from_hex_string(hexkey)?;
     let conn = db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(Some(key)),
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(Some(key)),
     )?;
 
     conn.execute(format!(
@@ -1300,15 +1301,15 @@ fn create_encrypted_db(
 }
 
 /// Helper: open a plain (unencrypted) main database with attach + encryption enabled.
-fn open_main_db() -> anyhow::Result<(TempDatabase, Arc<turso_core::Connection>)> {
+fn open_main_db() -> anyhow::Result<(TempDatabase, Arc<zefirdb_core::Connection>)> {
     let tmp_db = TempDatabase::builder()
         .with_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     Ok((tmp_db, conn))
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_attach_encrypted_database(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
@@ -1554,7 +1555,7 @@ fn test_attach_encrypted_database(_tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// Test that VACUUM INTO on an encrypted database results in a clean, unencrypted
 /// database that can be read without any encryption keys.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_unencrypts(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let tmp_db = encrypted_fixture(&tmp_db, 4096);
     use tempfile::TempDir;
@@ -1564,7 +1565,7 @@ fn test_vacuum_into_unencrypts(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
     // 1. Create an encrypted source database and insert data
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         conn.execute("CREATE TABLE secret_data (id INTEGER PRIMARY KEY, content TEXT)")?;
         conn.execute("INSERT INTO secret_data (content) VALUES ('this was encrypted')")?;
@@ -1591,7 +1592,7 @@ fn test_vacuum_into_unencrypts(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // 3. Execute VACUUM INTO using an authorized connection
     {
         let conn = tmp_db.db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(hexkey)?)),
         )?;
         conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
@@ -1600,7 +1601,7 @@ fn test_vacuum_into_unencrypts(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // 4. Prove the destination IS readable without keys (it was unencrypted)
     {
         let dest_db = TempDatabase::new_with_existent(&dest_path);
-        let dest_conn = dest_db.connect_limbo();
+        let dest_conn = dest_db.connect_zefirdb();
 
         let rows: Vec<(i64, String)> = dest_conn.exec_rows("SELECT id, content FROM secret_data");
         assert_eq!(rows.len(), 1);
@@ -1611,9 +1612,9 @@ fn test_vacuum_into_unencrypts(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // Close the source first.
     let source_path = tmp_db.path.clone();
     drop(tmp_db);
-    let source_hash = turso_dbhash::hash_database(
+    let source_hash = zefirdb_dbhash::hash_database(
         source_path.to_str().unwrap(),
-        &turso_dbhash::DbHashOptions {
+        &zefirdb_dbhash::DbHashOptions {
             encryption: Some(EncryptionOpts {
                 cipher: CIPHER_A.to_string(),
                 hexkey: hexkey.to_string(),
@@ -1809,16 +1810,16 @@ fn test_encrypted_db_with_data_then_enable_mvcc() -> anyhow::Result<()> {
     // Phase 4: dbhash reads the encrypted MVCC database and gets the same hash for `test`
     // as a plain database with the same rows. The filter leaves out the MVCC metadata table.
     let plain_db = TempDatabase::new_empty();
-    let plain_conn = plain_db.connect_limbo();
+    let plain_conn = plain_db.connect_zefirdb();
     plain_conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")?;
     plain_conn.execute("INSERT INTO test (value) VALUES ('before mvcc'), ('after mvcc')")?;
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("test".to_string()),
         ..Default::default()
     };
-    let encrypted_hash = turso_dbhash::hash_database(
+    let encrypted_hash = zefirdb_dbhash::hash_database(
         db_path_str,
-        &turso_dbhash::DbHashOptions {
+        &zefirdb_dbhash::DbHashOptions {
             encryption: enc_opts,
             ..hash_opts.clone()
         },
@@ -1832,13 +1833,13 @@ fn test_encrypted_db_with_data_then_enable_mvcc() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_non_4k_page_size_encryption_enable_mvcc_after_encryption(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let tmp_db = encrypted_fixture(&tmp_db, 8192);
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     [
         "PRAGMA journal_mode = 'mvcc';",
@@ -1863,7 +1864,7 @@ fn assert_encrypted_page_size_selected_at_open(
         .with_page_size(page_size as u32)
         .build();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b BLOB)")?;
     conn.execute("INSERT INTO t VALUES(1, randomblob(300))")?;
 
@@ -1878,7 +1879,7 @@ fn assert_encrypted_page_size_selected_at_open(
         "file:{}?cipher={cipher}&hexkey={hexkey}",
         tmp_db.path.to_str().unwrap()
     );
-    let (_io, reopened) = turso_core::Connection::from_uri(
+    let (_io, reopened) = zefirdb_core::Connection::from_uri(
         &uri,
         DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
@@ -1892,7 +1893,7 @@ fn assert_encrypted_page_size_selected_at_open(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_encrypted_page_size_selected_at_open(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
     for page_size in [512, 4096, 65536] {
@@ -1904,7 +1905,7 @@ fn test_encrypted_page_size_selected_at_open(_tmp_db: TempDatabase) -> anyhow::R
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_uri_encryption_rejects_page_size_changes(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabaseBuilder::new()
@@ -1918,7 +1919,7 @@ fn test_uri_encryption_rejects_page_size_changes(_tmp_db: TempDatabase) -> anyho
     );
 
     {
-        let (io, conn) = turso_core::Connection::from_uri(
+        let (io, conn) = zefirdb_core::Connection::from_uri(
             &uri,
             DatabaseOpts::new().with_encryption(true),
             Arc::new(SqliteDialect),
@@ -1937,7 +1938,7 @@ fn test_uri_encryption_rejects_page_size_changes(_tmp_db: TempDatabase) -> anyho
         }
     }
 
-    let (_io, reopened) = turso_core::Connection::from_uri(
+    let (_io, reopened) = zefirdb_core::Connection::from_uri(
         &uri,
         DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
@@ -1950,7 +1951,7 @@ fn test_uri_encryption_rejects_page_size_changes(_tmp_db: TempDatabase) -> anyho
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_attach_encrypted_non_4k_page_size(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
     let aux_dir = tempfile::tempdir()?;
@@ -1964,7 +1965,7 @@ fn test_fresh_attach_encrypted_non_4k_page_size(_tmp_db: TempDatabase) -> anyhow
         let main_db = TempDatabaseBuilder::new()
             .with_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
             .build();
-        let conn = main_db.connect_limbo();
+        let conn = main_db.connect_zefirdb();
         conn.execute("PRAGMA page_size = 512")?;
         conn.execute(format!("ATTACH '{aux_uri}' AS aux"))?;
         conn.execute("CREATE TABLE aux.t(a INTEGER PRIMARY KEY, b BLOB)")?;
@@ -1981,7 +1982,7 @@ fn test_fresh_attach_encrypted_non_4k_page_size(_tmp_db: TempDatabase) -> anyhow
         do_flush(&conn, &main_db)?;
     }
 
-    let (_io, aux_conn) = turso_core::Connection::from_uri(
+    let (_io, aux_conn) = zefirdb_core::Connection::from_uri(
         &aux_uri,
         DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
@@ -1994,7 +1995,7 @@ fn test_fresh_attach_encrypted_non_4k_page_size(_tmp_db: TempDatabase) -> anyhow
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_inplace_vacuum_non_4k_encryption(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabaseBuilder::new()
@@ -2003,7 +2004,7 @@ fn test_inplace_vacuum_non_4k_encryption(_tmp_db: TempDatabase) -> anyhow::Resul
         .with_page_size(512)
         .build();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB)")?;
     for i in 0..100i64 {
         conn.execute(format!("INSERT INTO t VALUES({i}, randomblob(300))"))?;
@@ -2023,7 +2024,7 @@ fn test_inplace_vacuum_non_4k_encryption(_tmp_db: TempDatabase) -> anyhow::Resul
         "file:{}?cipher={CIPHER_A}&hexkey={KEY_A}",
         tmp_db.path.to_str().unwrap()
     );
-    let (_io, reopened) = turso_core::Connection::from_uri(
+    let (_io, reopened) = zefirdb_core::Connection::from_uri(
         &uri,
         DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
@@ -2052,7 +2053,7 @@ fn test_attach_encrypted_database_without_key_is_refused() -> anyhow::Result<()>
                     }),
             )?;
             let writer = encrypted.connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
             )?;
             if mvcc {
@@ -2065,7 +2066,7 @@ fn test_attach_encrypted_database_without_key_is_refused() -> anyhow::Result<()>
                 .with_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
                 .with_mvcc(mvcc)
                 .build();
-            let conn = main.connect_limbo();
+            let conn = main.connect_zefirdb();
             assert!(conn
                 .execute(format!("ATTACH '{}' AS secret", path.display()))
                 .is_err());
@@ -2083,7 +2084,7 @@ fn test_cached_encrypted_database_validates_each_connection() -> anyhow::Result<
         let tmp = TempDatabaseBuilder::new()
             .with_encryption(CIPHER_A, KEY_A)
             .build();
-        let writer = tmp.connect_limbo();
+        let writer = tmp.connect_zefirdb();
         if mvcc {
             writer.execute("PRAGMA journal_mode = 'mvcc'")?;
         }
@@ -2112,20 +2113,20 @@ fn test_cached_encrypted_database_validates_each_connection() -> anyhow::Result<
         }))?;
         assert!(Arc::ptr_eq(&cached, &tmp.db));
         assert!(cached
-            .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+            .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
             .is_err());
         let wrong = cached.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         );
         assert!(matches!(
             wrong,
-            Err(LimboError::CompletionError(
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ));
         let reader = cached.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
         )?;
         let rows: Vec<(String,)> = reader.exec_rows("SELECT value FROM secrets");
@@ -2134,10 +2135,10 @@ fn test_cached_encrypted_database_validates_each_connection() -> anyhow::Result<
             &reader.current_schema(),
             &writer.current_schema()
         ));
-        let connect_async = |key: Option<EncryptionKey>| -> turso_core::Result<_> {
-            let mut state = turso_core::ConnectAsyncState::new();
+        let connect_async = |key: Option<EncryptionKey>| -> zefirdb_core::Result<_> {
+            let mut state = zefirdb_core::ConnectAsyncState::new();
             let options =
-                ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(key);
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(key);
             loop {
                 match cached
                     .connect_async(options.clone(), &mut state)
@@ -2157,10 +2158,12 @@ fn test_cached_encrypted_database_validates_each_connection() -> anyhow::Result<
             "file:{}?cipher={CIPHER_A}&hexkey={KEY_B}",
             tmp.path.display()
         );
-        assert!(
-            turso_core::Connection::from_uri(&wrong_uri, tmp.db_opts, Arc::new(SqliteDialect),)
-                .is_err()
-        );
+        assert!(zefirdb_core::Connection::from_uri(
+            &wrong_uri,
+            tmp.db_opts,
+            Arc::new(SqliteDialect),
+        )
+        .is_err());
     }
     Ok(())
 }
@@ -2175,7 +2178,7 @@ fn test_encrypted_database_open_in_progress_rejects_invalid_credentials() -> any
         let path_str = path.to_str().unwrap();
         let io: Arc<dyn IO> = Arc::new(QueuedIo::new_with_io(Arc::new(PlatformIO::new()?)));
         let file = io.open_file(path_str, OpenFlags::Create, true)?;
-        let storage = Arc::new(turso_core::storage::database::DatabaseFile::new(file));
+        let storage = Arc::new(zefirdb_core::storage::database::DatabaseFile::new(file));
         let base = OpenOptions::new(Arc::new(SqliteDialect))
             .storage(storage)
             .db_opts(DatabaseOpts::new().with_encryption(true));
@@ -2190,7 +2193,7 @@ fn test_encrypted_database_open_in_progress_rejects_invalid_credentials() -> any
             cipher: CIPHER_A.to_string(),
             hexkey: KEY_B.to_string(),
         });
-        let mut creator = turso_core::OpenDbAsyncState::new();
+        let mut creator = zefirdb_core::OpenDbAsyncState::new();
         loop {
             match Database::open_async(&mut creator, io.clone(), path_str, &creator_options)? {
                 IOResult::Done(_) => panic!("creator must yield before publishing the database"),
@@ -2203,7 +2206,7 @@ fn test_encrypted_database_open_in_progress_rejects_invalid_credentials() -> any
         assert_eq!(&std::fs::read(&path)?[..5], b"Turso");
 
         for options in [&base, &wrong] {
-            let mut reader = turso_core::OpenDbAsyncState::new();
+            let mut reader = zefirdb_core::OpenDbAsyncState::new();
             let IOResult::IO(pending) =
                 Database::open_async(&mut reader, io.clone(), path_str, options)?
             else {
@@ -2211,9 +2214,9 @@ fn test_encrypted_database_open_in_progress_rejects_invalid_credentials() -> any
             };
             assert!(pending.is_explicit_yield());
         }
-        let drive = |state: &mut turso_core::OpenDbAsyncState,
+        let drive = |state: &mut zefirdb_core::OpenDbAsyncState,
                      options: &OpenOptions|
-         -> turso_core::Result<Arc<Database>> {
+         -> zefirdb_core::Result<Arc<Database>> {
             loop {
                 match Database::open_async(state, io.clone(), path_str, options)
                     .map_err(|err| *err)?
@@ -2229,21 +2232,21 @@ fn test_encrypted_database_open_in_progress_rejects_invalid_credentials() -> any
             None
         };
         drop(creator);
-        assert!(drive(&mut turso_core::OpenDbAsyncState::new(), &base).is_err());
-        if let Ok(db) = drive(&mut turso_core::OpenDbAsyncState::new(), &wrong) {
+        assert!(drive(&mut zefirdb_core::OpenDbAsyncState::new(), &base).is_err());
+        if let Ok(db) = drive(&mut zefirdb_core::OpenDbAsyncState::new(), &wrong) {
             assert!(db
                 .connect(
-                    ConnectOpts::new(turso_core::SessionRole::Superuser)
+                    ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                         .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
                 )
                 .is_err());
         }
-        let db = drive(&mut turso_core::OpenDbAsyncState::new(), &encrypted)?;
+        let db = drive(&mut zefirdb_core::OpenDbAsyncState::new(), &encrypted)?;
         if let Some(owner) = owner {
             assert!(Arc::ptr_eq(&db, &owner));
         }
         let conn = db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
         )?;
         conn.execute("CREATE TABLE correct_key(value TEXT)")?;
@@ -2257,18 +2260,18 @@ fn test_new_encrypted_database_checks_keys_after_first_write() -> anyhow::Result
         .with_encryption(CIPHER_A, KEY_A)
         .with_page_size(8192)
         .build();
-    let writer = tmp.connect_limbo();
+    let writer = tmp.connect_zefirdb();
     assert!(tmp
         .db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .is_err());
     assert_wrong_key_refusal(
         tmp.db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         ),
     );
-    let reader = tmp.connect_limbo();
+    let reader = tmp.connect_zefirdb();
     assert_eq!(std::fs::metadata(&tmp.path)?.len(), 0);
     reader.execute("PRAGMA journal_mode = 'mvcc'")?;
     writer.execute("CREATE TABLE secrets(value TEXT)")?;
@@ -2278,11 +2281,11 @@ fn test_new_encrypted_database_checks_keys_after_first_write() -> anyhow::Result
     assert_eq!(u16::from_be_bytes([bytes[16], bytes[17]]), 8192);
     assert!(tmp
         .db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .is_err());
     assert_wrong_key_refusal(
         tmp.db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         ),
     );
@@ -2311,7 +2314,7 @@ fn test_first_encrypted_page_write_is_not_replaced_by_another_connection() -> an
             }),
     )?;
     let first = db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
     )?;
     let IOResult::IO(pending) = first.get_pager().maybe_allocate_page1()? else {
@@ -2320,7 +2323,7 @@ fn test_first_encrypted_page_write_is_not_replaced_by_another_connection() -> an
     pending.wait(&*io)?;
     assert_wrong_key_refusal(
         db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         ),
     );
@@ -2334,7 +2337,7 @@ fn test_first_encrypted_page_write_is_not_replaced_by_another_connection() -> an
 #[test]
 fn test_failed_encryption_setup_preserves_plaintext_database() -> anyhow::Result<()> {
     let tmp = TempDatabase::new_empty();
-    let conn = tmp.connect_limbo();
+    let conn = tmp.connect_zefirdb();
     conn.execute("CREATE TABLE data(value TEXT)")?;
     conn.execute("INSERT INTO data VALUES ('original value')")?;
     assert!(conn.pragma_update("cipher", "'aegis256'").is_err());
@@ -2363,7 +2366,7 @@ fn test_failed_initial_write_keeps_encryption_identity() -> anyhow::Result<()> {
                 }),
         )?;
         let conn = db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
         )?;
         io.fault_after(path, failure, 0);
@@ -2374,7 +2377,7 @@ fn test_failed_initial_write_keeps_encryption_identity() -> anyhow::Result<()> {
         assert_eq!(conn.get_page_size().get(), page_size);
         assert!(db
             .connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
             )
             .is_err());
@@ -2392,15 +2395,15 @@ fn test_encryption_validation_recovers_from_read_error() -> anyhow::Result<()> {
             ":memory:encryption-validation-error",
             ReadLockDatabase::options_for(KEY_A),
         )?;
-        let opts = ConnectOpts::new(turso_core::SessionRole::Superuser)
+        let opts = ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?));
         let writer = db.connect(opts.clone())?;
         writer.execute("CREATE TABLE secrets(value TEXT)")?;
         writer.execute("INSERT INTO secrets VALUES ('protected value')")?;
         io.fault_after("", QueuedIoOpKind::Pread, 0);
         if asynchronous {
-            let mut state = turso_core::ConnectAsyncState::new();
-            let result: turso_core::Result<()> = loop {
+            let mut state = zefirdb_core::ConnectAsyncState::new();
+            let result: zefirdb_core::Result<()> = loop {
                 match db.connect_async(opts.clone(), &mut state) {
                     Ok(IOResult::Done(_)) => break Ok(()),
                     Ok(IOResult::IO(pending)) => {
@@ -2441,7 +2444,7 @@ fn test_wrong_key_is_rejected_after_dropping_initial_writer() -> anyhow::Result<
             }),
     )?;
     let first = db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
     )?;
     let IOResult::IO(pending) = first.get_pager().maybe_allocate_page1()? else {
@@ -2450,11 +2453,11 @@ fn test_wrong_key_is_rejected_after_dropping_initial_writer() -> anyhow::Result<
     drop(first);
     pending.wait(&*io)?;
     assert!(db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .is_err());
     assert_wrong_key_refusal(
         db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
         ),
     );
@@ -2469,7 +2472,7 @@ fn test_wrong_key_is_rejected_after_dropping_initial_writer() -> anyhow::Result<
 fn test_wrong_key_connection_releases_its_read_lock() -> anyhow::Result<()> {
     let database = ReadLockDatabase::new("wrong-key-connection")?;
     let refused = database.db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
     );
     assert_wrong_key_refusal(refused);
@@ -2483,7 +2486,7 @@ fn test_wrong_key_connection_releases_its_read_lock_when_page_one_is_in_the_main
     let database = ReadLockDatabase::new("wrong-key-connection-main-file")?;
     database.assert_truncate_checkpoint_succeeds("before any refusal");
     let refused = database.db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
     );
     assert_wrong_key_refusal(refused);
@@ -2515,7 +2518,7 @@ fn test_wrong_key_attach_releases_its_read_lock() -> anyhow::Result<()> {
                 .with_attach(true),
         ),
     )?;
-    let main = main.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))?;
+    let main = main.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))?;
     let refused = main.execute(format!(
         "ATTACH 'file:{}?cipher=aegis256&hexkey={KEY_B}' AS aux",
         database.path
@@ -2523,7 +2526,7 @@ fn test_wrong_key_attach_releases_its_read_lock() -> anyhow::Result<()> {
     assert!(
         matches!(
             refused,
-            Err(LimboError::CompletionError(
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ),
@@ -2538,9 +2541,9 @@ fn test_missing_key_refusals_leave_no_read_lock() -> anyhow::Result<()> {
     let database = ReadLockDatabase::new("missing-key")?;
     let refused = database
         .db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser));
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser));
     assert!(
-        matches!(&refused, Err(LimboError::InvalidArgument(message)) if message.contains("requires an encryption key")),
+        matches!(&refused, Err(ZefirError::InvalidArgument(message)) if message.contains("requires an encryption key")),
         "a keyless connection must be refused: {:?}",
         refused.err()
     );
@@ -2553,7 +2556,7 @@ fn test_missing_key_refusals_leave_no_read_lock() -> anyhow::Result<()> {
                 .with_attach(true),
         ),
     )?;
-    let main = main.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))?;
+    let main = main.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))?;
     assert!(main
         .execute(format!("ATTACH '{}' AS aux", database.path))
         .is_err());
@@ -2564,22 +2567,22 @@ fn test_missing_key_refusals_leave_no_read_lock() -> anyhow::Result<()> {
 /// An encrypted WAL database (AEGIS-256, KEY_A) with one row, kept open
 /// through a valid connection.
 struct ReadLockDatabase {
-    inner: Arc<turso_core::MemoryIO>,
+    inner: Arc<zefirdb_core::MemoryIO>,
     io: Arc<crate::queued_io::QueuedIo>,
     path: String,
     db: Arc<Database>,
-    owner: Arc<turso_core::Connection>,
+    owner: Arc<zefirdb_core::Connection>,
 }
 
 impl ReadLockDatabase {
     fn new(name: &str) -> anyhow::Result<Self> {
-        let inner = Arc::new(turso_core::MemoryIO::new());
+        let inner = Arc::new(zefirdb_core::MemoryIO::new());
         let io = Arc::new(crate::queued_io::QueuedIo::new_with_io(inner.clone()));
         // Not a `:memory:` name: ATTACH of such a name opens a new empty database.
         let path = format!(":read-lock-{name}:");
         let db = Database::open(io.clone(), &path, Self::options_for(KEY_A))?;
         let owner = db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
         )?;
         owner.execute("CREATE TABLE secrets(value TEXT)")?;
@@ -2635,22 +2638,22 @@ fn test_cached_database_open_async_rejects_wrong_encryption_key() -> anyhow::Res
         .with_encryption(CIPHER_A, KEY_A)
         .with_mvcc(true)
         .build();
-    let owner = tmp.connect_limbo();
+    let owner = tmp.connect_zefirdb();
     owner.execute("CREATE TABLE secrets(value TEXT)")?;
     owner.execute("INSERT INTO secrets VALUES ('protected value')")?;
     let path = tmp.path.to_str().unwrap();
     let file = tmp.io.open_file(path, OpenFlags::default(), false)?;
     let options = OpenOptions::new(Arc::new(SqliteDialect))
-        .storage(Arc::new(turso_core::storage::database::DatabaseFile::new(
-            file,
-        )))
+        .storage(Arc::new(
+            zefirdb_core::storage::database::DatabaseFile::new(file),
+        ))
         .db_opts(tmp.db_opts)
         .encryption(EncryptionOpts {
             cipher: CIPHER_A.to_string(),
             hexkey: KEY_B.to_string(),
         });
-    let mut state = turso_core::OpenDbAsyncState::new();
-    let opened: turso_core::Result<Arc<Database>> = loop {
+    let mut state = zefirdb_core::OpenDbAsyncState::new();
+    let opened: zefirdb_core::Result<Arc<Database>> = loop {
         match Database::open_async(&mut state, tmp.io.clone(), path, &options)
             .map_err(|error| *error)
         {
@@ -2664,11 +2667,11 @@ fn test_cached_database_open_async_rejects_wrong_encryption_key() -> anyhow::Res
     Ok(())
 }
 
-fn assert_wrong_key_refusal<T>(refused: turso_core::Result<T>) {
+fn assert_wrong_key_refusal<T>(refused: zefirdb_core::Result<T>) {
     assert!(
         matches!(
             refused,
-            Err(LimboError::CompletionError(
+            Err(ZefirError::CompletionError(
                 CompletionError::DecryptionError { .. }
             ))
         ),
@@ -2683,7 +2686,7 @@ fn cached_open_with_different_io_uses_only_the_verifier() -> anyhow::Result<()> 
         .with_encryption(CIPHER_A, KEY_A)
         .with_page_size(8192)
         .build();
-    let owner = tmp.connect_limbo();
+    let owner = tmp.connect_zefirdb();
     owner.execute("PRAGMA journal_mode = 'mvcc'")?;
     owner.execute("CREATE TABLE secrets(value TEXT)")?;
     owner.execute("INSERT INTO secrets VALUES ('protected value')")?;
@@ -2704,7 +2707,7 @@ fn cached_open_with_different_io_uses_only_the_verifier() -> anyhow::Result<()> 
     ));
     let cached = Database::open(other_io.clone(), tmp.path.to_str().unwrap(), options(KEY_A))?;
     assert!(Arc::ptr_eq(&cached, &tmp.db));
-    let mut state = turso_core::OpenDbAsyncState::new();
+    let mut state = zefirdb_core::OpenDbAsyncState::new();
     let options = options(KEY_A).storage(tmp.db.db_file.clone());
     let IOResult::Done(cached) = Database::open_async(
         &mut state,
@@ -2732,9 +2735,9 @@ fn cached_open_with_different_io_uses_only_the_verifier() -> anyhow::Result<()> 
 #[test]
 fn cached_encrypted_connect_reads_the_header_before_the_page_1_read_lock() -> anyhow::Result<()> {
     let database = ReadLockDatabase::new("header-before-read-lock")?;
-    let opts = ConnectOpts::new(turso_core::SessionRole::Superuser)
+    let opts = ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
         .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?));
-    let mut state = turso_core::ConnectAsyncState::new();
+    let mut state = zefirdb_core::ConnectAsyncState::new();
     let IOResult::IO(mut pending) = database.db.connect_async(opts.clone(), &mut state)? else {
         panic!("a connect to a cached encrypted database must wait for a read");
     };
@@ -2759,12 +2762,13 @@ fn connect_async_yields_and_cancellation_releases_read_transactions() -> anyhow:
         } else {
             "cancel-correct"
         })?;
-        let opts = ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(Some(
-            EncryptionKey::from_hex_string(if wrong { KEY_B } else { KEY_A })?,
-        ));
+        let opts =
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(Some(
+                EncryptionKey::from_hex_string(if wrong { KEY_B } else { KEY_A })?,
+            ));
         let mut cancelled = 0;
         for stop_after in 0..16 {
-            let mut state = turso_core::ConnectAsyncState::new();
+            let mut state = zefirdb_core::ConnectAsyncState::new();
             let mut finished = false;
             for step in 0..=stop_after {
                 match database.db.connect_async(opts.clone(), &mut state) {
@@ -2787,7 +2791,7 @@ fn connect_async_yields_and_cancellation_releases_read_transactions() -> anyhow:
                         assert!(wrong);
                         assert!(matches!(
                             *error,
-                            LimboError::CompletionError(CompletionError::DecryptionError { .. })
+                            ZefirError::CompletionError(CompletionError::DecryptionError { .. })
                         ));
                         finished = true;
                         break;
@@ -2818,7 +2822,7 @@ fn encrypted_reload_accepts_an_unwritten_database() -> anyhow::Result<()> {
         let tmp = TempDatabaseBuilder::new()
             .with_encryption(cipher, KEY_A)
             .build();
-        let owner = tmp.connect_limbo();
+        let owner = tmp.connect_zefirdb();
         assert_eq!(std::fs::metadata(&tmp.path)?.len(), 0);
         assert!(tmp.db.reload_wal_after_external_restore().is_err());
         assert!(tmp
@@ -2834,7 +2838,7 @@ fn encrypted_reload_accepts_an_unwritten_database() -> anyhow::Result<()> {
         let foreign = TempDatabaseBuilder::new()
             .with_encryption(cipher, KEY_B)
             .build();
-        let foreign_owner = foreign.connect_limbo();
+        let foreign_owner = foreign.connect_zefirdb();
         foreign_owner.execute("CREATE TABLE secrets(value TEXT)")?;
         foreign_owner.execute("INSERT INTO secrets VALUES ('foreign')")?;
         let wal_path = format!("{}-wal", tmp.path.display());
@@ -2896,7 +2900,7 @@ fn encrypted_restore_recovers_torn_sidecar_tail() -> anyhow::Result<()> {
                 .with_encryption(cipher, KEY_A)
                 .with_mvcc(mvcc)
                 .build();
-            let owner = target.connect_limbo();
+            let owner = target.connect_zefirdb();
             owner.execute("CREATE TABLE secrets(value TEXT)")?;
             owner.execute("INSERT INTO secrets VALUES ('checkpointed')")?;
             owner.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -2940,8 +2944,8 @@ fn encrypted_recovery_rejects_files_encrypted_with_another_key() -> anyhow::Resu
                 .with_encryption(cipher, KEY_B)
                 .with_mvcc(mvcc)
                 .build();
-            let owner = target.connect_limbo();
-            let foreign = source.connect_limbo();
+            let owner = target.connect_zefirdb();
+            let foreign = source.connect_zefirdb();
             for conn in [&owner, &foreign] {
                 conn.execute("CREATE TABLE secrets(value TEXT)")?;
                 conn.execute("INSERT INTO secrets VALUES ('protected value')")?;
@@ -3015,7 +3019,7 @@ fn copy_encrypted_test_files(source: &TempDatabase, path: &std::path::Path) -> a
 fn fresh_encrypted_rows(
     path: &std::path::Path,
     cipher: &str,
-) -> anyhow::Result<Vec<Vec<turso_core::Value>>> {
+) -> anyhow::Result<Vec<Vec<zefirdb_core::Value>>> {
     let io: Arc<dyn IO> = Arc::new(PlatformIO::new()?);
     let db = Database::open_file_with_flags(
         io,
@@ -3045,7 +3049,7 @@ fn encrypted_restore_requires_the_current_key_and_preserves_page_layout() -> any
                 .with_encryption(cipher, KEY_A)
                 .with_mvcc(mvcc)
                 .build();
-            let owner = tmp.connect_limbo();
+            let owner = tmp.connect_zefirdb();
             owner.execute("CREATE TABLE secrets(value TEXT)")?;
             owner.execute("INSERT INTO secrets VALUES ('protected value')")?;
             owner.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -3093,10 +3097,10 @@ fn encrypted_restore_requires_the_current_key_and_preserves_page_layout() -> any
 fn memory_uri_credentials_and_attach_feature_gate_are_checked() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_encryption(true);
     for uri in ["file::memory:?cipher=aegis256", "file::memory:?hexkey=01"] {
-        assert!(turso_core::Connection::from_uri(uri, opts, Arc::new(SqliteDialect)).is_err());
+        assert!(zefirdb_core::Connection::from_uri(uri, opts, Arc::new(SqliteDialect)).is_err());
     }
     let uri = format!("file::memory:?cipher={CIPHER_A}&hexkey={KEY_A}");
-    let (_, connection) = turso_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
+    let (_, connection) = zefirdb_core::Connection::from_uri(&uri, opts, Arc::new(SqliteDialect))?;
     assert_eq!(
         connection.get_encryption_cipher_mode().unwrap().to_string(),
         CIPHER_A
@@ -3104,7 +3108,7 @@ fn memory_uri_credentials_and_attach_feature_gate_are_checked() -> anyhow::Resul
     let tmp = TempDatabaseBuilder::new()
         .with_opts(DatabaseOpts::new().with_attach(true))
         .build();
-    let conn = tmp.connect_limbo();
+    let conn = tmp.connect_zefirdb();
     let path = tmp.path.with_file_name("disabled-attachment.db");
     conn.execute(format!(
         "ATTACH 'file:{}?cipher={CIPHER_A}&hexkey={KEY_A}' AS aux",
@@ -3123,7 +3127,7 @@ fn vacuum_rejects_encrypted_attachments_and_preserves_plaintext_attachments() ->
         .with_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
         .with_encryption(CIPHER_A, KEY_A)
         .build();
-    let owner = tmp.connect_limbo();
+    let owner = tmp.connect_zefirdb();
     let encrypted = tmp.path.with_file_name("encrypted-aux.db");
     owner.execute(format!(
         "ATTACH 'file:{}?cipher={CIPHER_B}&hexkey={KEY_B}' AS encrypted_aux",
@@ -3154,7 +3158,7 @@ fn cold_encrypted_attach_authenticates_before_catalog_publication() -> anyhow::R
         let path = format!(":cold-attach-{stop_after}:");
         let target = Database::open(io.clone(), &path, ReadLockDatabase::options_for(KEY_A))?;
         let owner = target.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
         )?;
         owner.execute("CREATE TABLE secrets(value TEXT)")?;
@@ -3167,18 +3171,18 @@ fn cold_encrypted_attach_authenticates_before_catalog_publication() -> anyhow::R
             OpenOptions::new(Arc::new(SqliteDialect))
                 .db_opts(DatabaseOpts::new().with_encryption(true).with_attach(true)),
         )?;
-        let conn = main.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))?;
+        let conn = main.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))?;
         let mut statement = conn.prepare(format!(
             "ATTACH 'file:{path}?cipher={CIPHER_A}&hexkey={KEY_A}' AS aux"
         ))?;
         let mut done = false;
         for step in 0..=stop_after {
             match statement.step()? {
-                turso_core::StepResult::Done => {
+                zefirdb_core::StepResult::Done => {
                     done = true;
                     break;
                 }
-                turso_core::StepResult::IO => {
+                zefirdb_core::StepResult::IO => {
                     yielded = true;
                     assert!(!conn.attached_database_names().contains(&"aux".to_string()));
                     if step < stop_after {
@@ -3215,7 +3219,7 @@ fn regression_async_connect_state_cannot_change_database() -> anyhow::Result<()>
         ReadLockDatabase::options_for(KEY_A),
     )?;
     let owner_a = a.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?)),
     )?;
     owner_a.execute("CREATE TABLE a_data(value TEXT)")?;
@@ -3225,22 +3229,22 @@ fn regression_async_connect_state_cannot_change_database() -> anyhow::Result<()>
         ReadLockDatabase::options_for(KEY_B),
     )?;
     let owner_b = b.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_B)?)),
     )?;
     owner_b.execute("PRAGMA journal_mode = 'mvcc'")?;
     owner_b.execute("CREATE TABLE secrets(value TEXT)")?;
     owner_b.execute("INSERT INTO secrets VALUES ('protected value')")?;
-    let opts = ConnectOpts::new(turso_core::SessionRole::Superuser)
+    let opts = ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
         .with_encryption_key(Some(EncryptionKey::from_hex_string(KEY_A)?));
-    let mut state = turso_core::ConnectAsyncState::new();
+    let mut state = zefirdb_core::ConnectAsyncState::new();
     let IOResult::IO(pending) = a.connect_async(opts.clone(), &mut state)? else {
         panic!("page-1 read must yield");
     };
     pending.wait(io.as_ref())?;
     assert!(
         b.connect_async(
-            ConnectOpts::new(turso_core::SessionRole::Superuser),
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser),
             &mut state
         )
         .is_err(),
@@ -3255,7 +3259,7 @@ fn regression_async_connect_state_cannot_change_database() -> anyhow::Result<()>
     assert!(Arc::ptr_eq(&connected.get_pager().db_file, &a.db_file));
     assert!(!connected
         .current_schema()
-        .has_table(turso_core::NamespaceId::ROOT, "secrets"));
+        .has_table(zefirdb_core::NamespaceId::ROOT, "secrets"));
     let rows: Vec<(String,)> = owner_b.exec_rows("SELECT value FROM secrets");
     assert_eq!(rows, [("protected value".into(),)]);
     Ok(())
@@ -3263,12 +3267,12 @@ fn regression_async_connect_state_cannot_change_database() -> anyhow::Result<()>
 
 #[test]
 fn regression_public_header_mutation_preserves_encrypted_layout() -> anyhow::Result<()> {
-    use turso_core::storage::sqlite3_ondisk::PageSize;
-    use turso_core::IOExt;
+    use zefirdb_core::storage::sqlite3_ondisk::PageSize;
+    use zefirdb_core::IOExt;
     let tmp = TempDatabaseBuilder::new()
         .with_encryption(CIPHER_A, KEY_A)
         .build();
-    let owner = tmp.connect_limbo();
+    let owner = tmp.connect_zefirdb();
     owner.execute("CREATE TABLE secrets(value TEXT)")?;
     owner.execute("BEGIN IMMEDIATE")?;
     owner.execute("INSERT INTO secrets VALUES ('protected value')")?;
@@ -3302,7 +3306,7 @@ fn regression_public_header_mutation_preserves_encrypted_layout() -> anyhow::Res
     tmp.io
         .block(|| pager.with_header_mut(|header| header.user_version = 7.into()))?;
     owner.execute("COMMIT")?;
-    let peer = tmp.connect_limbo();
+    let peer = tmp.connect_zefirdb();
     let rows: Vec<(String,)> = peer.exec_rows("SELECT value FROM secrets");
     assert_eq!(rows, [("protected value".into(),)]);
     assert_eq!(
@@ -3335,11 +3339,11 @@ fn async_connect_authenticates_before_resolving_the_original_role() -> anyhow::R
     let wrong = db.connect(named(KEY_B)?).err().unwrap();
     assert!(matches!(
         wrong,
-        LimboError::CompletionError(CompletionError::DecryptionError { .. })
+        ZefirError::CompletionError(CompletionError::DecryptionError { .. })
     ));
     let correct = db.connect(named(KEY_A)?).err().unwrap();
     assert!(correct.to_string().contains("missing_role"));
-    let mut state = turso_core::ConnectAsyncState::new();
+    let mut state = zefirdb_core::ConnectAsyncState::new();
     let IOResult::IO(pending) = db.connect_async(named(KEY_A)?, &mut state)? else {
         panic!("page-1 authentication must yield");
     };
@@ -3414,10 +3418,10 @@ fn encrypted_mvcc_reload_preserves_key_and_log_encryption() -> anyhow::Result<()
         )?;
         let mut stmt = conn.prepare("SELECT value FROM t ORDER BY rowid")?;
         for expected in ["before reload", "after reload"] {
-            assert!(matches!(stmt.step()?, turso_core::StepResult::Row));
+            assert!(matches!(stmt.step()?, zefirdb_core::StepResult::Row));
             assert_eq!(stmt.row().expect("row").get::<String>(0)?, expected);
         }
-        assert!(matches!(stmt.step()?, turso_core::StepResult::Done));
+        assert!(matches!(stmt.step()?, zefirdb_core::StepResult::Done));
         drop(stmt);
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
     }
@@ -3432,6 +3436,6 @@ fn encrypted_mvcc_reload_preserves_key_and_log_encryption() -> anyhow::Result<()
     let conn =
         db.connect(ConnectOpts::new(SessionRole::Superuser).with_encryption_key(Some(key)))?;
     let rows = conn.prepare("SELECT count(*) FROM t")?.run_collect_rows()?;
-    assert_eq!(rows, vec![vec![turso_core::Value::from_i64(2)]]);
+    assert_eq!(rows, vec![vec![zefirdb_core::Value::from_i64(2)]]);
     Ok(())
 }

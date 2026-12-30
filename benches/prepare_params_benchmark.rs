@@ -14,7 +14,7 @@
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -22,13 +22,13 @@ use codspeed_criterion_compat::{
 };
 
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Database, MemoryIO, SessionRole, StepResult};
+use zefirdb_core::{ConnectOpts, Database, MemoryIO, SessionRole, StepResult};
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-fn run_to_completion(stmt: &mut turso_core::Statement, db: &Arc<Database>) {
+fn run_to_completion(stmt: &mut zefirdb_core::Statement, db: &Arc<Database>) {
     loop {
         match stmt.step().unwrap() {
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => db.io.step().unwrap(),
@@ -39,7 +39,7 @@ fn run_to_completion(stmt: &mut turso_core::Statement, db: &Arc<Database>) {
     }
 }
 
-fn open_with_table() -> (Arc<Database>, Arc<turso_core::Connection>) {
+fn open_with_table() -> (Arc<Database>, Arc<zefirdb_core::Connection>) {
     let io = Arc::new(MemoryIO::new());
     let db = Database::open_file(io, ":memory:", Arc::new(SqliteDialect)).unwrap();
     let conn = db
@@ -82,7 +82,7 @@ fn build_insert(rows: usize) -> String {
     sql
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_prepare_params(c: &mut Criterion) {
     let mut group = c.benchmark_group("prepare_multirow_insert");
 

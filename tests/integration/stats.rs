@@ -1,18 +1,18 @@
 use asserting::prelude::*;
-use turso_core::namespace::NamespaceId;
-use turso_core::schema::Schema;
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::Arc;
-use turso_core::ConnectOpts;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::OpenFlags;
-use turso_core::PlatformIO;
-use turso_core::IO;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::schema::Schema;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::PlatformIO;
+use zefirdb_core::IO;
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::assertions::AssertQueryPlan;
-use crate::common::limbo_exec_rows;
+use crate::common::zefirdb_exec_rows;
 
 /// Regression test for #11581: once a database has `sqlite_stat1`, opening
 /// a new connection must not deep-clone the whole schema just to install
@@ -223,7 +223,7 @@ fn reopen_loads_valid_stats_when_stat1_has_null_tbl_row() {
         vec![1]
     );
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = 1 AND b > 5",
     ))
@@ -275,7 +275,7 @@ fn reopen_loads_valid_stats_when_stat1_has_non_text_tbl_rows() {
         vec![1]
     );
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = 1 AND b > 5",
     ))
@@ -427,7 +427,7 @@ fn reopen_unmatched_idx_sets_table_row_count() {
         Some(42)
     );
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN SELECT * FROM x, y WHERE x.a = y.a",
     ))
@@ -461,7 +461,7 @@ fn vacuum_preserves_valid_stats_when_stat1_has_null_tbl_row() {
     )
     .unwrap();
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = 1 AND b > 5",
     ))

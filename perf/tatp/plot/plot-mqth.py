@@ -33,7 +33,7 @@ import numpy as np
 # legible in greyscale.
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00"},
-    "turso": {"name": "Turso", "color": "#0072B2"},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2"},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 
@@ -44,7 +44,7 @@ def main():
     parser.add_argument("-o", "--output", action="append", type=Path, metavar="FILE",
                         help="output file; repeat for several formats (default mqth.png)")
     parser.add_argument("--name", action="append", default=[], metavar="ENGINE=NAME",
-                        help="legend name for an engine, e.g. turso=Limbo")
+                        help="legend name for an engine, e.g. zefirdb=ZefirDB")
     args = parser.parse_args()
     names = dict(name.split("=", 1) for name in args.name)
 

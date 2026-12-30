@@ -1,9 +1,9 @@
 # Rust Examples
 
 ```bash
-cargo run --package turso --example example
-cargo run --package turso --example example_struct
-cargo run --package turso --example concurrent_writes
+cargo run --package zefirdb --example example
+cargo run --package zefirdb --example example_struct
+cargo run --package zefirdb --example concurrent_writes
 ```
 
 ## Examples

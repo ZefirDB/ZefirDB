@@ -1,4 +1,4 @@
-//! `turso-visibility` finds the items that a branch adds or changes and that
+//! `zefirdb-visibility` finds the items that a branch adds or changes and that
 //! have more visibility than their uses need. `scripts/lint/visibility.sh`
 //! builds and runs it.
 //!

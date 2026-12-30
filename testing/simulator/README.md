@@ -1,6 +1,6 @@
-# Limbo Simulator
+# ZefirDB Simulator
 
-Limbo simulator uses randomized deterministic simulations to test the Limbo database behaviors.
+ZefirDB simulator uses randomized deterministic simulations to test the ZefirDB database behaviors.
 
 Each simulation begins with a random configurations:
 
@@ -42,15 +42,15 @@ The simulator code is broken into 4 main parts:
 To run the simulator, you can use the following command:
 
 ```bash
-RUST_LOG=limbo_sim=debug cargo run --bin limbo_sim
+RUST_LOG=zefirdb_sim=debug cargo run --bin zefirdb_sim
 ```
 
 The simulator CLI has a few configuration options that you can explore via `--help` flag.
 
 ```txt
-The Limbo deterministic simulator
+The ZefirDB deterministic simulator
 
-Usage: limbo_sim [OPTIONS]
+Usage: zefirdb_sim [OPTIONS]
 
 Options:
   -s, --seed <SEED>                    set seed for reproducible runs
@@ -60,7 +60,7 @@ Options:
   -t, --maximum-time <MAXIMUM_TIME>    change the maximum time of the simulation(in seconds) [default: 3600]
   -l, --load <LOAD>                    load plan from the bug base
   -w, --watch                          enable watch mode that reruns the simulation on file changes
-      --differential                   run differential testing between sqlite and Limbo
+      --differential                   run differential testing between sqlite and ZefirDB
   -h, --help                           Print help
   -V, --version                        Print version
 ```
@@ -104,7 +104,7 @@ it should generate the necessary queries and assertions for the property.
 
 ## Automatic Compatibility Testing with SQLite
 
-You can use the `--differential` flag to run the simulator in differential testing mode. This mode will run the same interaction plan on both Limbo and SQLite, and compare the results. It will also check for any panics or errors in either database.
+You can use the `--differential` flag to run the simulator in differential testing mode. This mode will run the same interaction plan on both ZefirDB and SQLite, and compare the results. It will also check for any panics or errors in either database.
 
 ## Simulator Profiles
 A Simulator Profile allows you to influence query generation and I/O fault injection. You can run predefined profiles or you can create your own custom profile in a separate JSON file. You can select the profile you want by passing the `--profile` flag to he CLI. It will accept a predefined Profile name or a file path. 
@@ -159,7 +159,7 @@ The names of the statements are the weight fields of the profile, without the `_
 To repeat a run, use the same seed and the same flags:
 
 ```bash
-cargo run -p limbo_sim -- --swarm --seed 1
+cargo run -p zefirdb_sim -- --swarm --seed 1
 ```
 
 CI runs a swarm profile.
@@ -171,7 +171,7 @@ If an iteration fails, the log ends with the command that repeats the run.
 
 Miri is a deterministic Rust interpreter designed to identify undefined behavior. To run the simulator under Miri, use
 ```bash
-MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-disable-stacked-borrows" RUST_LOG=limbo_sim=debug cargo +nightly miri run --bin limbo_sim -- --disable-integrity-check
+MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-disable-stacked-borrows" RUST_LOG=zefirdb_sim=debug cargo +nightly miri run --bin zefirdb_sim -- --disable-integrity-check
 ````
 Notes:
 - `-Zmiri-disable-isolation` is needed for host access (like opening a file)
@@ -194,6 +194,6 @@ MVCC allocation can retain reservations after rollback. Comparing those
 predicted keys would report a false failure. WAL generation retains implicit-key
 generation.
 
-The final integrity check uses Turso for MVCC and SQLite for WAL. Memory-I/O
+The final integrity check uses ZefirDB for MVCC and SQLite for WAL. Memory-I/O
 exports include the MVCC logical log so retained failure artifacts can be
 reopened with their committed state.

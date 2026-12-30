@@ -1333,7 +1333,7 @@ expect {
 }
 
 # SQLite stores source names as dot-separated strings and cannot represent
-# these quoted identifiers. Turso preserves their separate parts.
+# these quoted identifiers. ZefirDB preserves their separate parts.
 @setup saved_name_paths
 @skip-if sqlite "SQLite cannot resolve quoted table or column names containing dots through a parenthesized join"
 @cross-check-integrity

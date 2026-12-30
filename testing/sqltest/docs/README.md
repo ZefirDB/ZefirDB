@@ -1,4 +1,4 @@
-# Turso Test Runner Documentation
+# ZefirDB Test Runner Documentation
 
 This directory contains documentation for the sqltest crate.
 
@@ -12,11 +12,11 @@ cargo build --release
 ./target/release/sqltest check sqlite/conformance/sqlite-sqltests/
 
 # Run tests
-./target/release/sqltest run sqlite/conformance/sqlite-sqltests/ --binary ./target/release/tursodb
+./target/release/sqltest run sqlite/conformance/sqlite-sqltests/ --binary ./target/release/zefirdb
 ```
 
 The `.sqltest` corpora live in `sqlite/conformance/` (`sqlite-sqltests/` for
-SQLite-compatible coverage, `turso-sqltests/` for Turso-specific behavior) and
+SQLite-compatible coverage, `zefirdb-sqltests/` for ZefirDB-specific behavior) and
 in `testing/shared-sqltests/`. `make -C sqlite/conformance run` drives the full
 suite, including `testing/shared-sqltests/`.
 

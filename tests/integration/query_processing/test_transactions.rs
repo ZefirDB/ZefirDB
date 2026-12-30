@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tempfile::TempDir;
-use turso_core::{Connection, LimboError, Result, Statement, StepResult, Value};
+use zefirdb_core::{Connection, Result, Statement, StepResult, Value, ZefirError};
 
 use crate::common::{assert_checkpoint_preserves_content, ExecRows, TempDatabase};
 
@@ -14,10 +14,10 @@ use crate::common::{assert_checkpoint_preserves_content, ExecRows, TempDatabase}
 // 4. T1 commits
 // 5. T2 attempts to write again and succeeds. This is because the transaction
 //    was still fresh (no reads or writes happened).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_deferred_transaction_restart(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -31,7 +31,7 @@ fn test_deferred_transaction_restart(tmp_db: TempDatabase) {
         .unwrap();
 
     let result = conn2.execute("INSERT INTO test (id, value) VALUES (2, 'second')");
-    assert!(matches!(result, Err(LimboError::Busy)));
+    assert!(matches!(result, Err(ZefirError::Busy)));
 
     conn1.execute("COMMIT").unwrap();
 
@@ -50,10 +50,10 @@ fn test_deferred_transaction_restart(tmp_db: TempDatabase) {
 // With a busy timeout set, a statement that hits lock contention must ask the
 // caller to wait via StepResult::Sleep (never surface Busy) while the other
 // writer holds the lock, and must complete once that writer commits.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_busy_wait_returns_sleep_step_result(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -120,10 +120,10 @@ fn test_busy_wait_returns_sleep_step_result(tmp_db: TempDatabase) {
 // 5. T1 commits (invalidating T2's snapshot).
 // 6. T2 attempts to write again but still gets BUSY - it cannot restart
 //    because it has performed reads and has a committed snapshot.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_deferred_transaction_no_restart(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -145,7 +145,7 @@ fn test_deferred_transaction_no_restart(tmp_db: TempDatabase) {
 
     let result = conn2.execute("INSERT INTO test (id, value) VALUES (2, 'second')");
     assert!(
-        matches!(result, Err(LimboError::Busy)),
+        matches!(result, Err(ZefirError::Busy)),
         "Expected Busy because write lock is taken, got: {result:?}"
     );
 
@@ -153,7 +153,7 @@ fn test_deferred_transaction_no_restart(tmp_db: TempDatabase) {
 
     // T2 still cannot write because its snapshot is stale and it cannot restart
     let result = conn2.execute("INSERT INTO test (id, value) VALUES (2, 'second')");
-    assert!(matches!(result, Err(LimboError::BusySnapshot)), "Expected BusySnapshot because while write lock is free, the connection's snapshot is stale, got: {result:?}");
+    assert!(matches!(result, Err(ZefirError::BusySnapshot)), "Expected BusySnapshot because while write lock is free, the connection's snapshot is stale, got: {result:?}");
 
     // T2 must rollback and start fresh
     conn2.execute("ROLLBACK").unwrap();
@@ -171,16 +171,16 @@ fn test_deferred_transaction_no_restart(tmp_db: TempDatabase) {
     }
 }
 
-#[turso_macros::test(init_sql = "create table t (x);")]
+#[zefirdb_macros::test(init_sql = "create table t (x);")]
 fn test_txn_error_doesnt_rollback_txn(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("begin")?;
     conn.execute("insert into t values (1)")?;
     // should fail
     assert!(conn
         .execute("begin")
-        .inspect_err(|e| assert!(matches!(e, LimboError::TransactionAlreadyActive)))
+        .inspect_err(|e| assert!(matches!(e, ZefirError::TransactionAlreadyActive)))
         .is_err());
     conn.execute("insert into t values (1)")?;
     conn.execute("commit")?;
@@ -207,7 +207,7 @@ fn run_failing_ddl(conn: &Arc<Connection>) {
 fn table_names(conn: &Arc<Connection>) -> Vec<String> {
     let rows: Vec<(String,)> = conn.exec_rows(
         "SELECT name FROM sqlite_schema WHERE type = 'table' \
-         AND name NOT LIKE '\\_\\_turso\\_internal\\_%' ESCAPE '\\' ORDER BY name",
+         AND name NOT LIKE '\\_\\_zefirdb\\_internal\\_%' ESCAPE '\\' ORDER BY name",
     );
     rows.into_iter().map(|(name,)| name).collect()
 }
@@ -226,10 +226,10 @@ fn assert_tables(conn: &Arc<Connection>, expected: &[&str]) {
 /// A DDL statement that fails after it changed the schema, in autocommit
 /// mode, leaves no table. A connection made before the statement shares the
 /// schema and sees the same.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_in_autocommit_leaves_schema(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
     run_failing_ddl(&conn);
     assert_tables(&conn, &["kept"]);
@@ -245,10 +245,10 @@ fn test_failed_ddl_statement_in_autocommit_leaves_schema(tmp_db: TempDatabase) {
 /// A DDL statement that fails after it changed the schema, inside a
 /// transaction, is rolled back alone: the connection loses the new table,
 /// and the transaction goes on and commits.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_in_transaction_restores_schema(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
     conn.execute("BEGIN")?;
     conn.execute("INSERT INTO kept VALUES (1)")?;
@@ -268,10 +268,10 @@ fn test_failed_ddl_statement_in_transaction_restores_schema(tmp_db: TempDatabase
 
 /// The same, with a ROLLBACK at the end: the transaction's other DDL goes
 /// too.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_in_transaction_then_rollback(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
     conn.execute("BEGIN").unwrap();
     conn.execute("CREATE TABLE early (y)").unwrap();
@@ -291,10 +291,10 @@ fn test_failed_ddl_statement_in_transaction_then_rollback(tmp_db: TempDatabase) 
 /// A DDL statement that fails inside a SAVEPOINT is rolled back alone. The
 /// savepoint keeps the DDL before it until RELEASE, and ROLLBACK TO undoes
 /// that DDL, also inside a nested savepoint.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_in_savepoint(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
 
     conn.execute("SAVEPOINT outer_sp").unwrap();
@@ -331,10 +331,10 @@ fn test_failed_ddl_statement_in_savepoint(tmp_db: TempDatabase) {
 /// A DDL statement that fails while another statement of the connection
 /// reads, inside a transaction: the reader goes on, and the schema loses
 /// only the failed table.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_while_another_statement_reads(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO kept VALUES (1), (2), (3)")
         .unwrap();
     conn.execute("BEGIN").unwrap();
@@ -368,10 +368,10 @@ fn test_failed_ddl_statement_while_another_statement_reads(tmp_db: TempDatabase)
 /// Statements prepared before a DDL statement fails inside a transaction
 /// run after it against the schema without the failed table: a DDL
 /// statement and a COMMIT that run first after the failure.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_then_statements_prepared_before(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
     conn.execute("BEGIN").unwrap();
     conn.execute("CREATE TABLE early (y)").unwrap();
@@ -390,10 +390,10 @@ fn test_failed_ddl_statement_then_statements_prepared_before(tmp_db: TempDatabas
 
 /// A COMMIT right after a DDL statement failed inside a transaction keeps
 /// the transaction's other DDL and not the failed table.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE kept (x);")]
 fn test_failed_ddl_statement_then_commit(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     assert_tables(&other, &["kept"]);
     conn.execute("BEGIN").unwrap();
     conn.execute("CREATE TABLE early (y)").unwrap();
@@ -401,7 +401,7 @@ fn test_failed_ddl_statement_then_commit(tmp_db: TempDatabase) {
     conn.execute("COMMIT").unwrap();
     assert_tables(&other, &["early", "kept"]);
     assert_tables(&conn, &["early", "kept"]);
-    let third = tmp_db.connect_limbo();
+    let third = tmp_db.connect_zefirdb();
     assert_tables(&third, &["early", "kept"]);
 }
 
@@ -411,7 +411,7 @@ fn query_scalar_i64(conn: &Arc<Connection>, sql: &str) -> Result<i64> {
         StepResult::Row => {
             let row = stmt.row().unwrap();
             match row.get::<&Value>(0).unwrap() {
-                Value::Numeric(turso_core::Numeric::Integer(v)) => Ok(*v),
+                Value::Numeric(zefirdb_core::Numeric::Integer(v)) => Ok(*v),
                 v => panic!("expected integer, got {v:?}"),
             }
         }
@@ -433,9 +433,9 @@ fn query_scalar_text(conn: &Arc<Connection>, sql: &str) -> Result<String> {
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_database_full_rolls_back_explicit_transaction(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size = 1024")?;
     conn.execute("PRAGMA auto_vacuum = 0")?;
@@ -450,7 +450,7 @@ fn test_database_full_rolls_back_explicit_transaction(tmp_db: TempDatabase) -> R
         loop {
             match conn.execute("INSERT INTO filler (fill) VALUES (randomblob(5000))") {
                 Ok(_) => {}
-                Err(LimboError::DatabaseFull) => break,
+                Err(ZefirError::DatabaseFull) => break,
                 Err(e) => return Err(e),
             }
         }
@@ -473,12 +473,12 @@ fn test_database_full_rolls_back_explicit_transaction(tmp_db: TempDatabase) -> R
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// Connection 2 should see the initial data (table 'test' in schema + 2 rows). Regression test for #2997
 /// It should then see another created table 'test2' in schema, as well.
 fn test_transaction_visibility(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -507,11 +507,11 @@ fn test_transaction_visibility(tmp_db: TempDatabase) {
     .unwrap();
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_delete_all_keeps_existing_reader_snapshots(tmp_db: TempDatabase) {
-    let table_reader = tmp_db.connect_limbo();
-    let index_reader = tmp_db.connect_limbo();
-    let writer = tmp_db.connect_limbo();
+    let table_reader = tmp_db.connect_zefirdb();
+    let index_reader = tmp_db.connect_zefirdb();
+    let writer = tmp_db.connect_zefirdb();
 
     writer.execute("PRAGMA journal_mode = 'wal'").unwrap();
     writer
@@ -579,7 +579,7 @@ fn test_delete_all_keeps_existing_reader_snapshots(tmp_db: TempDatabase) {
     table_reader.execute("COMMIT").unwrap();
     index_reader.execute("COMMIT").unwrap();
 
-    let fresh_reader = tmp_db.connect_limbo();
+    let fresh_reader = tmp_db.connect_zefirdb();
     let rows: Vec<(i64,)> = fresh_reader.exec_rows("SELECT id FROM items");
     assert!(
         rows.is_empty(),
@@ -589,9 +589,9 @@ fn test_delete_all_keeps_existing_reader_snapshots(tmp_db: TempDatabase) {
     assert_eq!(integrity, vec![("ok".to_string(),)]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_delete_all_while_same_connection_scans_table(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(a, b)").unwrap();
     conn.execute("CREATE TABLE t2(c, d)").unwrap();
     conn.execute("INSERT INTO t1 VALUES(1, 2)").unwrap();
@@ -628,7 +628,7 @@ fn test_delete_all_while_same_connection_scans_table(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_scan_continues_after_delete_of_leaf_last_row_and_split(tmp_db: TempDatabase) {
     let id = |id: i64| Value::from_i64(id);
     assert_eq!(
@@ -656,7 +656,7 @@ fn test_scan_continues_after_delete_of_leaf_last_row_and_split(tmp_db: TempDatab
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_scan_continues_after_delete_of_leaf_middle_row_and_split(tmp_db: TempDatabase) {
     let outer_ids: Vec<Value> = scan_join_deleting_then_splitting(&tmp_db, 30)
         .into_iter()
@@ -670,7 +670,7 @@ fn test_scan_continues_after_delete_of_leaf_middle_row_and_split(tmp_db: TempDat
 }
 
 fn scan_join_deleting_then_splitting(tmp_db: &TempDatabase, deleted_id: i64) -> Vec<(Value, i64)> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, v BLOB)")
         .unwrap();
     conn.execute("CREATE TABLE t2(x INTEGER PRIMARY KEY)")
@@ -713,10 +713,10 @@ fn scan_join_deleting_then_splitting(tmp_db: &TempDatabase, deleted_id: i64) -> 
     rows
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// A constraint error does not rollback the transaction, it rolls back the statement.
 fn test_constraint_error_aborts_only_stmt_not_entire_transaction(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table succeeds
     conn.execute("CREATE TABLE t (a INTEGER PRIMARY KEY)")
@@ -730,7 +730,7 @@ fn test_constraint_error_aborts_only_stmt_not_entire_transaction(tmp_db: TempDat
 
     // Second insert fails due to UNIQUE constraint
     let result = conn.execute("INSERT INTO t VALUES (2),(3)");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Third insert is valid again
     conn.execute("INSERT INTO t VALUES (4)").unwrap();
@@ -751,12 +751,12 @@ fn test_constraint_error_aborts_only_stmt_not_entire_transaction(tmp_db: TempDat
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// A failed read statement must not roll back the open transaction. SQLite
 /// keeps the transaction and its savepoints after a runtime error, so
 /// ROLLBACK TO can recover and COMMIT can persist the surviving writes.
 fn test_read_error_keeps_transaction_and_savepoints(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (a INTEGER)").unwrap();
     conn.execute("BEGIN").unwrap();
@@ -765,7 +765,7 @@ fn test_read_error_keeps_transaction_and_savepoints(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (2)").unwrap();
 
     let result = conn.execute("SELECT abs(-9223372036854775808)");
-    assert!(matches!(result, Err(LimboError::IntegerOverflow)));
+    assert!(matches!(result, Err(ZefirError::IntegerOverflow)));
     assert!(
         !conn.get_auto_commit(),
         "a failed read statement must leave the transaction open"
@@ -779,13 +779,13 @@ fn test_read_error_keeps_transaction_and_savepoints(tmp_db: TempDatabase) {
     assert_eq!(rows, vec![vec![Value::from_i64(1)]]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// Regression test for https://github.com/tursodatabase/turso/issues/3784 where dirty pages
 /// were flushed to WAL _before_ deferred FK violations were checked. This resulted in the
 /// violations being persisted to the database, even though the transaction was aborted.
 /// This test ensures that dirty pages are not flushed to WAL until after deferred violations are checked.
 fn test_deferred_fk_violation_rollback_in_autocommit(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Enable foreign keys
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
@@ -798,7 +798,7 @@ fn test_deferred_fk_violation_rollback_in_autocommit(tmp_db: TempDatabase) {
     // This insert should fail because parent(1) doesn't exist
     // and the deferred FK violation should be caught at statement end in autocommit mode
     let result = conn.execute("INSERT INTO child VALUES(1,1)");
-    assert!(matches!(result, Err(LimboError::ForeignKeyConstraint(_))));
+    assert!(matches!(result, Err(ZefirError::ForeignKeyConstraint(_))));
 
     // Do a truncating checkpoint with dbhash verification
     assert_checkpoint_preserves_content(&conn, &tmp_db);
@@ -809,10 +809,10 @@ fn test_deferred_fk_violation_rollback_in_autocommit(tmp_db: TempDatabase) {
     assert_eq!(row, vec![Value::from_i64(0)]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_transactions_immediate(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -823,13 +823,13 @@ fn test_mvcc_transactions_immediate(tmp_db: TempDatabase) {
 
     // Another immediate transaction fails with BUSY
     let result = conn2.execute("BEGIN IMMEDIATE");
-    assert!(matches!(result, Err(LimboError::Busy)));
+    assert!(matches!(result, Err(ZefirError::Busy)));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_transactions_deferred(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -843,7 +843,7 @@ fn test_mvcc_transactions_deferred(tmp_db: TempDatabase) {
         .unwrap();
 
     let result = conn2.execute("INSERT INTO test (id, value) VALUES (2, 'second')");
-    assert!(matches!(result, Err(LimboError::Busy)));
+    assert!(matches!(result, Err(ZefirError::Busy)));
 
     conn1.execute("COMMIT").unwrap();
 
@@ -859,9 +859,9 @@ fn test_mvcc_transactions_deferred(tmp_db: TempDatabase) {
     }
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_insert_select_basic(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -879,9 +879,9 @@ fn test_mvcc_insert_select_basic(tmp_db: TempDatabase) {
     assert_eq!(row, vec![Value::from_i64(1), Value::build_text("first")]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_update_basic(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -913,8 +913,8 @@ fn test_mvcc_update_basic(tmp_db: TempDatabase) {
 #[test]
 fn test_mvcc_concurrent_insert_basic() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_update_basic.db");
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER, value TEXT)")
@@ -944,9 +944,9 @@ fn test_mvcc_concurrent_insert_basic() {
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_update_same_row_twice(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
@@ -988,8 +988,8 @@ fn test_mvcc_update_same_row_twice(tmp_db: TempDatabase) {
 #[test]
 fn test_mvcc_concurrent_conflicting_update() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_concurrent_conflicting_update.db");
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER, value TEXT)")
@@ -1008,14 +1008,14 @@ fn test_mvcc_concurrent_conflicting_update() {
     let err = conn2
         .execute("UPDATE test SET value = 'third' WHERE id = 1")
         .expect_err("expected error");
-    assert!(matches!(err, LimboError::WriteWriteConflict));
+    assert!(matches!(err, ZefirError::WriteWriteConflict));
 }
 
 #[test]
 fn test_mvcc_concurrent_conflicting_update_2() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_concurrent_conflicting_update.db");
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1
         .execute("CREATE TABLE test (id INTEGER, value TEXT)")
@@ -1034,7 +1034,7 @@ fn test_mvcc_concurrent_conflicting_update_2() {
     let err = conn2
         .execute("UPDATE test SET value = 'third' WHERE id BETWEEN 0 AND 10")
         .expect_err("expected error");
-    assert!(matches!(err, LimboError::WriteWriteConflict));
+    assert!(matches!(err, ZefirError::WriteWriteConflict));
 }
 
 #[test]
@@ -1042,7 +1042,7 @@ fn test_mvcc_checkpoint_works() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_checkpoint_works.db");
 
     // Create table
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE test (id INTEGER, value TEXT)")
         .unwrap();
 
@@ -1051,7 +1051,7 @@ fn test_mvcc_checkpoint_works() {
 
     // Create 5 connections, each inserting 20 rows
     for conn_id in 0..5 {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("BEGIN CONCURRENT").unwrap();
 
         // Each connection inserts rows with its own pattern
@@ -1098,7 +1098,7 @@ fn test_mvcc_checkpoint_works() {
 
     // Verify all rows after reopening database
     let tmp_db = TempDatabase::new_with_existent(&tmp_db.path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let stmt = conn
         .query("SELECT * FROM test ORDER BY id, value")
         .unwrap()
@@ -1148,7 +1148,7 @@ fn test_mvcc_recovery_of_both_checkpointed_and_noncheckpointed_tables_works() {
     let tmp_db = TempDatabase::new_with_mvcc(
         "test_mvcc_recovery_of_both_checkpointed_and_noncheckpointed_tables_works.db",
     );
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create first table and insert rows
     execute_and_log(
@@ -1205,7 +1205,7 @@ fn test_mvcc_recovery_of_both_checkpointed_and_noncheckpointed_tables_works() {
 
     // Close and reopen database
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Verify table1 rows
     let stmt = query_and_log(&conn, "SELECT * FROM test1 ORDER BY id, value")
@@ -1238,7 +1238,7 @@ fn test_mvcc_recovery_of_both_checkpointed_and_noncheckpointed_tables_works() {
 fn test_non_mvcc_to_mvcc() {
     // Create non-mvcc database
     let tmp_db = TempDatabase::new("test_non_mvcc_to_mvcc.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert data
     execute_and_log(
@@ -1257,7 +1257,7 @@ fn test_non_mvcc_to_mvcc() {
 
     // Reopen in mvcc mode
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Query should work
     let stmt = query_and_log(&conn, "SELECT * FROM test").unwrap().unwrap();
@@ -1268,7 +1268,7 @@ fn test_non_mvcc_to_mvcc() {
     assert_eq!(rows[0][1], Value::Text("hello".into()));
 }
 
-fn helper_read_all_rows(mut stmt: turso_core::Statement) -> Vec<Vec<Value>> {
+fn helper_read_all_rows(mut stmt: zefirdb_core::Statement) -> Vec<Vec<Value>> {
     let mut ret = Vec::new();
     stmt.run_with_row_callback(|row| {
         ret.push(row.get_values().cloned().collect());
@@ -1279,7 +1279,7 @@ fn helper_read_all_rows(mut stmt: turso_core::Statement) -> Vec<Vec<Value>> {
     ret
 }
 
-fn helper_read_single_row(mut stmt: turso_core::Statement) -> Vec<Value> {
+fn helper_read_single_row(mut stmt: zefirdb_core::Statement) -> Vec<Value> {
     let ret = stmt.run_one_step_blocking(|| Ok(()), || Ok(())).unwrap();
 
     ret.map(|row| row.get_values().cloned().collect()).unwrap()
@@ -1301,7 +1301,7 @@ fn verify_table_contents(conn: &Arc<Connection>, expected: Vec<i64>) {
 #[test]
 fn test_mvcc_recovery_with_index_and_deletes() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_recovery_with_index_and_deletes.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table with unique constraint (creates an index)
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER UNIQUE)").unwrap();
@@ -1321,7 +1321,7 @@ fn test_mvcc_recovery_with_index_and_deletes() {
 
     // Reopen database (triggers logical log recovery)
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Verify only rows 1, 3, 5 exist
     let stmt = query_and_log(&conn, "SELECT x FROM t ORDER BY x")
@@ -1342,7 +1342,7 @@ fn test_mvcc_recovery_with_index_and_deletes() {
 #[test]
 fn test_mvcc_checkpoint_before_delete_then_reopen() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_checkpoint_before_delete_then_reopen.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1359,7 +1359,7 @@ fn test_mvcc_checkpoint_before_delete_then_reopen() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1367,7 +1367,7 @@ fn test_mvcc_checkpoint_before_delete_then_reopen() {
 #[test]
 fn test_mvcc_delete_then_checkpoint_then_reopen() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_delete_then_checkpoint_then_reopen.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1384,7 +1384,7 @@ fn test_mvcc_delete_then_checkpoint_then_reopen() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1392,7 +1392,7 @@ fn test_mvcc_delete_then_checkpoint_then_reopen() {
 #[test]
 fn test_mvcc_delete_then_reopen_no_checkpoint() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_delete_then_reopen_no_checkpoint.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1409,7 +1409,7 @@ fn test_mvcc_delete_then_reopen_no_checkpoint() {
 
     tracing::info!("Reopening database");
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1417,7 +1417,7 @@ fn test_mvcc_delete_then_reopen_no_checkpoint() {
 #[test]
 fn test_mvcc_delete_then_reopen_no_checkpoint_2() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_delete_then_reopen_no_checkpoint.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x unique, y unique)").unwrap();
     execute_and_log(
@@ -1433,7 +1433,7 @@ fn test_mvcc_delete_then_reopen_no_checkpoint_2() {
 
     tracing::info!("Reopening database");
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1442,7 +1442,7 @@ fn test_mvcc_delete_then_reopen_no_checkpoint_2() {
 fn test_mvcc_checkpoint_delete_checkpoint_then_reopen() {
     let tmp_db =
         TempDatabase::new_with_mvcc("test_mvcc_checkpoint_delete_checkpoint_then_reopen.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1460,7 +1460,7 @@ fn test_mvcc_checkpoint_delete_checkpoint_then_reopen() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1469,7 +1469,7 @@ fn test_mvcc_checkpoint_delete_checkpoint_then_reopen() {
 fn test_mvcc_index_before_checkpoint_delete_after_checkpoint() {
     let tmp_db =
         TempDatabase::new_with_mvcc("test_mvcc_index_before_checkpoint_delete_after_checkpoint.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1486,7 +1486,7 @@ fn test_mvcc_index_before_checkpoint_delete_after_checkpoint() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1495,7 +1495,7 @@ fn test_mvcc_index_before_checkpoint_delete_after_checkpoint() {
 fn test_mvcc_index_after_checkpoint_delete_after_index() {
     let tmp_db =
         TempDatabase::new_with_mvcc("test_mvcc_index_after_checkpoint_delete_after_index.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1512,7 +1512,7 @@ fn test_mvcc_index_after_checkpoint_delete_after_index() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1520,7 +1520,7 @@ fn test_mvcc_index_after_checkpoint_delete_after_index() {
 #[test]
 fn test_mvcc_multiple_deletes_with_checkpoints() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_multiple_deletes_with_checkpoints.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1541,7 +1541,7 @@ fn test_mvcc_multiple_deletes_with_checkpoints() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3, 5]);
 }
@@ -1549,7 +1549,7 @@ fn test_mvcc_multiple_deletes_with_checkpoints() {
 #[test]
 fn test_mvcc_no_index_checkpoint_delete_reopen() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_no_index_checkpoint_delete_reopen.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1565,7 +1565,7 @@ fn test_mvcc_no_index_checkpoint_delete_reopen() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 3]);
 }
@@ -1575,7 +1575,7 @@ fn test_mvcc_checkpoint_before_insert_delete_after_checkpoint() {
     let tmp_db = TempDatabase::new_with_mvcc(
         "test_mvcc_checkpoint_before_insert_delete_after_checkpoint.db",
     );
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     execute_and_log(&conn, "CREATE TABLE t (x)").unwrap();
     execute_and_log(
@@ -1600,7 +1600,7 @@ fn test_mvcc_checkpoint_before_insert_delete_after_checkpoint() {
     drop(tmp_db);
 
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     verify_table_contents(&conn, vec![1, 4]);
 }
@@ -1614,7 +1614,7 @@ fn test_mvcc_checkpoint_before_insert_delete_after_checkpoint() {
 #[test]
 fn test_mvcc_dual_seek_table_rowid_basic() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_table_rowid_basic.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert initial rows
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER PRIMARY KEY, v TEXT)").unwrap();
@@ -1631,7 +1631,7 @@ fn test_mvcc_dual_seek_table_rowid_basic() {
 
     // Reopen to ensure btree is populated and MV store is empty
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Insert more rows into MVCC
     for i in 6..=10 {
@@ -1679,7 +1679,7 @@ fn test_mvcc_dual_seek_table_rowid_basic() {
 #[test]
 fn test_mvcc_dual_seek_interleaved_rows() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_interleaved_rows.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert odd rows
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER PRIMARY KEY, v TEXT)").unwrap();
@@ -1696,7 +1696,7 @@ fn test_mvcc_dual_seek_interleaved_rows() {
 
     // Reopen
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Insert even rows into MVCC
     for i in [2, 4, 6, 8, 10] {
@@ -1738,7 +1738,7 @@ fn test_mvcc_dual_seek_interleaved_rows() {
 #[test]
 fn test_mvcc_dual_seek_index_basic() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_index_basic.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table with index
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER, v TEXT)").unwrap();
@@ -1758,7 +1758,7 @@ fn test_mvcc_dual_seek_index_basic() {
 
     // Reopen
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Insert more rows into MVCC
     for i in 6..=10 {
@@ -1800,7 +1800,7 @@ fn test_mvcc_dual_seek_index_basic() {
 #[test]
 fn test_mvcc_dual_seek_with_update() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_with_update.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert rows
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER PRIMARY KEY, v TEXT)").unwrap();
@@ -1821,7 +1821,7 @@ fn test_mvcc_dual_seek_with_update() {
 
     // Reopen
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Update row 3 (creates MVCC version that shadows btree)
     execute_and_log(&conn, "UPDATE t SET v = 'updated_3' WHERE x = 3").unwrap();
@@ -1862,7 +1862,7 @@ fn test_mvcc_dual_seek_with_update() {
 #[test]
 fn test_mvcc_dual_seek_with_delete() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_with_delete.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert rows
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER PRIMARY KEY, v TEXT)").unwrap();
@@ -1879,7 +1879,7 @@ fn test_mvcc_dual_seek_with_delete() {
 
     // Reopen
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Delete row 3
     execute_and_log(&conn, "DELETE FROM t WHERE x = 3").unwrap();
@@ -1918,7 +1918,7 @@ fn test_mvcc_dual_seek_with_delete() {
 #[test]
 fn test_mvcc_dual_seek_range_operations() {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_dual_seek_range_operations.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and insert rows
     execute_and_log(&conn, "CREATE TABLE t (x INTEGER PRIMARY KEY)").unwrap();
@@ -1935,7 +1935,7 @@ fn test_mvcc_dual_seek_range_operations() {
 
     // Reopen
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Insert more rows into MVCC
     for i in [2, 4, 6] {
@@ -1989,7 +1989,7 @@ fn test_mvcc_dual_seek_range_operations() {
 #[test]
 fn test_commit_without_mvcc() {
     let tmp_db = TempDatabase::new("test_commit_without_mvcc.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
         .unwrap();
@@ -2023,7 +2023,7 @@ fn test_commit_without_mvcc() {
 #[test]
 fn test_rollback_without_mvcc() {
     let tmp_db = TempDatabase::new("test_rollback_without_mvcc.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
         .unwrap();
@@ -2060,7 +2060,7 @@ fn test_rollback_without_mvcc() {
 #[test]
 fn test_wal_savepoint_rollback_on_constraint_violation() {
     let tmp_db = TempDatabase::new("test_90969.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA cache_size = 200").unwrap();
 
@@ -2080,7 +2080,7 @@ fn test_wal_savepoint_rollback_on_constraint_violation() {
     let result =
         conn.execute("UPDATE t SET val = 'modified', u = CASE WHEN id = 1000 THEN 1 ELSE u END");
     assert!(
-        matches!(result, Err(LimboError::Constraint(_))),
+        matches!(result, Err(ZefirError::Constraint(_))),
         "Expected UNIQUE constraint violation, got: {result:?}"
     );
 
@@ -2130,7 +2130,7 @@ fn test_wal_savepoint_rollback_on_constraint_violation() {
 #[test]
 fn test_savepoint_rollback_across_wal_restart() {
     let tmp_db = TempDatabase::new("savepoint_wal_restart.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Small page cache so the big transaction below spills to the WAL
     // mid-transaction (uncommitted frames).
@@ -2170,7 +2170,7 @@ fn test_savepoint_rollback_across_wal_restart() {
 
     // A fresh connection must see a consistent database: only the first
     // batch and the post-rollback inserts.
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     let stmt = conn2.query("PRAGMA integrity_check").unwrap().unwrap();
     let row = helper_read_single_row(stmt);
     assert_eq!(
@@ -2216,25 +2216,25 @@ fn test_savepoint_rollback_across_wal_restart() {
     assert_eq!(row[0], Value::from_i64(310));
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_insert_after_database_full_in_transaction(tmp_db: TempDatabase) {
     insert_after_database_full(&tmp_db, "BEGIN", "COMMIT");
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_insert_after_database_full_in_savepoint(tmp_db: TempDatabase) {
     insert_after_database_full(&tmp_db, "SAVEPOINT s1", "RELEASE s1");
 }
 
 fn insert_after_database_full(tmp_db: &TempDatabase, begin: &str, end: &str) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(a)").unwrap();
     conn.execute("PRAGMA max_page_count = 3").unwrap();
     conn.execute(begin).unwrap();
     let result =
         conn.execute("INSERT INTO t1(rowid, a) VALUES (2, zeroblob(3000)), (1, zeroblob(3000))");
     assert!(
-        matches!(result, Err(LimboError::DatabaseFull)),
+        matches!(result, Err(ZefirError::DatabaseFull)),
         "expected database full, got: {result:?}"
     );
     conn.execute("PRAGMA max_page_count = 10").unwrap();
@@ -2248,11 +2248,11 @@ fn insert_after_database_full(tmp_db: &TempDatabase, begin: &str, end: &str) {
     assert_eq!(integrity, vec![("ok".to_string(),)]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR FAIL should keep changes made by the statement before the error.
 /// Unlike ABORT (the default), FAIL does not roll back successful inserts within the same statement.
 fn test_insert_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val TEXT)")
         .unwrap();
@@ -2261,7 +2261,7 @@ fn test_insert_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
 
     // INSERT OR FAIL with multiple rows - (3, 'third') succeeds, then (1, 'conflict') fails
     let result = conn.execute("INSERT OR FAIL INTO t VALUES (3, 'third'), (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify that row 3 was inserted (FAIL keeps prior changes)
     let stmt = conn.query("SELECT id FROM t ORDER BY id").unwrap().unwrap();
@@ -2276,11 +2276,11 @@ fn test_insert_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// The rows that INSERT OR FAIL and UPDATE OR FAIL keep count in both changes()
 /// and total_changes(), in autocommit mode and inside a transaction.
 fn test_or_fail_counts_kept_rows_in_total_changes(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let counts = |conn: &Arc<Connection>| -> Vec<(i64, i64)> {
         conn.exec_rows("SELECT changes(), total_changes()")
     };
@@ -2291,13 +2291,13 @@ fn test_or_fail_counts_kept_rows_in_total_changes(tmp_db: TempDatabase) {
         .unwrap();
 
     let result = conn.execute("INSERT OR FAIL INTO t VALUES (3, 'third'), (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
     assert_eq!(counts(&conn), vec![(1, 3)]);
 
     conn.execute("BEGIN").unwrap();
     let result =
         conn.execute("INSERT OR FAIL INTO t VALUES (4, 'fourth'), (5, 'fifth'), (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
     assert_eq!(counts(&conn), vec![(2, 5)]);
     conn.execute("COMMIT").unwrap();
 
@@ -2307,15 +2307,15 @@ fn test_or_fail_counts_kept_rows_in_total_changes(tmp_db: TempDatabase) {
         .unwrap();
     conn.execute("BEGIN").unwrap();
     let result = conn.execute("UPDATE OR FAIL u SET val = 40 WHERE id IN (1, 3)");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
     assert_eq!(counts(&conn), vec![(1, 9)]);
     conn.execute("COMMIT").unwrap();
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR ABORT (default) should rollback all changes from the statement on error.
 fn test_insert_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val TEXT)")
         .unwrap();
@@ -2325,7 +2325,7 @@ fn test_insert_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
     // INSERT OR ABORT with multiple rows - (3, 'third') would succeed, but (1, 'conflict') fails
     // and rolls back the entire statement
     let result = conn.execute("INSERT OR ABORT INTO t VALUES (3, 'third'), (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify that row 3 was NOT inserted (ABORT rolls back statement)
     let stmt = conn.query("SELECT id FROM t ORDER BY id").unwrap().unwrap();
@@ -2340,10 +2340,10 @@ fn test_insert_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR ROLLBACK in a transaction should rollback the entire transaction on error.
 fn test_insert_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val TEXT)")
         .unwrap();
@@ -2355,7 +2355,7 @@ fn test_insert_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
 
     // INSERT OR ROLLBACK causes the entire transaction to roll back
     let result = conn.execute("INSERT OR ROLLBACK INTO t VALUES (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify that row 2 was rolled back (ROLLBACK affects entire transaction)
     let stmt = conn.query("SELECT id FROM t ORDER BY id").unwrap().unwrap();
@@ -2371,10 +2371,10 @@ fn test_insert_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
     assert!(conn.get_auto_commit());
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR ROLLBACK with unique constraint in transaction should rollback the entire transaction.
 fn test_insert_or_rollback_unique_constraint_in_transaction(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
         .unwrap();
@@ -2386,7 +2386,7 @@ fn test_insert_or_rollback_unique_constraint_in_transaction(tmp_db: TempDatabase
 
     // INSERT OR ROLLBACK with unique constraint violation
     let result = conn.execute("INSERT OR ROLLBACK INTO t VALUES (3, 'alice')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify that row 2 (bob) was rolled back
     let stmt = conn
@@ -2400,10 +2400,10 @@ fn test_insert_or_rollback_unique_constraint_in_transaction(tmp_db: TempDatabase
     assert!(conn.get_auto_commit());
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR ROLLBACK in autocommit mode should behave like ABORT (single statement = transaction).
 fn test_insert_or_rollback_in_autocommit(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val TEXT)")
         .unwrap();
@@ -2411,7 +2411,7 @@ fn test_insert_or_rollback_in_autocommit(tmp_db: TempDatabase) {
 
     // INSERT OR ROLLBACK in autocommit mode
     let result = conn.execute("INSERT OR ROLLBACK INTO t VALUES (1, 'conflict')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify the original row is still there
     let stmt = conn
@@ -2422,10 +2422,10 @@ fn test_insert_or_rollback_in_autocommit(tmp_db: TempDatabase) {
     assert_eq!(rows, vec![vec![Value::Text("first".into())],]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// INSERT OR FAIL with unique constraint should keep successfully inserted rows.
 fn test_insert_or_fail_unique_constraint(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
         .unwrap();
@@ -2434,7 +2434,7 @@ fn test_insert_or_fail_unique_constraint(tmp_db: TempDatabase) {
 
     // INSERT OR FAIL - (3, 'charlie') succeeds, then (4, 'alice') fails
     let result = conn.execute("INSERT OR FAIL INTO t VALUES (3, 'charlie'), (4, 'alice')");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify charlie was inserted (FAIL keeps prior changes)
     let stmt = conn
@@ -2452,11 +2452,11 @@ fn test_insert_or_fail_unique_constraint(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// UPDATE OR FAIL should keep changes made by the statement before the error.
 /// Unlike ABORT (the default), FAIL does not roll back successful updates within the same statement.
 fn test_update_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER UNIQUE)")
         .unwrap();
@@ -2465,7 +2465,7 @@ fn test_update_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
 
     // UPDATE OR FAIL - try to set val=20 which conflicts with id=2
     let result = conn.execute("UPDATE OR FAIL t SET val = 20 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify original values (single row update, so nothing before the error to keep)
     let stmt = conn
@@ -2482,10 +2482,10 @@ fn test_update_or_fail_keeps_prior_changes(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// UPDATE OR ABORT (default) should rollback all changes from the statement on error.
 fn test_update_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER UNIQUE)")
         .unwrap();
@@ -2494,7 +2494,7 @@ fn test_update_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
 
     // UPDATE OR ABORT - try to set val=20 which conflicts with id=2
     let result = conn.execute("UPDATE OR ABORT t SET val = 20 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify original values (ABORT rolls back statement)
     let stmt = conn
@@ -2511,10 +2511,10 @@ fn test_update_or_abort_rolls_back_statement(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// UPDATE OR ROLLBACK in a transaction should rollback the entire transaction on error.
 fn test_update_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER UNIQUE)")
         .unwrap();
@@ -2527,7 +2527,7 @@ fn test_update_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
 
     // UPDATE OR ROLLBACK causes the entire transaction to roll back
     let result = conn.execute("UPDATE OR ROLLBACK t SET val = 30 WHERE id = 2");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify that all changes were rolled back (including the first UPDATE)
     let stmt = conn
@@ -2548,10 +2548,10 @@ fn test_update_or_rollback_rolls_back_transaction(tmp_db: TempDatabase) {
     assert!(conn.get_auto_commit());
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// UPDATE OR ROLLBACK in autocommit mode should work like ABORT.
 fn test_update_or_rollback_in_autocommit(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER UNIQUE)")
         .unwrap();
@@ -2560,7 +2560,7 @@ fn test_update_or_rollback_in_autocommit(tmp_db: TempDatabase) {
 
     // UPDATE OR ROLLBACK in autocommit mode
     let result = conn.execute("UPDATE OR ROLLBACK t SET val = 20 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::Constraint(_))));
+    assert!(matches!(result, Err(ZefirError::Constraint(_))));
 
     // Verify original values
     let stmt = conn
@@ -2580,9 +2580,9 @@ fn test_update_or_rollback_in_autocommit(tmp_db: TempDatabase) {
 /// UPDATE OR REPLACE falls back to ABORT for CHECK constraint violations.
 /// When a multi-row UPDATE hits a CHECK violation after already modifying some
 /// rows, the statement journal must roll back the partial writes.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_update_or_replace_check_stmt_rollback(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // v > 0: subtracting 15 succeeds for rows with v=20,30 but fails for v=10.
     // Row ordering means id=1 (v=10) is updated first, so the CHECK fires after
@@ -2619,9 +2619,9 @@ fn test_update_or_replace_check_stmt_rollback(tmp_db: TempDatabase) {
 
 /// UPDATE OR REPLACE falls back to ABORT for NOT NULL constraint violations
 /// (when the column has no default). Same rollback requirements as CHECK.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_update_or_replace_notnull_stmt_rollback(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // CASE expression makes only the last row NULL, so earlier rows are
     // successfully updated before the NOT NULL violation fires.
@@ -2672,7 +2672,7 @@ fn test_autoincrement_watermark_survives_restart() {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)")
             .unwrap();
         for i in 1..=5 {
@@ -2693,7 +2693,7 @@ fn test_autoincrement_watermark_survives_restart() {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("INSERT INTO t(v) VALUES ('after_restart')")
             .unwrap();
@@ -2722,7 +2722,7 @@ fn test_user_sequence_watermark_survives_restart_mvcc() {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE SEQUENCE myseq START 1 INCREMENT 1")
             .unwrap();
 
@@ -2741,7 +2741,7 @@ fn test_user_sequence_watermark_survives_restart_mvcc() {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('myseq')");
         assert!(
@@ -2764,17 +2764,17 @@ fn test_user_sequence_watermark_survives_restart_mvcc() {
 /// Note: concurrent nextval in overlapping transactions will write to the
 /// same backing table, causing WriteWriteConflict at commit — this is
 /// expected MVCC behavior, not a bug.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_concurrent_nextval_no_database_busy(tmp_db: TempDatabase) {
     if !tmp_db.enable_mvcc {
         return;
     }
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1
         .execute("CREATE SEQUENCE busy_seq START 1 INCREMENT 1")
         .unwrap();
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
 
     // Sequential nextval from different connections — no overlapping txns
     let r1: Vec<(i64,)> = conn1.exec_rows("SELECT nextval('busy_seq')");
@@ -2792,17 +2792,17 @@ fn test_concurrent_nextval_no_database_busy(tmp_db: TempDatabase) {
 /// P2 (autoincrement): Concurrent inserts into an AUTOINCREMENT table
 /// must not produce "database is busy" when the only contention is the
 /// sequence counter.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_concurrent_autoincrement_no_database_busy(tmp_db: TempDatabase) {
     if !tmp_db.enable_mvcc {
         return;
     }
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE autoinc_busy(id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)")
         .unwrap();
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
 
     // Concurrent inserts into the same table may conflict in MVCC at
     // the table level (both write to the same B-tree). The sequence
@@ -2827,9 +2827,9 @@ fn test_concurrent_autoincrement_no_database_busy(tmp_db: TempDatabase) {
 /// per-connection temp database just to lock it (SQLite treats it as a no-op
 /// while temp is not open). Creating it costs a temp file and an fsync on
 /// every new connection.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_does_not_create_temp_database(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x)").unwrap();
     for sql in ["BEGIN IMMEDIATE", "BEGIN EXCLUSIVE"] {
         conn.execute(sql).unwrap();
@@ -2845,9 +2845,9 @@ fn test_begin_immediate_does_not_create_temp_database(tmp_db: TempDatabase) {
 
 /// When BEGIN IMMEDIATE skips the not-yet-created temp database, temp objects
 /// created later in the same transaction must still commit and roll back with it.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_lazily_created_temp_follows_transaction(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x)").unwrap();
 
     // Temp created inside an IMMEDIATE transaction, then rolled back.

@@ -1,11 +1,11 @@
-//! Benchmarks for the Turso engine. The benchmarks are the bench targets
+//! Benchmarks for the ZefirDB engine. The benchmarks are the bench targets
 //! of this crate; the library holds code they share.
 
 /// Number of calls in one CodSpeed measurement of a divan benchmark.
 #[cfg(feature = "codspeed")]
 const CODSPEED_BATCH: usize = 100;
 
-/// The bencher that `#[turso_macros::divan_bench]` functions receive.
+/// The bencher that `#[zefirdb_macros::divan_bench]` functions receive.
 ///
 /// codspeed-divan-compat measures a single call. For a function of a few hundred
 /// instructions, one cache miss more or less (for example because unrelated code

@@ -431,7 +431,7 @@ expect error {
 }
 
 @setup filter_over_base
-@skip-if sqlite "uses turso-only test_nondet_counter() to observe nondet dedup behavior"
+@skip-if sqlite "uses zefirdb-only test_nondet_counter() to observe nondet dedup behavior"
 test filter-over-repeated-nondeterministic-call {
     -- Two window calls with identical nondeterministic arguments. The planner
     -- must NOT dedup them: each call needs its own source-subquery column, so
@@ -491,7 +491,7 @@ expect @js {
 }
 
 @setup filter_over_base
-@skip-if sqlite "uses turso-only test_nondet_counter() to observe walker pairing"
+@skip-if sqlite "uses zefirdb-only test_nondet_counter() to observe walker pairing"
 test filter-over-mixed-deterministic-and-nondeterministic-dedup {
     -- Two identical deterministic calls (a, b) collapse to one WindowFunction
     -- entry. Two identical nondeterministic calls must each get their own
@@ -518,7 +518,7 @@ expect {
 }
 
 @setup filter_over_base
-@skip-if sqlite "uses turso-only test_nondet_counter() to observe nondet dedup behavior"
+@skip-if sqlite "uses zefirdb-only test_nondet_counter() to observe nondet dedup behavior"
 test filter-over-nondeterministic-subquery-filter-dedup {
     -- The nondeterministic call is inside the FILTER subquery. Repeated
     -- SQL occurrences must get independent filter columns; otherwise both

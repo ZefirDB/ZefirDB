@@ -202,7 +202,7 @@ pub(super) struct MatrixVar {
 /// A matrix test case: one SQL template expanded over the cross-product of
 /// its `@var` decorators. Each expansion becomes an individual case named
 /// `<matrix>[<slug>]...[<slug>]` and is verified differentially at run
-/// time: Turso and the bundled SQLite oracle must produce the same rows,
+/// time: ZefirDB and the bundled SQLite oracle must produce the same rows,
 /// or both must reject the statement.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MatrixCase {
@@ -327,7 +327,7 @@ pub(crate) enum SkipCondition {
     Mvcc,
     /// Skip when running against the sqlite CLI backend
     Sqlite,
-    /// Skip when the test runner is a debug build. The Makefile builds tursodb
+    /// Skip when the test runner is a debug build. The Makefile builds zefirdb
     /// with the same profile as the runner.
     Debug,
 }

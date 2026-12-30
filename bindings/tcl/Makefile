@@ -1,11 +1,11 @@
-# Makefile for the Turso TCL extension.
+# Makefile for the ZefirDB TCL extension.
 #
-# The shared library wraps libturso_sqlite3 and exposes an in-process sqlite3
+# The shared library wraps libzefirdb_sqlite3 and exposes an in-process sqlite3
 # Tcl command compatible with the upstream SQLite Tcl binding, enabling the
 # sqlite/conformance/upstream harness to run without a subprocess per statement.
 #
 # Primary targets (Linux / Docker — no host toolchain required):
-#   docker-build   Build libturso_tcl.so inside a Debian container.
+#   docker-build   Build libzefirdb_tcl.so inside a Debian container.
 #   docker-test    Build and run the probe tests inside a Debian container.
 #
 # Local targets (requires TCL dev headers on the host):
@@ -13,14 +13,14 @@
 #   clean          Remove built artefacts.
 #
 # Usage:
-#   make docker-build            # produce bindings/tcl/libturso_tcl.so
+#   make docker-build            # produce bindings/tcl/libzefirdb_tcl.so
 #   make docker-test             # build + run probe tests
 #   make build                   # local build when TCL headers are available
 #   make clean
 
 ROOT_DIR  := $(shell cd ../.. && pwd)
-TURSO_LIB := $(shell $(ROOT_DIR)/scripts/cargo-target-dir)/release
-SRC       := $(ROOT_DIR)/bindings/tcl/turso_tcl.c
+ZEFIRDB_LIB := $(shell $(ROOT_DIR)/scripts/cargo-target-dir)/release
+SRC       := $(ROOT_DIR)/bindings/tcl/zefirdb_tcl.c
 INCLUDE   := $(ROOT_DIR)/bindings/c/include
 
 # Default target — local build (no Docker required).
@@ -40,16 +40,16 @@ docker-build:
 	  bash -c '\
 	    apt-get update -qq && \
 	    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tcl-dev && \
-	    cargo build --release -p turso_sqlite3 --features csv 2>&1 && \
-	    gcc -shared -fPIC -o bindings/tcl/libturso_tcl.so \
-	        bindings/tcl/turso_tcl.c \
+	    cargo build --release -p zefirdb_sqlite3 --features csv 2>&1 && \
+	    gcc -shared -fPIC -o bindings/tcl/libzefirdb_tcl.so \
+	        bindings/tcl/zefirdb_tcl.c \
 	        -I bindings/c/include \
 	        -I /usr/include/tcl8.6 \
 	        -L target/release \
-	        -lturso_sqlite3 \
+	        -lzefirdb_sqlite3 \
 	        -Wl,-rpath,'"'"'$$ORIGIN/../../target/release'"'"' \
 	        2>&1 && \
-	    echo "Build OK: bindings/tcl/libturso_tcl.so" \
+	    echo "Build OK: bindings/tcl/libzefirdb_tcl.so" \
 	  '
 
 # Build the shared library and run the probe tests in one container so the
@@ -63,16 +63,16 @@ docker-test:
 	  bash -c '\
 	    apt-get update -qq && \
 	    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tcl-dev && \
-	    cargo build --release -p turso_sqlite3 --features csv 2>&1 && \
-	    gcc -shared -fPIC -o bindings/tcl/libturso_tcl.so \
-	        bindings/tcl/turso_tcl.c \
+	    cargo build --release -p zefirdb_sqlite3 --features csv 2>&1 && \
+	    gcc -shared -fPIC -o bindings/tcl/libzefirdb_tcl.so \
+	        bindings/tcl/zefirdb_tcl.c \
 	        -I bindings/c/include \
 	        -I /usr/include/tcl8.6 \
 	        -L target/release \
-	        -lturso_sqlite3 \
+	        -lzefirdb_sqlite3 \
 	        -Wl,-rpath,'"'"'$$ORIGIN/../../target/release'"'"' \
 	        2>&1 && \
-	    echo "Build OK: bindings/tcl/libturso_tcl.so" && \
+	    echo "Build OK: bindings/tcl/libzefirdb_tcl.so" && \
 	    LD_LIBRARY_PATH=target/release tclsh bindings/tcl/test_probes.tcl \
 	  '
 
@@ -87,30 +87,30 @@ ifeq ($(UNAME_S),Darwin)
   TCL_INCLUDE  ?= $(shell pkg-config --cflags tcl 2>/dev/null || echo "-I$(_TCL_SDK_HDR)")
   TCL_LIBS     ?= $(shell pkg-config --libs   tcl 2>/dev/null || echo "-framework Tcl")
   SHARED_FLAG   = -dynamiclib
-  TARGET        = $(ROOT_DIR)/bindings/tcl/libturso_tcl.dylib
+  TARGET        = $(ROOT_DIR)/bindings/tcl/libzefirdb_tcl.dylib
 else
   TCL_INCLUDE  ?= $(shell pkg-config --cflags tcl 2>/dev/null || echo "-I/usr/include/tcl8.6")
   TCL_LIBS     ?= $(shell pkg-config --libs   tcl 2>/dev/null || echo "-ltcl8.6")
   SHARED_FLAG   = -shared -fPIC
-  TARGET        = $(ROOT_DIR)/bindings/tcl/libturso_tcl.so
+  TARGET        = $(ROOT_DIR)/bindings/tcl/libzefirdb_tcl.so
 endif
 
 .PHONY: build
 build:
-	cargo build --release -p turso_sqlite3 --features csv
+	cargo build --release -p zefirdb_sqlite3 --features csv
 	gcc $(SHARED_FLAG) -o $(TARGET) \
 	    $(SRC) \
 	    $(TCL_INCLUDE) \
 	    -I$(INCLUDE) \
-	    -L$(TURSO_LIB) \
-	    -lturso_sqlite3 \
+	    -L$(ZEFIRDB_LIB) \
+	    -lzefirdb_sqlite3 \
 	    $(TCL_LIBS) \
-	    -Wl,-rpath,'$(TURSO_LIB)'
+	    -Wl,-rpath,'$(ZEFIRDB_LIB)'
 	@echo "Built: $(TARGET)"
 
 # ---- Clean ------------------------------------------------------------------
 
 .PHONY: clean
 clean:
-	rm -f $(ROOT_DIR)/bindings/tcl/libturso_tcl.so \
-	      $(ROOT_DIR)/bindings/tcl/libturso_tcl.dylib
+	rm -f $(ROOT_DIR)/bindings/tcl/libzefirdb_tcl.so \
+	      $(ROOT_DIR)/bindings/tcl/libzefirdb_tcl.dylib

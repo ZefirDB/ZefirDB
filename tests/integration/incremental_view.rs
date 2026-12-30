@@ -1,23 +1,23 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::CursorTrait;
-use turso_core::storage::{BTreeWriteYieldPoint, BTREE_WRITE_YIELD_FAMILY};
-use turso_core::sync::Arc;
-use turso_core::types::{IOResultOr, SeekKey, SeekOp, SeekResult};
-use turso_core::ConnectOpts;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::OpenFlags;
-use turso_core::StepResult;
-use turso_core::{Connection, IOExt, IOResult, MemoryIO, Pager, Result, Value};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::CursorTrait;
+use zefirdb_core::storage::{BTreeWriteYieldPoint, BTREE_WRITE_YIELD_FAMILY};
+use zefirdb_core::sync::Arc;
+use zefirdb_core::types::{IOResultOr, SeekKey, SeekOp, SeekResult};
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::StepResult;
+use zefirdb_core::{Connection, IOExt, IOResult, MemoryIO, Pager, Result, Value};
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn aggregate_finalization_error_rolls_back_intermediate_state() {
     #[allow(clippy::arc_with_non_send_sync)]
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
         "ivm-aggregate-finalization-rollback.db",
@@ -1568,7 +1568,7 @@ fn test_rewind_after_failed_seek() -> Result<()> {
 #[test]
 fn maintenance_insert_resumes_after_overflow_cell_yield() {
     #[allow(clippy::arc_with_non_send_sync)]
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
         "ivm-maintenance-overflow-yield.db",

@@ -1,10 +1,10 @@
-# Turso Database Manual
+# ZefirDB Manual
 
-Welcome to Turso database manual!
+Welcome to ZefirDB database manual!
 
 ## Table of contents
 
-- [Turso Database Manual](#turso-database-manual)
+- [ZefirDB Manual](#zefirdb-database-manual)
   - [Table of contents](#table-of-contents)
   - [Introduction](#introduction)
     - [Getting Started](#getting-started)
@@ -48,7 +48,7 @@ Welcome to Turso database manual!
   - [Index Method](#index-method-experimental)
   - [Page Codecs](#page-codecs-experimental)
   - [Huge pages (Linux)](#huge-pages-linux)
-  - [Appendix A: Turso Internals](#appendix-a-turso-internals)
+  - [Appendix A: ZefirDB Internals](#appendix-a-zefirdb-internals)
     - [Frontend](#frontend)
       - [Parser](#parser)
       - [Code generator](#code-generator)
@@ -62,7 +62,7 @@ Welcome to Turso database manual!
 
 ## Introduction
 
-Turso is an in-process relational database engine, aiming towards full compatibility with SQLite.
+ZefirDB is an in-process relational database engine, aiming towards full compatibility with SQLite.
 
 Unlike client-server database systems such as PostgreSQL or MySQL, which require applications to communicate over network protocols for SQL execution,
 an in-process database is in your application memory space.
@@ -70,33 +70,33 @@ This embedded architecture eliminates network communication overhead, allowing f
 
 ### Getting Started
 
-You can install Turso on your computer as follows:
+You can install ZefirDB on your computer as follows:
 
 ```
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/tursodatabase/turso/releases/latest/download/turso_cli-installer.sh | sh
+  https://github.com/ZefirDB/ZefirDB/releases/latest/download/zefirdb_cli-installer.sh | sh
 ```
 
 
 ```
-brew install turso
+brew install zefirdb
 ```
 
 When you have the software installed, you can start a SQL shell as follows:
 
 ```console
-$ tursodb
-Turso
+$ zefirdb
+ZefirDB
 Enter ".help" for usage hints.
 Connected to a transient in-memory database.
 Use ".open FILENAME" to reopen on a persistent database
-turso> SELECT 'hello, world';
+zefirdb> SELECT 'hello, world';
 hello, world
 ```
 
 ### Limitations
 
-Turso aims towards full SQLite compatibility but has the following limitations:
+ZefirDB aims towards full SQLite compatibility but has the following limitations:
 
 * Query result ordering is not guaranteed to be the same (see [#2964](https://github.com/tursodatabase/turso/issues/2964) for more discussion)
 * No multi-process access
@@ -121,15 +121,15 @@ MVCC is a supported journal mode. It has the following limitations:
 
 ## The SQL shell
 
-The `tursodb` command provides an interactive SQL shell, similar to `sqlite3`. You can start it in in-memory mode as follows:
+The `zefirdb` command provides an interactive SQL shell, similar to `sqlite3`. You can start it in in-memory mode as follows:
 
 ```console
-$ tursodb
-Turso
+$ zefirdb
+ZefirDB
 Enter ".help" for usage hints.
 Connected to a transient in-memory database.
 Use ".open FILENAME" to reopen on a persistent database
-turso> SELECT 'hello, world';
+zefirdb> SELECT 'hello, world';
 hello, world
 ```
 
@@ -157,7 +157,7 @@ The SQL shell supports the following command line options:
 | `--mcp` | Start a MCP server instead of the interactive shell |
 | `--experimental-encryption` | Enable experimental encryption at rest feature. **Note:** the feature is not production ready so do not use it for critical data right now. |
 | `--experimental-views` | Enable experimental views feature. **Note**: the feature is not production ready so do not use it for critical data right now. |
-| `--experimental-multiprocess-wal` | Enable experimental multi-process WAL coordination via the `.tshm` sidecar. Supported on 64-bit Unix, and on 64-bit Windows when used with `--vfs experimental_win_iocp`. **Note:** the feature is not production ready so do not use it for critical data right now. |
+| `--experimental-multiprocess-wal` | Enable experimental multi-process WAL coordination via the `.zshm` sidecar. Supported on 64-bit Unix, and on 64-bit Windows when used with `--vfs experimental_win_iocp`. **Note:** the feature is not production ready so do not use it for critical data right now. |
 
 ## Transactions
 
@@ -167,10 +167,10 @@ Transactions maintain database integrity in the presence of errors, crashes, and
 
 Each connection can have exactly one active transaction at a time. All statements prepared on a connection belong to the same transaction context. You cannot interleave statement execution across different transactions on a single connection. When you need concurrency (including `BEGIN CONCURRENT`), you need to use *different connections*, not parallel statements within the same connection.
 
-Turso supports three types of transactions: **deferred**, **immediate**, and **concurrent** transactions:
+ZefirDB supports three types of transactions: **deferred**, **immediate**, and **concurrent** transactions:
 
 * **Deferred (default)**: The transaction begins in a suspended state and does not acquire locks immediately. It starts a read transaction when the first read SQL statement (e.g., `SELECT`) runs, and upgrades to a write transaction only when the first write SQL statement (e.g., `INSERT`, `UPDATE`, `DELETE`) executes. This mode allows concurrency for reads and delays write locks, which can reduce contention.
-* **Immediate**: The transaction starts immediately with a reserved write lock, preventing other write transactions from starting concurrently but allowing reads. It attempts to acquire the write lock right away on the `BEGIN` statement, which can fail if another write transaction exists. The `EXCLUSIVE` mode is always an alias for `IMMEDIATE` in Turso, just like it is in SQLite in WAL mode.
+* **Immediate**: The transaction starts immediately with a reserved write lock, preventing other write transactions from starting concurrently but allowing reads. It attempts to acquire the write lock right away on the `BEGIN` statement, which can fail if another write transaction exists. The `EXCLUSIVE` mode is always an alias for `IMMEDIATE` in ZefirDB, just like it is in SQLite in WAL mode.
 * **Concurrent (MVCC only)**: Like a deferred transaction, the transaction starts when its first SQL statement runs, and it allows multiple concurrent read and write transactions. When a concurrent transaction commits, the database performs row-level conflict detection and returns a `SQLITE_BUSY` (write-write conflict) error if the transaction attempted to modify a row that was concurrently modified by another transaction. This mode provides the highest level of concurrency at the cost of potential transaction conflicts that must be retried by the application. The transaction isolation level provided by concurrent transactions is snapshot isolation.
 
 ### Deferred transaction lifecycle
@@ -244,14 +244,14 @@ ALTER TABLE table_name DROP COLUMN column_name
 **Example:**
 
 ```console
-turso> CREATE TABLE t(x);
-turso> .schema t;
+zefirdb> CREATE TABLE t(x);
+zefirdb> .schema t;
 CREATE TABLE t (x);
-turso> ALTER TABLE t ADD COLUMN y TEXT;
-turso> .schema t
+zefirdb> ALTER TABLE t ADD COLUMN y TEXT;
+zefirdb> .schema t
 CREATE TABLE t ( x , y TEXT );
-turso> ALTER TABLE t DROP COLUMN y;
-turso> .schema t
+zefirdb> ALTER TABLE t DROP COLUMN y;
+zefirdb> .schema t
 CREATE TABLE t ( x  );
 ```
 
@@ -290,7 +290,7 @@ COMMIT [ TRANSACTION ]
 ### `CREATE INDEX` — define a new index
 
 > [!NOTE]  
-> Indexes are currently experimental in Turso and not enabled by default.
+> Indexes are currently experimental in ZefirDB and not enabled by default.
 
 **Synopsis:**
 
@@ -301,8 +301,8 @@ CREATE INDEX [ index_name ] ON table_name ( column_name )
 **Example:**
 
 ```
-turso> CREATE TABLE t(x);
-turso> CREATE INDEX t_idx ON t(x);
+zefirdb> CREATE TABLE t(x);
+zefirdb> CREATE INDEX t_idx ON t(x);
 ```
 
 ### `CREATE TABLE` — define a new table
@@ -316,9 +316,9 @@ CREATE TABLE table_name ( column_name [ column_type ], ... )
 **Example:**
 
 ```console
-turso> DROP TABLE t;
-turso> CREATE TABLE t(x);
-turso> .schema t
+zefirdb> DROP TABLE t;
+zefirdb> CREATE TABLE t(x);
+zefirdb> .schema t
 CREATE TABLE t (x);
 ```
 
@@ -333,18 +333,18 @@ DELETE FROM table_name [ WHERE expression ]
 **Example:**
 
 ```console
-turso> DELETE FROM t WHERE x > 1;
+zefirdb> DELETE FROM t WHERE x > 1;
 ```
 
 ### `DROP INDEX` - remove an index
 
 > [!NOTE]  
-> Indexes are currently experimental in Turso and not enabled by default.
+> Indexes are currently experimental in ZefirDB and not enabled by default.
 
 **Example:**
 
 ```console
-turso> DROP INDEX idx;
+zefirdb> DROP INDEX idx;
 ```
 
 ### `DROP TABLE` — remove a table
@@ -352,7 +352,7 @@ turso> DROP INDEX idx;
 **Example:**
 
 ```console
-turso> DROP TABLE t;
+zefirdb> DROP TABLE t;
 ```
 
 ### `END TRANSACTION` — commit the current transaction
@@ -376,8 +376,8 @@ INSERT INTO table_name [ ( column_name, ... ) ] VALUES ( value, ... ) [, ( value
 **Example:**
 
 ```
-turso> INSERT INTO t VALUES (1), (2), (3);
-turso> SELECT * FROM t;
+zefirdb> INSERT INTO t VALUES (1), (2), (3);
+zefirdb> SELECT * FROM t;
 ┌───┐
 │ x │
 ├───┤
@@ -407,15 +407,15 @@ SELECT expression
 **Example:**
 
 ```console
-turso> SELECT 1;
+zefirdb> SELECT 1;
 ┌───┐
 │ 1 │
 ├───┤
 │ 1 │
 └───┘
-turso> CREATE TABLE t(x);
-turso> INSERT INTO t VALUES (1), (2), (3);
-turso> SELECT * FROM t WHERE x >= 2;
+zefirdb> CREATE TABLE t(x);
+zefirdb> INSERT INTO t VALUES (1), (2), (3);
+zefirdb> SELECT * FROM t WHERE x >= 2;
 ┌───┐
 │ x │
 ├───┤
@@ -435,9 +435,9 @@ UPDATE table_name SET column_name = value [WHERE expression]
 **Example:**
 
 ```console
-turso> CREATE TABLE t(x);
-turso> INSERT INTO t VALUES (1), (2), (3);
-turso> SELECT * FROM t;
+zefirdb> CREATE TABLE t(x);
+zefirdb> INSERT INTO t VALUES (1), (2), (3);
+zefirdb> SELECT * FROM t;
 ┌───┐
 │ x │
 ├───┤
@@ -445,8 +445,8 @@ turso> SELECT * FROM t;
 │ 2 │
 │ 3 │
 └───┘
-turso> UPDATE t SET x = 4 WHERE x >= 2;
-turso> SELECT * FROM t;
+zefirdb> UPDATE t SET x = 4 WHERE x >= 2;
+zefirdb> SELECT * FROM t;
 ┌───┐
 │ x │
 ├───┤
@@ -458,7 +458,7 @@ turso> SELECT * FROM t;
 
 ## JavaScript API
 
-Turso supports a JavaScript API, both with native and WebAssembly package options.
+ZefirDB supports a JavaScript API, both with native and WebAssembly package options.
 
 Please read the [JavaScript API reference](javascript-api-reference.md) for more information.
 
@@ -467,31 +467,31 @@ Please read the [JavaScript API reference](javascript-api-reference.md) for more
 Installing the native package:
 
 ```console
-npm i @tursodatabase/database
+npm i zefirdb
 ```
 
 Installing the WebAssembly package:
 
 ```console
-npm i @tursodatabase/database --cpu wasm32
+npm i zefirdb --cpu wasm32
 ```
 
 ### Getting Started
 
-To use Turso from JavaScript application, you need to import `Database` type from the `@tursodatabase/database` package.
+To use ZefirDB from JavaScript application, you need to import `Database` type from the `zefirdb` package.
 You can the prepare a statement with `Database.prepare` method and execute the SQL statement with `Statement.get()` method.
 
 ```
-import { connect } from '@tursodatabase/database';
+import { connect } from 'zefirdb';
 
-const db = await connect('turso.db');
+const db = await connect('zefirdb.db');
 const row = db.prepare('SELECT 1').get();
 console.log(row);
 ```
 
 ## SQLite C API
 
-Turso supports a subset of the SQLite C API, including libSQL extensions.
+ZefirDB supports a subset of the SQLite C API, including libSQL extensions.
 
 ### Basic operations
 
@@ -577,7 +577,7 @@ in the `p_frame_count` parameter.
 
 ## Journal Mode
 
-Turso supports switching between different journal modes at runtime using the `PRAGMA journal_mode` statement. Journal modes control how the database handles transaction logging and durability.
+ZefirDB supports switching between different journal modes at runtime using the `PRAGMA journal_mode` statement. Journal modes control how the database handles transaction logging and durability.
 
 ### Supported Modes
 
@@ -611,13 +611,13 @@ PRAGMA journal_mode = mvcc;
 ### Example
 
 ```console
-turso> PRAGMA journal_mode;
+zefirdb> PRAGMA journal_mode;
 ┌──────────────┐
 │ journal_mode │
 ├──────────────┤
 │ wal          │
 └──────────────┘
-turso> PRAGMA journal_mode = mvcc;
+zefirdb> PRAGMA journal_mode = mvcc;
 ┌───────────────────┐
 │ journal_mode      │
 ├───────────────────┤
@@ -660,15 +660,15 @@ Database storage, WAL, and encrypted MVCC logical logs are protected. Raw opens,
 
 ## Vector search
 
-Turso supports vector search for building workloads such as semantic search, recommendation systems, and similarity matching. Vector embeddings can be stored and queried using specialized functions for distance calculations.
+ZefirDB supports vector search for building workloads such as semantic search, recommendation systems, and similarity matching. Vector embeddings can be stored and queried using specialized functions for distance calculations.
 
 ### Vector types
 
-Turso supports **dense**, **sparse**, **quantized**, and **binary** vector representations:
+ZefirDB supports **dense**, **sparse**, **quantized**, and **binary** vector representations:
 
 #### Dense vectors
 
-Dense vectors store a value for every dimension. Turso provides two precision levels:
+Dense vectors store a value for every dimension. ZefirDB provides two precision levels:
 
 * **Float32 dense vectors** (`vector32`): 32-bit floating-point values, suitable for most machine learning embeddings (e.g., OpenAI embeddings, sentence transformers). Uses 4 bytes per dimension.
 * **Float64 dense vectors** (`vector64`): 64-bit floating-point values for applications requiring higher precision. Uses 8 bytes per dimension.
@@ -750,7 +750,7 @@ SELECT vector_extract(embedding) FROM documents;
 
 #### Distance functions
 
-Turso provides three distance metrics for measuring vector similarity. Both vectors must be of the same type and dimension. All distance functions support Float32, Float64, Float32Sparse, Float8, and Float1Bit vectors unless noted otherwise.
+ZefirDB provides three distance metrics for measuring vector similarity. Both vectors must be of the same type and dimension. All distance functions support Float32, Float64, Float32Sparse, Float8, and Float1Bit vectors unless noted otherwise.
 
 **`vector_distance_cos(v1, v2)`**
 
@@ -866,15 +866,15 @@ LIMIT 5;
 
 ## Full-Text Search (Experimental)
 
-Turso provides full-text search (FTS) capabilities powered by the [Tantivy](https://github.com/quickwit-oss/tantivy) search engine library. FTS enables efficient text search with relevance ranking, boolean queries, phrase matching, and more.
+ZefirDB provides full-text search (FTS) capabilities powered by the [Tantivy](https://github.com/quickwit-oss/tantivy) search engine library. FTS enables efficient text search with relevance ranking, boolean queries, phrase matching, and more.
 
 > **Note:** Full-text search is an experimental feature and requires the `fts` feature to be enabled at compile time.
 
 ### Where FTS is available
 
-FTS requires the `fts` Cargo feature on `turso_core` and a non-WebAssembly target.
-It is not part of `turso_core`'s default features. The module in
-`core/index_method/mod.rs` is guarded by
+FTS requires the `fts` Cargo feature on `zefirdb-core` and a non-WebAssembly target.
+It is not part of `zefirdb_core`'s default features. The module in
+`crates/zefirdb-core/index_method/mod.rs` is guarded by
 `#[cfg(all(feature = "fts", not(target_family = "wasm")))]`, so enabling the feature
 does not make FTS available on WebAssembly.
 
@@ -882,19 +882,19 @@ At this repository revision, the source build configuration is:
 
 | Build | FTS configuration |
 | --- | --- |
-| `tursodb` CLI | Enables `turso_core/fts` |
-| `turso_core` on a native target | Enable it in the dependency's `features = ["fts"]` |
-| `turso` Rust binding on a native target | Includes `fts` in its default features |
-| `@tursodatabase/database` native addon built from this source | Enables `turso_core/fts` |
-| `@tursodatabase/database-wasm` | Excluded on WebAssembly |
+| `zefirdb` CLI | Enables `zefirdb-core/fts` |
+| `zefirdb_core` on a native target | Enable it in the dependency's `features = ["fts"]` |
+| `zefirdb` Rust binding on a native target | Includes `fts` in its default features |
+| `zefirdb` native addon built from this source | Enables `zefirdb-core/fts` |
+| `@zefirdb/wasm` | Excluded on WebAssembly |
 
 The native addon's build script in `bindings/javascript/packages/native/package.json`
-uses `bindings/javascript/Cargo.toml`, which enables `turso_core/fts`. This describes
+uses `bindings/javascript/Cargo.toml`, which enables `zefirdb-core/fts`. This describes
 the repository's build configuration; it does not establish whether a particular published npm version
 contains FTS. Check the release version you use.
 
 FTS indexes are also an experimental index method, so the connection must enable index
-methods (`--experimental-index-method` in the `tursodb` CLI). Without it, `CREATE INDEX
+methods (`--experimental-index-method` in the `zefirdb` CLI). Without it, `CREATE INDEX
 ... USING fts` fails with `index method is an experimental feature`. With index methods
 enabled but the module absent, it fails at module lookup with an unknown-module-name
 error. A WebAssembly build has the same limitation even when the `fts` Cargo feature is
@@ -980,7 +980,7 @@ WITH (tokenizer = 'simple', weights = 'name=3.0,description=1.0');
 
 ### Query Functions
 
-Turso provides three FTS functions:
+ZefirDB provides three FTS functions:
 
 #### `fts_match(col1, col2, ..., 'query')`
 #### or `WHERE col1, col2 MATCH 'query'`
@@ -1098,7 +1098,7 @@ ORDER BY score DESC;
 
 ## CDC (Early Preview)
 
-Turso supports [Change Data Capture](https://en.wikipedia.org/wiki/Change_data_capture), a powerful pattern for tracking and recording changes to your database in real-time. Instead of periodically scanning tables to find what changed, CDC automatically logs every insert, update, and delete as it happens per connection.
+ZefirDB supports [Change Data Capture](https://en.wikipedia.org/wiki/Change_data_capture), a powerful pattern for tracking and recording changes to your database in real-time. Instead of periodically scanning tables to find what changed, CDC automatically logs every insert, update, and delete as it happens per connection.
 
 ### Enabling CDC
 
@@ -1115,22 +1115,22 @@ PRAGMA capture_data_changes_conn('<mode>[,custom_cdc_table]');
     - `full`: Captures both before and after states (recommended for complete audit trail)
 
 - `custom_cdc` is optional, It lets you specify a custom table to capture changes.
-If no table is provided, Turso uses a default `turso_cdc` table.
+If no table is provided, ZefirDB uses a default `zefirdb_cdc` table.
 
 
-When **Change Data Capture (CDC)** is enabled for a connection, Turso automatically logs all modifications from that connection into a dedicated table (default: `turso_cdc`). This table records each change with details about the operation, the affected row or schema object, and its state **before** and **after** the modification.
+When **Change Data Capture (CDC)** is enabled for a connection, ZefirDB automatically logs all modifications from that connection into a dedicated table (default: `zefirdb_cdc`). This table records each change with details about the operation, the affected row or schema object, and its state **before** and **after** the modification.
 
 > **Note:** Currently, the CDC table is a regular table stored explicitly on disk. If you use full CDC mode and update rows frequently, each update of size N bytes will be written three times to disk (once for the before state, once for the after state, and once for the actual value in the WAL). Frequent updates in full mode can therefore significantly increase disk I/O.
 
 
 
 - **`change_id` (INTEGER)**  
-  A monotonically increasing integer uniquely identifying each change record.(guaranteed by turso-db) 
+  A monotonically increasing integer uniquely identifying each change record.(guaranteed by zefirdb-db) 
   - Always strictly increasing.  
   - Serves as the primary key.  
 
 - **`change_time` (INTEGER)**  
-> turso-db guarantee nothing about properties of the change_time sequence 
+> zefirdb-db guarantee nothing about properties of the change_time sequence 
   Local timestamp (Unix epoch, seconds) when the change was recorded.  
   - Not guaranteed to be strictly increasing (can drift or repeat).  
 
@@ -1150,7 +1150,7 @@ When **Change Data Capture (CDC)** is enabled for a connection, Turso automatica
   Rowid of the affected row in the source table.  
   - For DDL operations: rowid of the `sqlite_schema` entry.  
   - NULL for COMMIT records.  
-  - **Note:** `WITHOUT ROWID` tables are not supported in the tursodb and CDC
+  - **Note:** `WITHOUT ROWID` tables are not supported in the zefirdb and CDC
 
 - **`before` (BLOB)**  
   Full state of the row/schema **before** an UPDATE or DELETE
@@ -1183,20 +1183,20 @@ An explicit transaction that captures no changes, for example one whose only sta
 
 ```zsh
 Example:
-turso> PRAGMA capture_data_changes_conn('full');
-turso> .tables
-turso_cdc
-turso> CREATE TABLE users (
+zefirdb> PRAGMA capture_data_changes_conn('full');
+zefirdb> .tables
+zefirdb_cdc
+zefirdb> CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     name TEXT
 );
-turso> INSERT INTO users VALUES (1, 'John'), (2, 'Jane');
+zefirdb> INSERT INTO users VALUES (1, 'John'), (2, 'Jane');
 
 UPDATE users SET name='John Doe' WHERE id=1;
 
 DELETE FROM users WHERE id=2;
 
-SELECT change_id, change_time, change_type, table_name, id, change_txn_id FROM turso_cdc;
+SELECT change_id, change_time, change_type, table_name, id, change_txn_id FROM zefirdb_cdc;
 ┌───────────┬─────────────┬─────────────┬───────────────┬────┬───────────────┐
 │ change_id │ change_time │ change_type │ table_name    │ id │ change_txn_id │
 ├───────────┼─────────────┼─────────────┼───────────────┼────┼───────────────┤
@@ -1210,7 +1210,7 @@ SELECT change_id, change_time, change_type, table_name, id, change_txn_id FROM t
 │         8 │  1783939853 │          -1 │ users         │  2 │             8 │
 │         9 │  1783939853 │           2 │               │    │             8 │
 └───────────┴─────────────┴─────────────┴───────────────┴────┴───────────────┘
-turso>
+zefirdb>
 
 ```
 
@@ -1220,7 +1220,7 @@ If you modify your table schema (adding/dropping columns), the `table_columns_js
 
 ## Index Method (Experimental)
 
-`tursodb` allows developers to implement custom data access methods and integrate them seamlessly with the query planner. This feature is conceptually similar to [VTable](https://www.sqlite.org/vtab.html) but provides greater flexibility and automatic query planner integration. The feature is experimental and currently gated behind the `--experimental-index-method` flag.
+`zefirdb` allows developers to implement custom data access methods and integrate them seamlessly with the query planner. This feature is conceptually similar to [VTable](https://www.sqlite.org/vtab.html) but provides greater flexibility and automatic query planner integration. The feature is experimental and currently gated behind the `--experimental-index-method` flag.
 
 ### DDL
 
@@ -1276,7 +1276,7 @@ The additional filter `WHERE user = ?` does not fit the Index Method's query pat
 
 ### Internals
 
-Each Index Method consists of three traits that work together (for details, see the index method module [root](../core/index_method/mod.rs)):
+Each Index Method consists of three traits that work together (for details, see the index method module [root](../crates/zefirdb-core/index_method/mod.rs)):
 
 * **`IndexMethod`** — the root trait for all Index Methods, responsible for creating `IndexMethodAttachment` instances for a given table.
 * **`IndexMethodAttachment`** — represents an Index Method instance bound to a specific table. It can create cursors for query execution and defines the metadata needed for integration with the query planner.
@@ -1286,7 +1286,7 @@ An Index Method can store its data in any way. We recommend a B-tree, because th
 
 Under MVCC, the handle is bound to the current transaction and snapshot. Rows written through the handle are versioned like the rows of any other table, and the method needs no MVCC-specific code. The method never finds the index or its root page itself.
 
-For more details, see [`toy_vector_sparse_ivf`](../core/index_method/toy_vector_sparse_ivf.rs) implementation.
+For more details, see [`toy_vector_sparse_ivf`](../crates/zefirdb-core/index_method/toy_vector_sparse_ivf.rs) implementation.
 
 ## Page Codecs (Experimental)
 
@@ -1327,7 +1327,7 @@ report values that match `required_reserved_bytes()` and the decoded header.
 
 For a complete database and WAL round trip, see
 `page_codec_round_trips_wal_and_checkpointed_database_with_bootstrap_header` in
-[the page codec tests](../core/lib.rs).
+[the page codec tests](../crates/zefirdb-core/lib.rs).
 
 External page codecs currently support the in-process WAL, checkpointing,
 `VACUUM`, and `VACUUM INTO`. They do not support MVCC, experimental
@@ -1337,17 +1337,17 @@ codec are not readable by ordinary SQLite tools without a compatible codec.
 ## Huge pages (Linux)
 
 Each open database keeps its pages in two memory areas of about 3 MB, one for
-database pages and one for WAL frames. On Linux, Turso can ask the kernel to back
+database pages and one for WAL frames. On Linux, ZefirDB can ask the kernel to back
 these areas with 2 MB transparent huge pages. It does not by default: a huge page is
 filled as soon as one page in it is used, so even a small database would then cost
 about 2 MB of memory instead of about 150 KB.
 
-Set the `TURSO_HUGE_PAGES` environment variable to `1` or `true` to ask for huge
+Set the `ZEFIRDB_HUGE_PAGES` environment variable to `1` or `true` to ask for huge
 pages. The variable is read once, when the process opens its first database, so set
 it before the process starts. Every database in the process uses the same setting.
 
 ```console
-TURSO_HUGE_PAGES=1 ./my-server
+ZEFIRDB_HUGE_PAGES=1 ./my-server
 ```
 
 Huge pages only help a process that keeps many large, busy databases open. In
@@ -1362,28 +1362,28 @@ The variable has an effect only when the kernel's transparent huge page mode is
 huge pages for these areas anyway, and in `never` mode it never does. On other
 operating systems the variable is ignored.
 
-## Appendix A: Turso Internals
+## Appendix A: ZefirDB Internals
 
-Turso's architecture resembles SQLite's but differs primarily in its
+ZefirDB's architecture resembles SQLite's but differs primarily in its
 asynchronous I/O model. This asynchronous design enables applications to
 leverage modern I/O interfaces like `io_uring,` maximizing storage device
 performance. While an in-process database offers significant performance
 advantages, integration with cloud services remains crucial for operations
-like backups. Turso's asynchronous I/O model facilitates this by supporting
+like backups. ZefirDB's asynchronous I/O model facilitates this by supporting
 networked storage capabilities.
 
-The high-level interface to Turso is the same as in SQLite:
+The high-level interface to ZefirDB is the same as in SQLite:
 
 * SQLite query language
 * The `sqlite3_prepare()` function for translating SQL statements to programs
   ("prepared statements")
 * The `sqlite3_step()` function for executing programs
 
-If we start with the SQLite query language, you can use the `turso`
+If we start with the SQLite query language, you can use the `zefirdb`
 command, for example, to evaluate SQL statements in the shell:
 
 ```
-turso> SELECT 'hello, world';
+zefirdb> SELECT 'hello, world';
 hello, world
 ```
 
@@ -1392,18 +1392,18 @@ interface to parse the statement and generate a bytecode program, a step
 called preparing a statement. When a statement is prepared, it can be executed
 using the `sqlite3_step()` function.
 
-To illustrate the different components of Turso, we can look at the sequence
+To illustrate the different components of ZefirDB, we can look at the sequence
 diagram of a query from the CLI to the bytecode virtual machine (VDBE):
 
 ```mermaid
 sequenceDiagram
 
-participant main as cli/main
-participant Database as core/lib/Database
-participant Connection as core/lib/Connection
+participant main as crates/zefirdb-cli/main
+participant Database as crates/zefirdb-core/lib/Database
+participant Connection as crates/zefirdb-core/lib/Connection
 participant Parser as sql/mod/Parser
 participant translate as translate/mod
-participant Statement as core/lib/Statement
+participant Statement as crates/zefirdb-core/lib/Statement
 participant Program as vdbe/mod/Program
 
 main->>Database: open_file
@@ -1436,7 +1436,7 @@ statement using the `EXPLAIN` command in the shell. For our example SQL
 statement, the bytecode looks as follows:
 
 ```
-turso> EXPLAIN SELECT 'hello, world';
+zefirdb> EXPLAIN SELECT 'hello, world';
 addr  opcode             p1    p2    p3    p4             p5  comment
 ----  -----------------  ----  ----  ----  -------------  --  -------
 0     Init               0     4     0                    0   Start at 4
@@ -1587,10 +1587,10 @@ On disk, the encrypted page 1 contains special bytes replacing SQLite's magic by
 first 16 bytes):
 
 ```ignore
-                   Turso Header (16 bytes)
+                   ZefirDB Header (16 bytes)
        ┌─────────┬───────┬────────┬──────────────────┐
        │         │       │        │                  │
-       │ "Turso" │Version│ Cipher │     Unused       │
+       │ "ZefirDB" │Version│ Cipher │     Unused       │
        │  (5)    │ (1)   │  (1)   │    (9 bytes)     │
        │         │       │        │                  │
        └─────────┴───────┴────────┴──────────────────┘
@@ -1598,7 +1598,7 @@ first 16 bytes):
 
        Standard SQLite Header: "SQLite format 3\0" (16 bytes)
                            ↓
-       Turso Encrypted Header: "Turso" + Version + Cipher ID + Unused
+       ZefirDB Encrypted Header: "Turso" + Version + Cipher ID + Unused
 ```
 
 The current version is 0x00. The cipher IDs are:

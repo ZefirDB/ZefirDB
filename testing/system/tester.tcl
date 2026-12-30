@@ -11,8 +11,8 @@ set debug_dir "[exec ./scripts/cargo-target-dir]/debug"
 # Mapping of extension names to their respective library paths per database type
 set extension_map [list \
     test_ext [list \
-        sqlite "$debug_dir/liblimbo_sqlite_test_ext" \
-        turso  "$debug_dir/libturso_ext_tests" \
+        sqlite "$debug_dir/libzefirdb_sqlite_test_ext" \
+        zefirdb  "$debug_dir/libzefirdb_ext_tests" \
     ] \
 ]
 
@@ -22,8 +22,8 @@ proc load_extension {extension_name} {
 
     set version_output [exec $::sqlite_exec --version]
 
-    set is_turso [string match "*Turso*" $version_output]
-    set db_type [expr {$is_turso ? "turso" : "sqlite"}]
+    set is_zefirdb [string match "*ZefirDB*" $version_output]
+    set db_type [expr {$is_zefirdb ? "zefirdb" : "sqlite"}]
 
     set ext_info [dict get $extension_map $extension_name]
     set ext_path [dict get $ext_info $db_type]
@@ -47,7 +47,7 @@ proc evaluate_sql {sqlite_exec db_name sql} {
     }
 
     set mvcc_journal_mode ""
-    if {[is_turso_mvcc]} {
+    if {[is_zefirdb_mvcc]} {
         append mvcc_journal_mode "PRAGMA journal_mode=mvcc;\n"
     }
 
@@ -56,7 +56,7 @@ proc evaluate_sql {sqlite_exec db_name sql} {
     set command [list $sqlite_exec $db_name]
     set output [exec echo $statements | {*}$command]
 
-    if {[is_turso_mvcc]} {
+    if {[is_zefirdb_mvcc]} {
         # PRAGMA journal_mode=mvcc returns a single line result
         # at the top; drop that first line from the output.
         set lines [split $output "\n"]
@@ -148,7 +148,7 @@ proc within_tolerance {actual expected tolerance} {
 }
 
 # This function is used to test floating point values within a tolerance
-# FIXME: When Limbo's floating point presentation matches to SQLite, this could/should be removed
+# FIXME: When ZefirDB's floating point presentation matches to SQLite, this could/should be removed
 proc do_execsql_test_tolerance {test_name sql_statements expected_outputs tolerance} {
     foreach db $::test_dbs {
         test_put "Running test" $db $test_name
@@ -316,6 +316,6 @@ proc do_execsql_test_in_memory_error {test_name sql_statements expected_error_pa
     run_test_expecting_error $::sqlite_exec $db_name $combined_sql $expected_error_pattern
 }
 
-proc is_turso_mvcc {} {
-    return [expr {[info exists ::env(SQLITE_EXEC)] && $::env(SQLITE_EXEC) eq "scripts/turso-mvcc-sqlite3"}]
+proc is_zefirdb_mvcc {} {
+    return [expr {[info exists ::env(SQLITE_EXEC)] && $::env(SQLITE_EXEC) eq "scripts/zefirdb-mvcc-sqlite3"}]
 }

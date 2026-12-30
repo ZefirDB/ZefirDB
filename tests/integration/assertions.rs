@@ -59,12 +59,12 @@ impl SqlValue for rusqlite::types::Value {
     }
 }
 
-impl SqlValue for turso_core::Value {
+impl SqlValue for zefirdb_core::Value {
     fn matches(&self, cell: &Cell) -> bool {
         match (self, cell) {
             (Self::Null, Cell::Null) => true,
-            (Self::Numeric(turso_core::Numeric::Integer(a)), Cell::Integer(e)) => a == e,
-            (Self::Numeric(turso_core::Numeric::Float(a)), Cell::Real(e)) => f64::from(*a) == *e,
+            (Self::Numeric(zefirdb_core::Numeric::Integer(a)), Cell::Integer(e)) => a == e,
+            (Self::Numeric(zefirdb_core::Numeric::Float(a)), Cell::Real(e)) => f64::from(*a) == *e,
             (Self::Text(a), Cell::Text(e)) => a.as_str() == e,
             (Self::Blob(a), Cell::Blob(e)) => a.as_slice() == e.as_slice(),
             _ => false,
@@ -78,7 +78,7 @@ impl PartialEq<Cell> for rusqlite::types::Value {
     }
 }
 
-impl PartialEq<Cell> for turso_core::Value {
+impl PartialEq<Cell> for zefirdb_core::Value {
     fn eq(&self, cell: &Cell) -> bool {
         self.matches(cell)
     }
@@ -272,7 +272,7 @@ trait ProgramComments {
 
 impl ProgramComments for Vec<Vec<rusqlite::types::Value>> {
     fn program_comments(&self) -> Vec<String> {
-        let comment = turso_core::vdbe::explain::EXPLAIN_COLUMNS
+        let comment = zefirdb_core::vdbe::explain::EXPLAIN_COLUMNS
             .iter()
             .position(|&name| name == "comment")
             .expect("EXPLAIN has a comment column");
@@ -331,11 +331,11 @@ fn plan_failure(expression: &str, wanted: &str, details: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::{limbo_exec_rows, TempDatabase};
+    use crate::common::{zefirdb_exec_rows, TempDatabase};
 
     fn seeded_db() -> TempDatabase {
         let db = TempDatabase::new_empty();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, score REAL, note TEXT)")
             .unwrap();
         conn.execute("INSERT INTO t VALUES (1, 'alice', 1.5, NULL)")
@@ -349,8 +349,8 @@ mod tests {
     #[test]
     fn rows_compare_against_literals() {
         let db = seeded_db();
-        let conn = db.connect_limbo();
-        let rows = limbo_exec_rows(&conn, "SELECT id, name, score, note FROM t ORDER BY id");
+        let conn = db.connect_zefirdb();
+        let rows = zefirdb_exec_rows(&conn, "SELECT id, name, score, note FROM t ORDER BY id");
 
         assert_that!(rows.clone())
             .is_equal_to(vec![row![1, "alice", 1.5, NULL], row![2, "bob", 2.5, "hi"]]);
@@ -362,43 +362,46 @@ mod tests {
             .is_equal_to(row![2, "bob", 2.5, "hi"]);
         assert_that!(rows.clone()).contains(row![2, "bob", 2.5, "hi"]);
         assert_that!(rows).has_length(2);
-        assert_that!(limbo_exec_rows(&conn, "SELECT id FROM t WHERE id = 99")).is_empty();
+        assert_that!(zefirdb_exec_rows(&conn, "SELECT id FROM t WHERE id = 99")).is_empty();
     }
 
     #[test]
     fn blobs_compare_as_bytes() {
         let db = TempDatabase::new_empty();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE b(v BLOB)").unwrap();
         conn.execute("INSERT INTO b VALUES (x'deadbeef')").unwrap();
 
-        assert_that!(limbo_exec_rows(&conn, "SELECT v FROM b"))
+        assert_that!(zefirdb_exec_rows(&conn, "SELECT v FROM b"))
             .is_equal_to(vec![row![vec![0xde_u8, 0xad, 0xbe, 0xef]]]);
     }
 
     #[test]
     fn a_column_can_be_taken_across_rows() {
         let db = seeded_db();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
-        assert_that!(limbo_exec_rows(&conn, "SELECT id, name FROM t ORDER BY id"))
-            .column(1)
-            .is_equal_to(vec![Cell::from("alice"), Cell::from("bob")]);
+        assert_that!(zefirdb_exec_rows(
+            &conn,
+            "SELECT id, name FROM t ORDER BY id"
+        ))
+        .column(1)
+        .is_equal_to(vec![Cell::from("alice"), Cell::from("bob")]);
     }
 
     #[test]
     fn query_plans_say_what_they_read() {
         let db = seeded_db();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
-        assert_that!(limbo_exec_rows(
+        assert_that!(zefirdb_exec_rows(
             &conn,
             "EXPLAIN QUERY PLAN SELECT id FROM t WHERE name = 'alice'"
         ))
         .uses_index("idx_name")
         .searches_table("t");
 
-        assert_that!(limbo_exec_rows(
+        assert_that!(zefirdb_exec_rows(
             &conn,
             "EXPLAIN QUERY PLAN SELECT id FROM t"
         ))
@@ -412,8 +415,8 @@ mod tests {
     #[test]
     fn a_plan_that_reads_the_wrong_way_fails_both_step_assertions() {
         let db = seeded_db();
-        let conn = db.connect_limbo();
-        let plan = limbo_exec_rows(&conn, "EXPLAIN QUERY PLAN SELECT id FROM t");
+        let conn = db.connect_zefirdb();
+        let plan = zefirdb_exec_rows(&conn, "EXPLAIN QUERY PLAN SELECT id FROM t");
 
         let failures = verify_that!(plan)
             .has_step_containing("SEARCH t")
@@ -425,8 +428,8 @@ mod tests {
     #[test]
     fn soft_assertions_report_every_problem_at_once() {
         let db = seeded_db();
-        let conn = db.connect_limbo();
-        let rows = limbo_exec_rows(&conn, "SELECT id, name FROM t ORDER BY id");
+        let conn = db.connect_zefirdb();
+        let rows = zefirdb_exec_rows(&conn, "SELECT id, name FROM t ORDER BY id");
 
         let failures = verify_that!(rows)
             .has_length(3)

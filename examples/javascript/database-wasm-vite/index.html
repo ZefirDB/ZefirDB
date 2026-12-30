@@ -43,7 +43,7 @@
   <ul id="comments"></ul>
 
   <script type="module">
-    import { connect } from "@tursodatabase/database-wasm/vite";
+    import { connect } from "@zefirdb/wasm/vite";
 
     let db = await connect("local.db", {
       timeout: 1000 // busy timeout for handling high-concurrency write cases

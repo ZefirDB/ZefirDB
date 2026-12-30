@@ -7,12 +7,12 @@
  * error and must roll back and retry.
  */
 
-import { connect } from "@tursodatabase/database";
+import { connect } from "zefirdb";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const DB_PATH = join(mkdtempSync(join(tmpdir(), "turso-mvcc-")), "hits.db");
+const DB_PATH = join(mkdtempSync(join(tmpdir(), "zefirdb-mvcc-")), "hits.db");
 
 function isRetryable(err) {
   const msg = (err?.message ?? "").toLowerCase();

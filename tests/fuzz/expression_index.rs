@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod expression_index_fuzz_tests {
     use crate::helpers;
-    use core_tester::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+    use core_tester::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
     use rand::seq::{IndexedRandom, SliceRandom};
     use rand::Rng;
     use rand_chacha::ChaCha8Rng;
@@ -119,11 +119,11 @@ mod expression_index_fuzz_tests {
         cols
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn expression_index_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("expression_index_differential_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(100);
@@ -133,7 +133,7 @@ mod expression_index_fuzz_tests {
 
             // --- Schema setup ---
             let create_table = "CREATE TABLE t (id INTEGER PRIMARY KEY, a INT, b INT, name TEXT)";
-            limbo_conn.execute(create_table).unwrap();
+            zefirdb_conn.execute(create_table).unwrap();
             sqlite_conn.execute(create_table, params![]).unwrap();
 
             // Pick 1-3 random expression indexes.
@@ -143,7 +143,7 @@ mod expression_index_fuzz_tests {
 
             for (idx, (_, expr_sql, _)) in chosen_exprs.iter().enumerate() {
                 let create_idx = format!("CREATE INDEX idx_{iter}_{idx} ON t(({expr_sql}))");
-                limbo_conn.execute(&create_idx).unwrap();
+                zefirdb_conn.execute(&create_idx).unwrap();
                 sqlite_conn.execute(&create_idx, params![]).unwrap();
             }
 
@@ -152,7 +152,7 @@ mod expression_index_fuzz_tests {
             for _ in 0..50 {
                 let stmt = random_insert(&mut rng, &mut next_id);
                 helpers::execute_on_both(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     &stmt,
                     &format!("seed insert\nseed: {seed}\niter: {iter}"),
@@ -180,7 +180,7 @@ mod expression_index_fuzz_tests {
                             "expression query check\nseed: {seed}\niter: {iter}\nhistory:\n{}",
                             helpers::history_tail(&history, 20)
                         );
-                        helpers::assert_differential(&limbo_conn, &sqlite_conn, &query, &ctx);
+                        helpers::assert_differential(&zefirdb_conn, &sqlite_conn, &query, &ctx);
                         // Not a DML statement, continue to next step.
                         continue;
                     }
@@ -192,7 +192,7 @@ mod expression_index_fuzz_tests {
                     "DML execution\nseed: {seed}\niter: {iter}\nhistory:\n{}",
                     helpers::history_tail(&history, 20)
                 );
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, &stmt, &ctx);
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, &ctx);
             }
 
             // --- Verification ---
@@ -203,7 +203,7 @@ mod expression_index_fuzz_tests {
 
             // Full table differential.
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 "SELECT * FROM t ORDER BY id",
                 &verify_ctx,
@@ -212,19 +212,19 @@ mod expression_index_fuzz_tests {
             // Expression index scan differential (one per index).
             for (_, expr_sql, _) in &chosen_exprs {
                 let query = format!("SELECT ({expr_sql}), id FROM t ORDER BY ({expr_sql}), id");
-                helpers::assert_differential(&limbo_conn, &sqlite_conn, &query, &verify_ctx);
+                helpers::assert_differential(&zefirdb_conn, &sqlite_conn, &query, &verify_ctx);
             }
 
             // Integrity check on both engines.
-            let limbo_ic = limbo_exec_rows(&limbo_conn, "PRAGMA integrity_check");
+            let zefirdb_ic = zefirdb_exec_rows(&zefirdb_conn, "PRAGMA integrity_check");
             let sqlite_ic = sqlite_exec_rows(&sqlite_conn, "PRAGMA integrity_check");
             assert_eq!(
-                limbo_ic, sqlite_ic,
-                "integrity_check mismatch!\nseed: {seed}\niter: {iter}\nlimbo: {limbo_ic:?}\nsqlite: {sqlite_ic:?}"
+                zefirdb_ic, sqlite_ic,
+                "integrity_check mismatch!\nseed: {seed}\niter: {iter}\nzefirdb: {zefirdb_ic:?}\nsqlite: {sqlite_ic:?}"
             );
 
             // --- Teardown ---
-            limbo_conn.execute("DROP TABLE t").unwrap();
+            zefirdb_conn.execute("DROP TABLE t").unwrap();
             sqlite_conn.execute("DROP TABLE t", params![]).unwrap();
         }
     }

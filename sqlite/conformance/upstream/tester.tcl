@@ -1,7 +1,7 @@
 # SQLite Test Framework - Simplified Version
 # Based on the official SQLite tester.tcl
 #
-# Requires the native TCL extension (libturso_tcl) to be built.
+# Requires the native TCL extension (libzefirdb_tcl) to be built.
 # Build with: make -C bindings/tcl
 
 # Global variables for test execution (safe to re-initialize)
@@ -21,14 +21,14 @@ if {![info exists testprefix]} {
 set script_dir [file dirname [file dirname [file dirname [file dirname [file normalize [info script]]]]]]
 set test_db "test.db"
 
-# Load the native TCL extension (libturso_tcl).
-# This provides a real in-process sqlite3 command backed by the Turso engine.
+# Load the native TCL extension (libzefirdb_tcl).
+# This provides a real in-process sqlite3 command backed by the ZefirDB engine.
 set _native_loaded 0
 foreach _native_candidate [list \
-    [file join $script_dir "bindings" "tcl" "libturso_tcl.so"] \
-    [file join $script_dir "bindings" "tcl" "libturso_tcl.dylib"]] {
+    [file join $script_dir "bindings" "tcl" "libzefirdb_tcl.so"] \
+    [file join $script_dir "bindings" "tcl" "libzefirdb_tcl.dylib"]] {
   if {[file exists $_native_candidate]} {
-    if {![catch {load $_native_candidate Tursotcl} _native_load_err]} {
+    if {![catch {load $_native_candidate Zefirdbtcl} _native_load_err]} {
       set _native_loaded 1
       break
     } else {
@@ -37,11 +37,11 @@ foreach _native_candidate [list \
   }
 }
 if {!$_native_loaded} {
-  puts stderr "FATAL: Could not load native TCL extension (libturso_tcl)."
+  puts stderr "FATAL: Could not load native TCL extension (libzefirdb_tcl)."
   puts stderr "Build it with: make -C bindings/tcl"
   puts stderr "Searched:"
-  puts stderr "  [file join $script_dir bindings tcl libturso_tcl.so]"
-  puts stderr "  [file join $script_dir bindings tcl libturso_tcl.dylib]"
+  puts stderr "  [file join $script_dir bindings tcl libzefirdb_tcl.so]"
+  puts stderr "  [file join $script_dir bindings tcl libzefirdb_tcl.dylib]"
   exit 1
 }
 catch {unset _native_candidate}
@@ -434,7 +434,7 @@ proc clang_sanitize_address {} {
 
 # The sqlite_options table that upstream's testfixture exports from its
 # compile-time configuration. 1 means the feature exists. Almost every
-# entry is 1 even where Turso lacks the feature, so the file runs and its
+# entry is 1 even where ZefirDB lacks the feature, so the file runs and its
 # tests fail on their own assertions instead of the file skipping itself.
 # The 0 entries are modules (fts, rtree, utf16 encoding, sessions) where
 # every test in the file would stop the file at its first statement.
@@ -500,7 +500,7 @@ proc do_filepath_test {name cmd expected} {
 }
 
 # Commands that upstream's testfixture binary provides from C and that
-# have no Turso equivalent. They are no-ops so a file that calls them at
+# have no ZefirDB equivalent. They are no-ops so a file that calls them at
 # top level keeps running; tests that depend on their effect fail on
 # their own assertions instead of taking the whole file down with them.
 proc sqlite3_test_control {args} { return "" }
@@ -950,7 +950,7 @@ set SQLITE_MAX_ATTACHED 10
 set SQLITE_MAX_VARIABLE_NUMBER 999
 set SQLITE_MAX_COLUMN 2000
 set SQLITE_MAX_SQL_LENGTH 1000000
-# Turso does not enforce SQLite's default 1e9 string-length limit, so
+# ZefirDB does not enforce SQLite's default 1e9 string-length limit, so
 # report the practical 32-bit cap; tests guarded on a smaller limit
 # (e.g. printf.test's 2e9-width allocation probe) skip themselves.
 set SQLITE_MAX_LENGTH 2147483647
@@ -1114,7 +1114,7 @@ proc hexio_render_int32 {value} {
 proc database_may_be_corrupt {} {}
 proc database_never_corrupt {} {}
 
-# Turso never reserves bytes at the end of each page (that is a codec
+# ZefirDB never reserves bytes at the end of each page (that is a codec
 # feature), so tests guarded on a reserved-bytes build always run.
 proc nonzero_reserved_bytes {} {
   return 0
@@ -1262,7 +1262,7 @@ proc working_64bit_int {} {
   return 1
 }
 
-# Turso has no soft heap limit; tests only save and restore the value,
+# ZefirDB has no soft heap limit; tests only save and restore the value,
 # so report it as unset.
 proc sqlite3_soft_heap_limit {args} {
   return 0
@@ -1349,6 +1349,6 @@ proc finish_test {} {
 # A child process started by lock_common.tcl's launch_testfixture sources
 # this file to get the engine and the helpers, but must not touch the
 # database the parent is testing.
-if {![info exists ::TURSO_CHILD_PROCESS]} {
+if {![info exists ::ZEFIRDB_CHILD_PROCESS]} {
   reset_db
 }

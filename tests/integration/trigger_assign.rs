@@ -3,19 +3,19 @@
 //! `SELECT test_assign('column', value)` sets `NEW.column`, as PL/pgSQL
 //! `NEW.column := value` will.
 
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use std::sync::Arc;
-use turso_core::ast;
-use turso_core::dialect::Dialect;
-use turso_core::schema::Trigger;
-use turso_core::trigger_body::TriggerBodyBuilder;
-use turso_core::{Connection, Result};
+use zefirdb_core::ast;
+use zefirdb_core::dialect::Dialect;
+use zefirdb_core::schema::Trigger;
+use zefirdb_core::trigger_body::TriggerBodyBuilder;
+use zefirdb_core::{Connection, Result};
 
 /// The SQLite dialect, with the trigger command
 /// `SELECT test_assign('column', value)` read as `NEW.column := value`.
 struct AssignDialect;
 
-#[turso_macros::delegate(to = turso_sqlite::SqliteDialect)]
+#[zefirdb_macros::delegate(to = zefirdb_sqlite::SqliteDialect)]
 impl Dialect for AssignDialect {
     fn name(&self) -> &'static str {
         "test-assign"
@@ -33,7 +33,7 @@ impl Dialect for AssignDialect {
             }
             let statement = match test_statement(command) {
                 Some(statement) => statement,
-                None => turso_sqlite::trigger_cmd_to_stmt(command, builder),
+                None => zefirdb_sqlite::trigger_cmd_to_stmt(command, builder),
             };
             builder.append_statement(statement)?;
         }
@@ -102,7 +102,7 @@ fn test_statement(command: &ast::TriggerCmd) -> Option<Box<ast::Stmt>> {
         .strip_prefix('\'')?
         .strip_suffix('\'')?
         .replace("''", "'");
-    let mut parser = turso_parser::parser::Parser::new(sql.as_bytes());
+    let mut parser = zefirdb_parser::parser::Parser::new(sql.as_bytes());
     let Ok(Some(ast::Cmd::Stmt(statement))) = parser.next_cmd() else {
         panic!("test_statement takes one statement: {sql}");
     };
@@ -135,7 +135,7 @@ fn open(mvcc: bool) -> TempDatabase {
 /// The rows of `query`, each as its values joined with `|`. A text value is
 /// in quotes.
 fn rows(conn: &Arc<Connection>, query: &str) -> Vec<String> {
-    limbo_exec_rows(conn, query)
+    zefirdb_exec_rows(conn, query)
         .into_iter()
         .map(|row| {
             row.iter()
@@ -162,7 +162,7 @@ fn error(conn: &Arc<Connection>, sql: &str) -> String {
 fn assignment_sets_column() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b);
              CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -187,7 +187,7 @@ fn assignment_sets_column() {
 fn later_commands_see_assignment() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b);
              CREATE TABLE log(step, a, b);
@@ -229,7 +229,7 @@ fn later_commands_see_assignment() {
 #[test]
 fn later_triggers_see_assignment() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TRIGGER add_one BEFORE INSERT ON t BEGIN
@@ -249,7 +249,7 @@ fn later_triggers_see_assignment() {
 #[test]
 fn assignment_converts_value_to_column_type() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b INTEGER);
          CREATE TABLE s(a INTEGER, b INTEGER) STRICT;
@@ -283,7 +283,7 @@ fn assignment_converts_value_to_column_type() {
 #[test]
 fn when_clause_reads_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TRIGGER tr BEFORE INSERT ON t WHEN NEW.b IS NULL BEGIN
@@ -298,7 +298,7 @@ fn when_clause_reads_set_column() {
 #[test]
 fn assignment_value_with_subquery() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TABLE names(k, v);
@@ -322,7 +322,7 @@ fn assignment_value_with_subquery() {
 fn constant_of_set_column_is_computed_for_each_row() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b DEFAULT 5);
              CREATE TABLE source(a);
@@ -358,7 +358,7 @@ fn constant_of_set_column_is_computed_for_each_row() {
 fn after_triggers_and_returning_see_assignment() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b);
              CREATE TABLE log(b);
@@ -383,7 +383,7 @@ fn after_triggers_and_returning_see_assignment() {
 #[test]
 fn generated_column_reads_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b, g AS (b * 2), s AS (b + 1) STORED);
          CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -422,7 +422,7 @@ fn assignment_decides_statement_journal() {
         ),
     ] {
         let db = open(false);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(format!(
             "CREATE TABLE t(a, b);
              CREATE TABLE log(x);
@@ -443,7 +443,7 @@ fn assignment_decides_statement_journal() {
 #[test]
 fn constraints_check_set_value() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE not_null(a, b NOT NULL);
          CREATE TRIGGER not_null_tr BEFORE INSERT ON not_null BEGIN
@@ -512,7 +512,7 @@ fn constraints_check_set_value() {
 #[test]
 fn upsert_reads_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a PRIMARY KEY, b);
          CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -576,7 +576,7 @@ fn firing_statement_refuses_unsupported_assignments() {
         ),
     ] {
         let db = open(false);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(id INTEGER PRIMARY KEY, a);
              INSERT INTO t(a) VALUES (0);",
@@ -595,7 +595,7 @@ fn firing_statement_refuses_unsupported_assignments() {
 #[test]
 fn assignment_to_generated_column_has_no_effect() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(id INTEGER PRIMARY KEY, a UNIQUE, v AS (a * 2), s AS (a * 3) STORED);
          CREATE TRIGGER ti BEFORE INSERT ON t BEGIN
@@ -625,7 +625,7 @@ fn assignment_survives_reopen() {
     let db = open(false);
     let path = db.path.clone();
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b);
              CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -644,7 +644,7 @@ fn assignment_survives_reopen() {
         .with_db_path(&path)
         .with_dialect(Arc::new(AssignDialect))
         .build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("INSERT INTO t(a) VALUES (1)").unwrap();
     assert_eq!(rows(&conn, "SELECT a, b FROM t"), ["1|2"]);
 }
@@ -654,7 +654,7 @@ fn assignment_survives_reopen() {
 #[test]
 fn sqlite_dialect_does_not_read_marker_call() {
     let db = TempDatabase::builder().build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -671,7 +671,7 @@ fn sqlite_dialect_does_not_read_marker_call() {
 #[test]
 fn alter_table_updates_assigned_values() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
@@ -699,7 +699,7 @@ fn alter_table_updates_assigned_values() {
 fn update_trigger_sets_columns() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b, c);
              INSERT INTO t VALUES (1, 0, 'x'), (2, 0, 'y');
@@ -720,12 +720,12 @@ fn update_trigger_sets_columns() {
 
 /// The statement changes the indexes of a column that only a trigger
 /// changes, and checks its UNIQUE constraint. The sqltests test the same in
-/// tursopg, but not in MVCC mode and not with PRAGMA integrity_check.
+/// zefirdbpg, but not in MVCC mode and not with PRAGMA integrity_check.
 #[test]
 fn update_trigger_changes_indexes_of_set_column() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a, b, c);
              CREATE INDEX t_b ON t(b);
@@ -774,7 +774,7 @@ fn update_trigger_changes_indexes_of_set_column() {
 #[test]
 fn update_after_trigger_sees_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          CREATE TABLE log(old_b, new_b);
@@ -799,7 +799,7 @@ fn update_after_trigger_sees_set_column() {
 #[test]
 fn update_foreign_keys_read_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "PRAGMA foreign_keys = ON;
          CREATE TABLE parent(k UNIQUE);
@@ -836,7 +836,7 @@ fn update_foreign_keys_read_set_column() {
 #[test]
 fn update_cdc_records_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(a, b);
          INSERT INTO t VALUES (1, 0);
@@ -852,7 +852,7 @@ fn update_cdc_records_set_column() {
             &conn,
             "SELECT bin_record_json_object(table_columns_json_array('t'), after), \
                     bin_record_json_object('[\"a_changed\", \"b_changed\", \"a\", \"b\"]', updates) \
-             FROM turso_cdc WHERE change_type = 0"
+             FROM zefirdb_cdc WHERE change_type = 0"
         ),
         [r#"'{"a":2,"b":20}'|'{"a_changed":1,"b_changed":1,"a":2,"b":20}'"#]
     );
@@ -866,7 +866,7 @@ fn update_cdc_records_set_column() {
 fn upsert_update_trigger_sets_columns() {
     for mvcc in [false, true] {
         let db = open(mvcc);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(a PRIMARY KEY, b, c NOT NULL, d CHECK (d >= 0));
              CREATE INDEX t_c ON t(c);
@@ -960,7 +960,7 @@ fn upsert_update_trigger_sets_columns() {
 #[test]
 fn upsert_foreign_keys_read_set_column() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "PRAGMA foreign_keys = ON;
          CREATE TABLE parent(k UNIQUE);
@@ -1006,7 +1006,7 @@ fn upsert_foreign_keys_read_set_column() {
 #[test]
 fn body_runs_only_insert_update_delete_and_select() {
     let db = open(false);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a)").unwrap();
     for statement in [
         "BEGIN",

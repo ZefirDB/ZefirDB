@@ -1,4 +1,4 @@
-use turso_core::ast::{
+use zefirdb_core::ast::{
     self, Expr, LikeOperator, Name, Operator, QualifiedName, Type, UnaryOperator,
 };
 

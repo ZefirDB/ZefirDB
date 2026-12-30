@@ -1,8 +1,8 @@
 use super::test_db::MvccTestDbNoConn;
 use std::sync::Arc;
-use turso_core::Connection;
-use turso_core::LimboError;
-use turso_core::Value;
+use zefirdb_core::Connection;
+use zefirdb_core::Value;
+use zefirdb_core::ZefirError;
 
 //        /\
 //       /  \
@@ -13,7 +13,7 @@ use turso_core::Value;
 //     |_|  |_|
 //
 // These tests are adapted from https://github.com/ept/hermitage
-// Turso MVCC implements snapshot isolation with eager write-write conflict detection:
+// ZefirDB MVCC implements snapshot isolation with eager write-write conflict detection:
 //
 //   - Snapshot is taken at BEGIN (not at first read like FoundationDB)
 //   - Write-write conflicts are detected immediately at write time (WriteWriteConflict),
@@ -24,8 +24,8 @@ use turso_core::Value;
 //
 // Comparison with hermitage reference databases:
 //   FoundationDB (serializable): writes succeed locally, conflict checked at commit time.
-//   Turso: fails eagerly at write time (WriteWriteConflict), no blocking.
-//   FoundationDB also prevents G2-item and G2 (serializable) → Turso does not (snapshot isolation).
+//   ZefirDB: fails eagerly at write time (WriteWriteConflict), no blocking.
+//   FoundationDB also prevents G2-item and G2 (serializable) → ZefirDB does not (snapshot isolation).
 //   Postgres behavior varies by isolation level — see individual test comments.
 //
 
@@ -97,7 +97,7 @@ fn verify_final_state(db: &MvccTestDbNoConn, expected: &[(i64, i64)]) {
 /// If two transactions try to update the same row, one should fail with a write-write conflict,
 /// preventing a cycle of uncommitted updates that could lead to non-serializable behavior.
 ///
-/// Turso: T2's write to the same row as T1 fails immediately with WriteWriteConflict.
+/// ZefirDB: T2's write to the same row as T1 fails immediately with WriteWriteConflict.
 /// Postgres read committed: T2 BLOCKS until T1 commits, then T2 overwrites T1. Both succeed.
 /// FoundationDB: T2 writes locally, T2's commit is rejected.
 #[test]
@@ -118,7 +118,7 @@ fn test_hermitage_g0_write_cycles_prevented() {
 
     // T2: update test set value = 12 where id = 1 -- should fail with write-write conflict
     let result = conn2.execute("UPDATE test SET value = 12 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(result, Err(ZefirError::WriteWriteConflict)));
     // T2: rollback (write-write conflict auto-rolls back the transaction)
 
     // T1: update test set value = 21 where id = 2
@@ -143,7 +143,7 @@ fn test_hermitage_g0_write_cycles_prevented() {
 /// Since we don't allow reading uncommited data ever, we prevent g1a and also dirty update phenomena
 /// (mentioned in the jepsen page)
 ///
-/// Turso: T2 never sees T1's uncommitted write
+/// ZefirDB: T2 never sees T1's uncommitted write
 /// Postgres read committed: T2 never sees T1's uncommitted write.
 /// FoundationDB: T2 never sees T1's uncommitted write.
 #[test]
@@ -190,10 +190,10 @@ fn test_hermitage_g1a_aborted_reads() {
 /// intermediate version xi, and a committed transaction Tj writes xj = f(xi). Finally, a
 /// committed transaction Tk reads xj. Clearly, intermediate state has leaked from Ti into Tk."
 ///
-/// Turso never allows reading uncommitted data, so Tj would never be able to read xi from Ti, and
+/// ZefirDB never allows reading uncommitted data, so Tj would never be able to read xi from Ti, and
 /// thus Tk would never see xj = f(xi) if Ti aborted. So we prevent this form of G1b as well.
 ///
-/// Turso: T2 sees its snapshot value (10), not T1's intermediate (101) or final (11) write.
+/// ZefirDB: T2 sees its snapshot value (10), not T1's intermediate (101) or final (11) write.
 /// Postgres read committed: T2 sees T1's committed final value (11) after T1 commits.
 /// FoundationDB: T2 sees its snapshot value (10).
 #[test]
@@ -223,7 +223,7 @@ fn test_hermitage_g1b_intermediate_reads() {
     conn1.execute("COMMIT").unwrap();
 
     // T2: select * from test
-    // Turso (snapshot isolation): T2 still sees 10 from its snapshot.
+    // ZefirDB (snapshot isolation): T2 still sees 10 from its snapshot.
     // FoundationDB: same — T2 still sees 10.
     // Postgres read committed: T2 sees 11 (T1's committed final value).
     assert_rows(&conn2, &[(1, 10), (2, 20)]);
@@ -240,7 +240,7 @@ fn test_hermitage_g1b_intermediate_reads() {
 /// rows before either commits, they should not see each other's uncommitted changes,
 /// preventing a cycle of intermediate reads.
 ///
-/// Turso / Postgres (Read Committed) / FoundationDB: Neither transaction sees the other's
+/// ZefirDB / Postgres (Read Committed) / FoundationDB: Neither transaction sees the other's
 /// uncommitted write
 #[test]
 fn test_hermitage_g1c_circular_information_flow() {
@@ -288,7 +288,7 @@ fn test_hermitage_g1c_circular_information_flow() {
 ///
 /// IOW once a transaction's effects become visible to another transaction, they must not "vanish".
 ///
-/// Turso: T2's write fails immediately with WriteWriteConflict. T3 sees original values
+/// ZefirDB: T2's write fails immediately with WriteWriteConflict. T3 sees original values
 /// Postgres read committed: T2 BLOCKS until T1 commits, then succeeds. T3 sees committed values change.
 /// FoundationDB: T2 writes locally, snapshot at first read, T2's commit is rejected.
 #[test]
@@ -322,7 +322,7 @@ fn test_hermitage_otv_observed_transaction_vanishes() {
     // T2: update test set value = 12 where id = 1
     // (following blocks in Postgres)
     let result = conn2.execute("UPDATE test SET value = 12 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(result, Err(ZefirError::WriteWriteConflict)));
     // T2: rollback (write-write conflict auto-rolls back the transaction)
 
     // T1: commit
@@ -374,7 +374,7 @@ fn test_hermitage_otv_observed_transaction_vanishes() {
 /// row that matches T1's predicate and commits, then if T1 tries to read again with the same
 /// predicate, it should not see the new row (phantom prevention).
 ///
-/// Turso: T1 does not see T2's inserted row (snapshot isolation prevents phantoms).
+/// ZefirDB: T1 does not see T2's inserted row (snapshot isolation prevents phantoms).
 /// Postgres repeatable read: T1 does not see T2's inserted row.
 /// FoundationDB: T1 does not see T2's inserted row.
 #[test]
@@ -419,7 +419,7 @@ fn test_hermitage_pmp_predicate_many_preceders_read() {
 /// even if T1 has not committed yet. This prevents lost updates and ensures that T2
 /// does not delete rows that T1 is in the process of updating.
 ///
-/// Turso: T2's delete fails immediately with WriteWriteConflict (T1 has uncommitted write on row 2).
+/// ZefirDB: T2's delete fails immediately with WriteWriteConflict (T1 has uncommitted write on row 2).
 /// Postgres repeatable read: T2's delete BLOCKS until T1 commits, then fails with serialization error.
 /// FoundationDB: T2's delete succeeds locally, T2's commit is rejected.
 #[test]
@@ -444,7 +444,7 @@ fn test_hermitage_pmp_predicate_many_preceders_write() {
     // T2: delete from test where value = 20
     // T2 tries to delete row 2 (which originally had value 20)
     let delete_result = conn2.execute("DELETE FROM test WHERE value = 20");
-    assert!(matches!(delete_result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(delete_result, Err(ZefirError::WriteWriteConflict)));
 
     // T1: commit
     conn1.execute("COMMIT").unwrap();
@@ -460,7 +460,7 @@ fn test_hermitage_pmp_predicate_many_preceders_write() {
 /// should fail with a write-write conflict, preventing the "lost update" scenario where one
 /// transaction's update overwrites the other's without either being aware of the conflict.
 ///
-/// Turso: T2's update fails immediately with WriteWriteConflict (T1 has uncommitted write).
+/// ZefirDB: T2's update fails immediately with WriteWriteConflict (T1 has uncommitted write).
 /// Postgres repeatable read: T2's update BLOCKS until T1 commits, then fails with serialization error.
 /// FoundationDB: T2's update succeeds locally, T2's commit is rejected.
 #[test]
@@ -487,7 +487,7 @@ fn test_hermitage_p4_lost_update() {
 
     // T2: update test set value = 11 where id = 1
     let result = conn2.execute("UPDATE test SET value = 11 WHERE id = 1");
-    assert!(matches!(result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(result, Err(ZefirError::WriteWriteConflict)));
 
     // T1: commit
     conn1.execute("COMMIT").unwrap();
@@ -503,7 +503,7 @@ fn test_hermitage_p4_lost_update() {
 /// then if T1 tries to read the same row again, it should still see the original value,
 /// not an inconsistent state where T1 sees the updated value for some rows but not others.
 ///
-/// Turso / Postgres (repeatable read) / FoundationDB: T1 sees original values throughout (snapshot isolation).
+/// ZefirDB / Postgres (repeatable read) / FoundationDB: T1 sees original values throughout (snapshot isolation).
 #[test]
 fn test_hermitage_g_single_read_skew() {
     // T1 should see a consistent snapshot
@@ -552,7 +552,7 @@ fn test_hermitage_g_single_read_skew() {
 /// still see the original values that matched the predicate, not the updated values,
 /// preventing a skew where T1 sees some updated values but not others.
 ///
-/// Turso / Postgres (repeatable read) / FoundationDB: T1 sees original values from its snapshot (snapshot isolation).
+/// ZefirDB / Postgres (repeatable read) / FoundationDB: T1 sees original values from its snapshot (snapshot isolation).
 #[test]
 fn test_hermitage_g_single_read_skew_predicate_dependencies() {
     // T1's snapshot should not see T2's predicate-changing update
@@ -602,7 +602,7 @@ fn test_hermitage_g_single_read_skew_predicate_dependencies() {
 /// a write-write conflict. This prevents T1 from updating rows based on a stale snapshot that has
 /// been changed by T2, ensuring that T1 does not overwrite T2's changes without being aware of the conflict.
 ///
-/// Turso: T1's delete fails immediately with WriteWriteConflict (T2 already committed a write to row 2).
+/// ZefirDB: T1's delete fails immediately with WriteWriteConflict (T2 already committed a write to row 2).
 /// Postgres repeatable read: T1's delete fails with serialization error at commit time (T1 blocks until T2 commits, then fails).
 /// FoundationDB: T1's delete succeeds locally, T1's commit is rejected.
 #[test]
@@ -639,7 +639,7 @@ fn test_hermitage_g_single_read_skew_write_predicate() {
     // T1 sees row 2 with value 20 in its snapshot and tries to delete it
     // But T2 has already updated this row, causing a write-write conflict
     let delete_result = conn1.execute("DELETE FROM test WHERE value = 20");
-    assert!(matches!(delete_result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(delete_result, Err(ZefirError::WriteWriteConflict)));
 
     // T1: abort (write-write conflict auto-rolls back the transaction)
 
@@ -654,7 +654,7 @@ fn test_hermitage_g_single_read_skew_write_predicate() {
 /// If T1 then rolls back, it should not affect T2's committed changes, and
 /// the final state should reflect T2's updates without any inconsistencies.
 ///
-/// Turso: T2's update fails immediately with WriteWriteConflict (T1 has uncommitted delete).
+/// ZefirDB: T2's update fails immediately with WriteWriteConflict (T1 has uncommitted delete).
 ///        Both roll back. Final state: original values (10, 20).
 /// Postgres repeatable read: T2's update BLOCKS until T1 commits, then fails with serialization error.
 /// FoundationDB: T2's update succeeds locally, T1 rolls back, T2 commits.
@@ -687,7 +687,7 @@ fn test_hermitage_g_single_read_skew_write_interleaved() {
     // T2: update test set value = 18 where id = 2
     // This should fail with write-write conflict since T1 already deleted row 2
     let update_result = conn2.execute("UPDATE test SET value = 18 WHERE id = 2");
-    assert!(matches!(update_result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(update_result, Err(ZefirError::WriteWriteConflict)));
 
     // T1: rollback
     conn1.execute("ROLLBACK").unwrap();
@@ -704,7 +704,7 @@ fn test_hermitage_g_single_read_skew_write_interleaved() {
 /// even though this can lead to an inconsistent state (write skew).
 /// This is ALLOWED under snapshot isolation but would not be allowed under serializable.
 ///
-/// Turso / Postgres (repeatable read): Both commit successfully — no write-write conflict
+/// ZefirDB / Postgres (repeatable read): Both commit successfully — no write-write conflict
 ///     (different rows). Write skew ALLOWED.
 /// FoundationDB: T2's commit is REJECTED — serializable prevents write skew via read-conflict tracking.
 #[test]
@@ -749,7 +749,7 @@ fn test_hermitage_g2_item_write_skew() {
 ///
 /// T1 reads both rows, T2 updates row 2 and commits, T3 reads (sees T2's update) and commits,
 /// then T1 updates row 1.
-/// Turso: T1's update succeeds and commits — no write-write conflict (disjoint rows). G2 ALLOWED.
+/// ZefirDB: T1's update succeeds and commits — no write-write conflict (disjoint rows). G2 ALLOWED.
 /// Postgres repeatable read: T1's update succeeds. G2 ALLOWED.
 /// Postgres serializable: T1's update fails.
 /// FoundationDB: T1's commit is REJECTED (serializable, detects read-write conflict on row 2).
@@ -817,7 +817,7 @@ fn test_hermitage_g2_two_edges_fekete() {
 ///
 /// Both T1 and T2 read using a predicate (value % 3 = 0) and find no matching rows. Then each
 /// inserts a new row that WOULD match the other's predicate (T1 inserts 30, T2 inserts 42).
-/// Turso: Both commit successfully — inserts to different row IDs have no write-write conflict. G2 ALLOWED.
+/// ZefirDB: Both commit successfully — inserts to different row IDs have no write-write conflict. G2 ALLOWED.
 /// Postgres repeatable read: Both commit successfully — same behavior (snapshot isolation allows G2).
 /// FoundationDB: T2's commit is REJECTED (serializable, detects predicate read-write conflict).
 #[test]
@@ -914,7 +914,7 @@ fn test_hermitage_write_write_conflict() {
     let conn2 = db.connect();
     conn2.execute("BEGIN CONCURRENT").unwrap();
     let update_result = conn2.execute("UPDATE test SET value = 'x=3' WHERE id = 1");
-    assert!(matches!(update_result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(update_result, Err(ZefirError::WriteWriteConflict)));
 
     // conn1 should be able to commit successfully since it was first
     conn1.execute("COMMIT").unwrap();

@@ -1,7 +1,7 @@
 @database :memory:
 
 # Errors raised by emitted bytecode with the generic SQLITE_ERROR code must
-# read exactly like sqlite3_errmsg. Turso used to route them through its
+# read exactly like sqlite3_errmsg. ZefirDB used to route them through its
 # internal-error type, which stamped an "Internal error: " prefix on
 # messages real SQLite reports bare.
 
@@ -14,7 +14,7 @@ expect error {
     ^second argument to nth_value must be a positive integer$
 }
 
-# SQLITE_FULL is reported bare too. Turso used to stamp a "Database is
+# SQLITE_FULL is reported bare too. ZefirDB used to stamp a "Database is
 # full: " prefix on it, so PRAGMA max_page_count overflow read
 # "Database is full: database or disk is full".
 

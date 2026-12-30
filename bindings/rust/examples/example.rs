@@ -1,4 +1,4 @@
-use turso::{Builder, Error};
+use zefirdb::{Builder, Error};
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -6,7 +6,7 @@ async fn main() -> Result<(), Error> {
         .experimental_index_method(true)
         .build()
         .await
-        .expect("Turso Failed to Build memory db");
+        .expect("ZefirDB Failed to Build memory db");
 
     let conn = db.connect()?;
 

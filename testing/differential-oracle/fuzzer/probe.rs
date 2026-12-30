@@ -1,10 +1,10 @@
-//! Run a SQL script on Turso and SQLite side by side and show where they
+//! Run a SQL script on ZefirDB and SQLite side by side and show where they
 //! disagree.
 //!
 //! This is the follow-up tool to a fuzzer failure: `minimized.sql` (or any
 //! statement-per-line script) goes in, and every statement's outcome on both
-//! engines comes out, with divergences marked. Unlike the tursodb shell, the
-//! Turso connection here has ATTACH enabled and an `aux` in-memory database
+//! engines comes out, with divergences marked. Unlike the zefirdb shell, the
+//! ZefirDB connection here has ATTACH enabled and an `aux` in-memory database
 //! attached when the script asks for one, so fuzzer reproductions run
 //! unmodified.
 //!
@@ -68,11 +68,11 @@ fn main() -> Result<()> {
         if stmt.is_empty() || stmt.starts_with("--") {
             continue;
         }
-        let (turso, sqlite) = pair.run_both(stmt);
-        let statement_diverges = match (&turso, &sqlite) {
+        let (zefirdb, sqlite) = pair.run_both(stmt);
+        let statement_diverges = match (&zefirdb, &sqlite) {
             (QueryResult::Error(_), QueryResult::Error(_)) => false,
             (QueryResult::Error(_), _) | (_, QueryResult::Error(_)) => true,
-            _ => query_results_differ(&turso, &sqlite),
+            _ => query_results_differ(&zefirdb, &sqlite),
         };
         let show = if stmt.len() > 160 {
             format!("{}...", &stmt[..160])
@@ -80,7 +80,7 @@ fn main() -> Result<()> {
             stmt.to_string()
         };
         println!("line {:>3}: {show}", lineno + 1);
-        println!("  turso : {}", brief(&turso));
+        println!("  zefirdb : {}", brief(&zefirdb));
         println!("  sqlite: {}", brief(&sqlite));
         if statement_diverges {
             divergences += 1;

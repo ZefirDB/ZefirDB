@@ -134,7 +134,7 @@ expect {
     1
 }
 
-@skip-if sqlite "DEFAULT in a SET clause is a Turso extension"
+@skip-if sqlite "DEFAULT in a SET clause is a ZefirDB extension"
 test update-set-default-writes-the-column-default {
     CREATE TABLE ud1 (a INTEGER DEFAULT 7, b INTEGER);
     INSERT INTO ud1 VALUES (1, 2);
@@ -145,7 +145,7 @@ expect {
     7|2
 }
 
-@skip-if sqlite "DEFAULT in a SET clause is a Turso extension"
+@skip-if sqlite "DEFAULT in a SET clause is a ZefirDB extension"
 test update-set-default-without-a-column-default-writes-null {
     CREATE TABLE ud4 (a INTEGER, b INTEGER);
     INSERT INTO ud4 VALUES (1, 2);
@@ -156,7 +156,7 @@ expect {
     1|2
 }
 
-@skip-if sqlite "DEFAULT in a SET clause is a Turso extension"
+@skip-if sqlite "DEFAULT in a SET clause is a ZefirDB extension"
 test update-set-row-value-default-writes-the-column-default {
     CREATE TABLE ud2 (a INTEGER DEFAULT 7, b INTEGER);
     INSERT INTO ud2 VALUES (1, 2);
@@ -167,7 +167,7 @@ expect {
     7|3
 }
 
-@skip-if sqlite "DEFAULT in a SET clause is a Turso extension"
+@skip-if sqlite "DEFAULT in a SET clause is a ZefirDB extension"
 test upsert-set-default-writes-the-column-default {
     CREATE TABLE ud3 (a INTEGER DEFAULT 7, b INTEGER UNIQUE);
     INSERT INTO ud3 VALUES (1, 2);
@@ -178,7 +178,7 @@ expect {
     7|2
 }
 
-@skip-if sqlite "DEFAULT in a SET clause is a Turso extension"
+@skip-if sqlite "DEFAULT in a SET clause is a ZefirDB extension"
 test upsert-set-default-inside-a-row-value {
     CREATE TABLE ud4 (a INTEGER DEFAULT 7, b INTEGER UNIQUE, c INTEGER);
     INSERT INTO ud4 VALUES (1, 2, 3);

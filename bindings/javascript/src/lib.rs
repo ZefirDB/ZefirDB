@@ -1,6 +1,6 @@
-//! JavaScript bindings for the Turso library.
+//! JavaScript bindings for the ZefirDB library.
 //!
-//! These bindings provide a thin layer that exposes Turso's Rust API to JavaScript,
+//! These bindings provide a thin layer that exposes ZefirDB's Rust API to JavaScript,
 //! maintaining close alignment with the underlying implementation while offering
 //! the following core database operations:
 //!
@@ -24,18 +24,18 @@ use std::{
 };
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::format::FmtSpan;
-use turso_core::{ConnectOpts, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
-/// Shared ownership of a `turso_core::Statement` that can be explicitly finalized.
+/// Shared ownership of a `zefirdb_core::Statement` that can be explicitly finalized.
 ///
 /// Both `Statement`/`BatchExecutor` and `DatabaseInner` hold an `Arc` to this
 /// handle. When `Database::close()` is called it sets every live handle to
-/// `None`, which drops the `turso_core::Statement` and — crucially — releases the
+/// `None`, which drops the `zefirdb_core::Statement` and — crucially — releases the
 /// `Arc<Connection>` held inside `Program`, breaking the reference chain that
-/// would otherwise keep the `turso_core::Database` alive in the
+/// would otherwise keep the `zefirdb_core::Database` alive in the
 /// `DATABASE_MANAGER` registry.
-type StatementHandle = Arc<RefCell<Option<turso_core::Statement>>>;
+type StatementHandle = Arc<RefCell<Option<zefirdb_core::Statement>>>;
 
 /// Step result constants
 const STEP_ROW: u32 = 1;
@@ -63,7 +63,7 @@ pub struct Database {
 pub struct DatabaseInner {
     path: String,
     opts: Option<DatabaseOpts>,
-    io: Arc<dyn turso_core::IO>,
+    io: Arc<dyn zefirdb_core::IO>,
     connect: OnceLock<DatabaseConnect>,
     default_safe_integers: Mutex<bool>,
     /// Weak refs to every shared statement handle created by this database.
@@ -72,14 +72,14 @@ pub struct DatabaseInner {
     /// `prepare()` drops the handles of collected statements whenever the
     /// vector is full, then keeps room for as many new handles as there are
     /// live ones, so it scans the vector once per that many prepares.
-    stmts: Mutex<Vec<Weak<RefCell<Option<turso_core::Statement>>>>>,
+    stmts: Mutex<Vec<Weak<RefCell<Option<zefirdb_core::Statement>>>>>,
 }
 
 pub struct DatabaseConnect {
     // hold db reference in order to keep it alive
     // _db can be None if DB is controlled externally (for example, by sync-engine)
-    _db: Option<Arc<turso_core::Database>>,
-    conn: Arc<turso_core::Connection>,
+    _db: Option<Arc<zefirdb_core::Database>>,
+    conn: Arc<zefirdb_core::Connection>,
 }
 
 pub(crate) fn is_memory(path: &str) -> bool {
@@ -109,7 +109,7 @@ pub(crate) fn init_tracing(level_filter: &Option<String>) {
     });
 }
 
-// for now we make DbTask unsound as turso_core::Database and turso_core::Connection are not fully thread-safe
+// for now we make DbTask unsound as zefirdb_core::Database and zefirdb_core::Connection are not fully thread-safe
 unsafe impl Send for DbTask {}
 
 pub enum DbTask {
@@ -229,21 +229,21 @@ fn step_sync(stmt: &StatementHandle) -> napi::Result<(u32, u32), String> {
         .as_mut()
         .ok_or_else(|| with_string_code(create_generic_error("statement has been finalized")))?;
     match core_stmt.step_with_structured_errors() {
-        Ok(turso_core::StepResult::Row) => Ok((STEP_ROW, 0)),
-        Ok(turso_core::StepResult::IO) => Ok((STEP_IO, 0)),
-        Ok(turso_core::StepResult::Yield) => Ok((STEP_SLEEP, 1)),
-        Ok(turso_core::StepResult::Sleep { duration }) => {
+        Ok(zefirdb_core::StepResult::Row) => Ok((STEP_ROW, 0)),
+        Ok(zefirdb_core::StepResult::IO) => Ok((STEP_IO, 0)),
+        Ok(zefirdb_core::StepResult::Yield) => Ok((STEP_SLEEP, 1)),
+        Ok(zefirdb_core::StepResult::Sleep { duration }) => {
             // Round sub-millisecond delays up to 1ms: a 0ms setTimeout would
             // make the JS step loop spin without letting the backoff expire.
             let sleep_ms = duration.as_millis().clamp(1, u32::MAX as u128) as u32;
             Ok((STEP_SLEEP, sleep_ms))
         }
-        Ok(turso_core::StepResult::Done) => Ok((STEP_DONE, 0)),
-        Ok(turso_core::StepResult::Interrupt) => Err(Error::new(
+        Ok(zefirdb_core::StepResult::Done) => Ok((STEP_DONE, 0)),
+        Ok(zefirdb_core::StepResult::Interrupt) => Err(Error::new(
             "SQLITE_INTERRUPT".to_string(),
             "statement was interrupted",
         )),
-        Ok(turso_core::StepResult::Busy) => {
+        Ok(zefirdb_core::StepResult::Busy) => {
             Err(Error::new("SQLITE_BUSY".to_string(), "database is locked"))
         }
         Err(e) => Err(to_sqlite_error(e)),
@@ -253,7 +253,7 @@ fn step_sync(stmt: &StatementHandle) -> napi::Result<(u32, u32), String> {
 /// Converts an engine error the way better-sqlite3 reports SQLite errors: the
 /// message is the engine's message and `code` is the name of the extended
 /// SQLite result code.
-fn to_sqlite_error(e: turso_core::LimboError) -> napi::Error<String> {
+fn to_sqlite_error(e: zefirdb_core::ZefirError) -> napi::Error<String> {
     Error::new(
         sqlite_result_code_name(e.sqlite_extended_result_code()).to_string(),
         e.to_string(),
@@ -342,15 +342,15 @@ fn query_timeout_override_from_query_options(
 }
 
 /// Apply the JS-facing experimental feature list (e.g. `["views", "vacuum"]`)
-/// to [`turso_core::DatabaseOpts`]. The feature-name tokens match the SDK/CLI
+/// to [`zefirdb_core::DatabaseOpts`]. The feature-name tokens match the SDK/CLI
 /// names; unknown names are ignored and `"strict"` is a no-op (strict tables
 /// are always enabled). This lives in the binding layer (and is shared with the
-/// sync binding) rather than in `turso_core`, because the string feature-name
+/// sync binding) rather than in `zefirdb_core`, because the string feature-name
 /// representation is a binding concern, not an engine one.
 pub fn apply_experimental_features(
-    mut opts: turso_core::DatabaseOpts,
+    mut opts: zefirdb_core::DatabaseOpts,
     experimental: &[String],
-) -> turso_core::DatabaseOpts {
+) -> zefirdb_core::DatabaseOpts {
     for feature in experimental {
         opts = match feature.as_str() {
             "views" => opts.with_views(true),
@@ -375,18 +375,18 @@ fn connect_sync(db: &DatabaseInner) -> napi::Result<(), String> {
         return Ok(());
     }
 
-    let mut flags = turso_core::OpenFlags::Create;
+    let mut flags = zefirdb_core::OpenFlags::Create;
     let mut busy_timeout = None;
     let mut query_timeout = None;
-    let mut core_opts = turso_core::DatabaseOpts::new();
+    let mut core_opts = zefirdb_core::DatabaseOpts::new();
     let mut encryption_opts = None;
     if let Some(opts) = &db.opts {
         if opts.readonly == Some(true) {
-            flags.set(turso_core::OpenFlags::ReadOnly, true);
-            flags.set(turso_core::OpenFlags::Create, false);
+            flags.set(zefirdb_core::OpenFlags::ReadOnly, true);
+            flags.set(zefirdb_core::OpenFlags::Create, false);
         }
         if opts.file_must_exist == Some(true) {
-            flags.set(turso_core::OpenFlags::Create, false);
+            flags.set(zefirdb_core::OpenFlags::Create, false);
         }
         if let Some(timeout) = opts.timeout {
             busy_timeout = Some(std::time::Duration::from_millis(timeout as u64));
@@ -398,7 +398,7 @@ fn connect_sync(db: &DatabaseInner) -> napi::Result<(), String> {
             core_opts = apply_experimental_features(core_opts, experimental);
         }
         if let Some(encryption) = &opts.encryption {
-            encryption_opts = Some(turso_core::EncryptionOpts {
+            encryption_opts = Some(zefirdb_core::EncryptionOpts {
                 cipher: encryption.cipher.as_str().to_string(),
                 hexkey: encryption.hexkey.clone(),
             });
@@ -411,7 +411,7 @@ fn connect_sync(db: &DatabaseInner) -> napi::Result<(), String> {
     let encryption_key = if let Some(opts) = &db.opts {
         if let Some(encryption) = &opts.encryption {
             Some(
-                turso_core::EncryptionKey::from_hex_string(&encryption.hexkey)
+                zefirdb_core::EncryptionKey::from_hex_string(&encryption.hexkey)
                     .map_err(|e| with_string_code(to_generic_error("invalid encryption key", e)))?,
             )
         } else {
@@ -421,7 +421,7 @@ fn connect_sync(db: &DatabaseInner) -> napi::Result<(), String> {
         None
     };
 
-    let db_core = turso_core::Database::open_file_with_flags(
+    let db_core = zefirdb_core::Database::open_file_with_flags(
         io.clone(),
         &db.path,
         flags,
@@ -461,13 +461,13 @@ impl Database {
     /// * `path` - The path to the database file.
     #[napi(constructor)]
     pub fn new(path: String, opts: Option<DatabaseOpts>) -> napi::Result<Self> {
-        let io: Arc<dyn turso_core::IO> = if is_memory(&path) {
-            Arc::new(turso_core::MemoryIO::new())
+        let io: Arc<dyn zefirdb_core::IO> = if is_memory(&path) {
+            Arc::new(zefirdb_core::MemoryIO::new())
         } else {
             #[cfg(not(feature = "browser"))]
             {
                 Arc::new(
-                    turso_core::PlatformIO::new()
+                    zefirdb_core::PlatformIO::new()
                         .map_err(|e| to_generic_error("failed to create IO", e))?,
                 )
             }
@@ -481,7 +481,7 @@ impl Database {
 
     pub fn new_with_io(
         path: String,
-        io: Arc<dyn turso_core::IO>,
+        io: Arc<dyn zefirdb_core::IO>,
         opts: Option<DatabaseOpts>,
     ) -> napi::Result<Self> {
         if let Some(opts) = &opts {
@@ -500,7 +500,7 @@ impl Database {
         })
     }
 
-    pub fn set_connected(&self, conn: Arc<turso_core::Connection>) -> napi::Result<()> {
+    pub fn set_connected(&self, conn: Arc<zefirdb_core::Connection>) -> napi::Result<()> {
         let inner = self.inner()?;
         inner
             .connect
@@ -533,7 +533,7 @@ impl Database {
         }))
     }
 
-    fn conn(&self) -> Result<Arc<turso_core::Connection>> {
+    fn conn(&self) -> Result<Arc<zefirdb_core::Connection>> {
         let Some(DatabaseConnect { conn, .. }) = self.inner()?.connect.get() else {
             return Err(create_generic_error("database must be connected"));
         };
@@ -673,7 +673,7 @@ impl Database {
     #[napi]
     pub fn close(&mut self) -> napi::Result<()> {
         if let Some(inner) = self.inner.take() {
-            // Finalize all outstanding statements.  Each turso_core::Statement
+            // Finalize all outstanding statements.  Each zefirdb_core::Statement
             // holds Program { connection: Arc<Connection> } which in turn holds
             // Arc<Database>.  If we don't clear them, the Weak in
             // DATABASE_MANAGER can still be upgraded after the file is renamed,
@@ -717,8 +717,8 @@ impl Database {
     /// Classify SQL statement. Returns "read", "write", "begin", "commit", or "rollback".
     #[napi(js_name = "classifySql")]
     pub fn classify_sql(&self, sql: String) -> napi::Result<String> {
-        use turso_core::ast::Stmt;
-        use turso_parser::parser::Parser;
+        use zefirdb_core::ast::Stmt;
+        use zefirdb_parser::parser::Parser;
         let mut parser = Parser::new(sql.as_bytes());
         match parser.next_cmd() {
             Ok(Some(cmd)) => {
@@ -745,7 +745,7 @@ impl Database {
 
 #[napi]
 pub struct BatchExecutor {
-    conn: Option<Arc<turso_core::Connection>>,
+    conn: Option<Arc<zefirdb_core::Connection>>,
     sql: String,
     position: usize,
     stmt: Option<StatementHandle>,
@@ -880,15 +880,15 @@ impl Statement {
             create_error(Status::InvalidArg, "parameter index must be greater than 0")
         })?;
         let value_type = value.get_type()?;
-        let turso_value = match value_type {
-            ValueType::Null | ValueType::Undefined => turso_core::Value::Null,
+        let zefirdb_value = match value_type {
+            ValueType::Null | ValueType::Undefined => zefirdb_core::Value::Null,
             ValueType::Number => {
                 let n: f64 = unsafe { value.cast()? };
                 // `i64::MAX as f64` is 2^63, one past the largest i64, so the upper bound is exclusive.
                 if n.fract() == 0.0 && n >= i64::MIN as f64 && n < i64::MAX as f64 {
-                    turso_core::Value::from_i64(n as i64)
+                    zefirdb_core::Value::from_i64(n as i64)
                 } else {
-                    turso_core::Value::from_f64(n)
+                    zefirdb_core::Value::from_f64(n)
                 }
             }
             ValueType::BigInt => {
@@ -896,21 +896,21 @@ impl Statement {
                 let bigint_value = bigint_str
                     .parse::<i64>()
                     .map_err(|e| to_error(Status::NumberExpected, "failed to parse BigInt", e))?;
-                turso_core::Value::from_i64(bigint_value)
+                zefirdb_core::Value::from_i64(bigint_value)
             }
             ValueType::String => {
                 let s = value.coerce_to_string()?.into_utf8()?;
-                turso_core::Value::Text(s.as_str()?.to_owned().into())
+                zefirdb_core::Value::Text(s.as_str()?.to_owned().into())
             }
             ValueType::Boolean => {
                 let b: bool = unsafe { value.cast()? };
-                turso_core::Value::from_i64(if b { 1 } else { 0 })
+                zefirdb_core::Value::from_i64(if b { 1 } else { 0 })
             }
             ValueType::Object => {
                 let obj = value.coerce_to_object()?;
 
                 if obj.is_buffer()? || obj.is_typedarray()? || obj.is_dataview()? {
-                    turso_core::Value::Blob(array_buffer_view_bytes(env, value)?)
+                    zefirdb_core::Value::Blob(array_buffer_view_bytes(env, value)?)
                 } else {
                     return throw_unbindable_value(env);
                 }
@@ -922,7 +922,7 @@ impl Statement {
             .borrow_mut()
             .as_mut()
             .ok_or_else(|| create_generic_error("statement has been finalized"))?
-            .bind_at(non_zero_idx, turso_value)
+            .bind_at(non_zero_idx, zefirdb_value)
             .map_err(|err| create_generic_error(&err.to_string()))?;
         Ok(())
     }
@@ -1120,7 +1120,7 @@ fn array_buffer_view_bytes(env: &Env, view: Unknown) -> Result<Vec<u8>> {
 /// Async task for running the I/O loop.
 pub struct IoLoopTask {
     // this field is public because it is also set in the sync package
-    pub io: Arc<dyn turso_core::IO>,
+    pub io: Arc<dyn zefirdb_core::IO>,
 }
 
 impl Task for IoLoopTask {
@@ -1136,15 +1136,15 @@ impl Task for IoLoopTask {
     }
 }
 
-/// Convert a Turso value to a JavaScript value.
+/// Convert a ZefirDB value to a JavaScript value.
 fn to_js_value<'a>(
     env: &'a napi::Env,
-    value: &turso_core::Value,
+    value: &zefirdb_core::Value,
     safe_integers: bool,
 ) -> napi::Result<Unknown<'a>> {
     match value {
-        turso_core::Value::Null => ToNapiValue::into_unknown(Null, env),
-        turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => {
+        zefirdb_core::Value::Null => ToNapiValue::into_unknown(Null, env),
+        zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => {
             if safe_integers {
                 let bigint = BigInt::from(*i);
                 ToNapiValue::into_unknown(bigint, env)
@@ -1152,11 +1152,11 @@ fn to_js_value<'a>(
                 ToNapiValue::into_unknown(*i as f64, env)
             }
         }
-        turso_core::Value::Numeric(turso_core::Numeric::Float(f)) => {
+        zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(f)) => {
             ToNapiValue::into_unknown(f64::from(*f), env)
         }
-        turso_core::Value::Text(s) => ToNapiValue::into_unknown(s.as_str(), env),
-        turso_core::Value::Blob(b) => {
+        zefirdb_core::Value::Text(s) => ToNapiValue::into_unknown(s.as_str(), env),
+        zefirdb_core::Value::Blob(b) => {
             #[cfg(not(feature = "browser"))]
             {
                 let buffer = Buffer::from(b.as_slice());
@@ -1195,8 +1195,8 @@ mod tests {
     fn apply_experimental_features_maps_feature_list() {
         // No features -> defaults.
         assert_eq!(
-            apply_experimental_features(turso_core::DatabaseOpts::new(), &[]),
-            turso_core::DatabaseOpts::new()
+            apply_experimental_features(zefirdb_core::DatabaseOpts::new(), &[]),
+            zefirdb_core::DatabaseOpts::new()
         );
 
         let features: Vec<String> = [
@@ -1213,7 +1213,7 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let opts = apply_experimental_features(turso_core::DatabaseOpts::new(), &features);
+        let opts = apply_experimental_features(zefirdb_core::DatabaseOpts::new(), &features);
         assert!(opts.enable_views);
         assert!(opts.enable_index_method);
         assert!(opts.enable_custom_types);
@@ -1227,14 +1227,14 @@ mod tests {
         // `strict`, `generated_columns` and unknown names are no-ops.
         assert_eq!(
             apply_experimental_features(
-                turso_core::DatabaseOpts::new(),
+                zefirdb_core::DatabaseOpts::new(),
                 &[
                     "strict".to_string(),
                     "generated_columns".to_string(),
                     "unknown".to_string()
                 ]
             ),
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::DatabaseOpts::new()
         );
     }
 }

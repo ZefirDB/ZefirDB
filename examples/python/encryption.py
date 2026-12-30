@@ -3,7 +3,7 @@
 Local Database Encryption Example
 
 This example demonstrates how to use local database encryption
-with the Turso Python SDK.
+with the ZefirDB Python SDK.
 
 Supported ciphers:
   - aes128gcm
@@ -17,7 +17,7 @@ Supported ciphers:
 
 import os
 
-import turso
+import zefirdb
 
 DB_PATH = "encrypted.db"
 # 32-byte hex key for aegis256 (256 bits = 32 bytes = 64 hex chars)
@@ -25,14 +25,14 @@ ENCRYPTION_KEY = "b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc763
 
 
 def main():
-    print("=== Turso Local Encryption Example ===\n")
+    print("=== ZefirDB Local Encryption Example ===\n")
 
     # Create an encrypted database
     print("1. Creating encrypted database...")
-    conn = turso.connect(
+    conn = zefirdb.connect(
         DB_PATH,
         experimental_features="encryption",
-        encryption=turso.EncryptionOpts(
+        encryption=zefirdb.EncryptionOpts(
             cipher="aegis256",
             hexkey=ENCRYPTION_KEY,
         ),
@@ -72,10 +72,10 @@ def main():
 
     # Reopen with the same key
     print("\n5. Reopening database with correct key...")
-    conn2 = turso.connect(
+    conn2 = zefirdb.connect(
         DB_PATH,
         experimental_features="encryption",
-        encryption=turso.EncryptionOpts(
+        encryption=zefirdb.EncryptionOpts(
             cipher="aegis256",
             hexkey=ENCRYPTION_KEY,
         ),
@@ -89,10 +89,10 @@ def main():
     # Demonstrate that wrong key fails
     print("\n6. Attempting to open with wrong key (should fail)...")
     try:
-        conn3 = turso.connect(
+        conn3 = zefirdb.connect(
             DB_PATH,
             experimental_features="encryption",
-            encryption=turso.EncryptionOpts(
+            encryption=zefirdb.EncryptionOpts(
                 cipher="aegis256",
                 hexkey="aaaaaaa4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327",
             ),

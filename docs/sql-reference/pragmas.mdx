@@ -1,12 +1,12 @@
 ---
 title: PRAGMA Statements
-description: Database configuration and metadata commands in Turso
+description: Database configuration and metadata commands in ZefirDB
 sidebarTitle: PRAGMAs
 ---
 
 # PRAGMA Statements
 
-PRAGMA statements are special commands used to query or modify database configuration, retrieve metadata, and control database behavior. Unlike standard SQL, PRAGMAs are specific to SQLite and Turso.
+PRAGMA statements are special commands used to query or modify database configuration, retrieve metadata, and control database behavior. Unlike standard SQL, PRAGMAs are specific to SQLite and ZefirDB.
 
 ## Syntax
 
@@ -288,7 +288,7 @@ PRAGMA module_list;
 ```
 
 A freshly opened database reports the built-in `generate_series` module, which is
-compiled in through the default `series` feature. The `tursodb` shell also registers a
+compiled in through the default `series` feature. The `zefirdb` shell also registers a
 `completion` module for tab completion, so it shows up when you run the pragma there.
 Virtual table modules registered by loaded extensions show up here as well. The pragma takes no arguments: a write form such as
 `PRAGMA module_list = 1;` is accepted and does nothing.
@@ -314,10 +314,10 @@ PRAGMA journal_mode;
 PRAGMA journal_mode = wal;
 ```
 
-Turso supports WAL (Write-Ahead Logging) mode. Rollback journal modes (DELETE, TRUNCATE, PERSIST, MEMORY) are not supported.
+ZefirDB supports WAL (Write-Ahead Logging) mode. Rollback journal modes (DELETE, TRUNCATE, PERSIST, MEMORY) are not supported.
 
 <Info>
-**Turso Extension**: Turso supports an MVCC journal mode for concurrent writes. MVCC is production ready:
+**ZefirDB Extension**: ZefirDB supports an MVCC journal mode for concurrent writes. MVCC is production ready:
 
 ```sql
 PRAGMA journal_mode = mvcc;
@@ -381,14 +381,14 @@ PRAGMA synchronous = NORMAL; -- no fsync on commit, fsync at checkpoint
 PRAGMA synchronous = FULL;   -- fsync after every transaction (safest)
 ```
 
-Turso accepts `OFF`, `NORMAL`, and `FULL`, by name or by number (`0`, `1`, `2`).
+ZefirDB accepts `OFF`, `NORMAL`, and `FULL`, by name or by number (`0`, `1`, `2`).
 Anything else becomes `FULL`. `PRAGMA synchronous;` returns the number of the mode
 you set.
 
 With `NORMAL`, a commit does not fsync the WAL. The fsyncs happen at checkpoint
 time instead.
 
-SQLite has a fourth level, `EXTRA`. Turso does not have it, and sets `FULL` for any
+SQLite has a fourth level, `EXTRA`. ZefirDB does not have it, and sets `FULL` for any
 value it does not know, `EXTRA` included.
 
 ### temp_store
@@ -404,7 +404,7 @@ PRAGMA temp_store = 2;    -- MEMORY
 
 ### busy_timeout
 
-Sets the busy timeout in milliseconds. When a table is locked, Turso waits up to this many milliseconds before returning SQLITE_BUSY.
+Sets the busy timeout in milliseconds. When a table is locked, ZefirDB waits up to this many milliseconds before returning SQLITE_BUSY.
 
 ```sql
 PRAGMA busy_timeout;
@@ -492,7 +492,7 @@ foreign keys.
 ### legacy_file_format
 
 Accepted and ignored. SQLite dropped the legacy file format and made this PRAGMA a
-no-op, and Turso matches it: the query returns no rows, and a value assigned to it has
+no-op, and ZefirDB matches it: the query returns no rows, and a value assigned to it has
 no effect.
 
 ```sql
@@ -504,7 +504,7 @@ PRAGMA legacy_file_format = 1;  -- accepted, no effect
 
 Accepted for compatibility, but has no effect. SQLite deprecated this pragma long ago
 (it controlled whether callbacks still fired when a query returned no rows, which only
-matters to the C API callback loop). In Turso both forms are no-ops: the read form
+matters to the C API callback loop). In ZefirDB both forms are no-ops: the read form
 returns no rows, and the write form accepts any value without changing behavior.
 
 ```sql
@@ -523,7 +523,7 @@ PRAGMA ignore_check_constraints = 0;   -- enable CHECK constraints
 
 ### automatic_index
 
-Turso can by default build a temporary index for tables to join faster.
+ZefirDB can by default build a temporary index for tables to join faster.
 
 ```sql
 PRAGMA automatic_index = 0;   -- off
@@ -532,7 +532,7 @@ PRAGMA automatic_index = 1;   -- on (default)
 
 ### data_sync_retry
 
-Controls whether Turso retries a disk sync (fsync) after a failure instead of treating it as fatal.
+Controls whether ZefirDB retries a disk sync (fsync) after a failure instead of treating it as fatal.
 
 ```sql
 PRAGMA data_sync_retry = 1;   -- retry on sync failure
@@ -543,11 +543,11 @@ PRAGMA data_sync_retry = 0;   -- do not retry (default)
 
 <Warning>
 **Apple platforms only.** `F_FULLFSYNC` is a macOS and iOS system call. On other platforms
-Turso does not know the pragma name and ignores the statement, like any other unknown
+ZefirDB does not know the pragma name and ignores the statement, like any other unknown
 pragma, so it silently does nothing there.
 </Warning>
 
-On Apple platforms, enabling this makes Turso use `F_FULLFSYNC` instead of `fsync` when it
+On Apple platforms, enabling this makes ZefirDB use `F_FULLFSYNC` instead of `fsync` when it
 syncs the database file, which also asks the storage device to flush its own cache to
 media. Off by default. It changes which sync call is used, not when the sync happens:
 `synchronous` still decides that.
@@ -561,10 +561,10 @@ PRAGMA fullfsync = off;  -- use fsync again
 ### require_where
 
 <Info>
-**Turso Extension**: a safety pragma with no SQLite equivalent.
+**ZefirDB Extension**: a safety pragma with no SQLite equivalent.
 </Info>
 
-When enabled, Turso rejects any `UPDATE` or `DELETE` that does not include a `WHERE` clause, guarding against accidental full-table modifications. `i_am_a_dummy` is an alias that enables the same behavior.
+When enabled, ZefirDB rejects any `UPDATE` or `DELETE` that does not include a `WHERE` clause, guarding against accidental full-table modifications. `i_am_a_dummy` is an alias that enables the same behavior.
 
 ```sql
 PRAGMA require_where = 1;
@@ -603,7 +603,7 @@ PRAGMA locking_mode = exclusive;
 ```
 
 <Warning>
-Turso only accepts the value `EXCLUSIVE`, in any letter case and with or without quotes.
+ZefirDB only accepts the value `EXCLUSIVE`, in any letter case and with or without quotes.
 SQLite's default value `NORMAL` is rejected:
 
 ```sql
@@ -611,7 +611,7 @@ PRAGMA locking_mode = normal;
 -- locking_mode must be EXCLUSIVE
 ```
 
-Writing the pragma does not change how Turso locks the database file. It only checks the
+Writing the pragma does not change how ZefirDB locks the database file. It only checks the
 value and then reports `exclusive`, the same as the read form. So a portable script that
 sets `locking_mode` back to `NORMAL` when it finishes will fail here even though it works
 on SQLite. This matches the `Partial` entry for `PRAGMA locking_mode` in `COMPAT.md`.
@@ -620,11 +620,11 @@ on SQLite. This matches the `Partial` entry for `PRAGMA locking_mode` in `COMPAT
 ### fts_merge_threshold
 
 <Info>
-**Turso Extension**: write-path merging for the `fts` index method has no SQLite equivalent.
+**ZefirDB Extension**: write-path merging for the `fts` index method has no SQLite equivalent.
 </Info>
 
-Controls how many visible segments a `fts` index may accumulate before Turso merges them
-as part of the write path. After each statement that flushes the index, Turso compares the
+Controls how many visible segments a `fts` index may accumulate before ZefirDB merges them
+as part of the write path. After each statement that flushes the index, ZefirDB compares the
 visible segment count against the threshold and merges the excess. The default is 32.
 Setting it to `0` disables write-path merging. The value applies to the current connection;
 new connections start from the default again.
@@ -712,12 +712,12 @@ The setting applies only to the connection that sets it. Closing the last connec
 ## MVCC Tuning
 
 <Info>
-**Turso Extension**: these pragmas apply only when MVCC mode is enabled (`PRAGMA journal_mode = mvcc`).
+**ZefirDB Extension**: these pragmas apply only when MVCC mode is enabled (`PRAGMA journal_mode = mvcc`).
 </Info>
 
 ### mvcc_checkpoint_threshold
 
-Sets the amount of committed work that accumulates before Turso triggers an MVCC checkpoint.
+Sets the amount of committed work that accumulates before ZefirDB triggers an MVCC checkpoint.
 
 ```sql
 PRAGMA mvcc_checkpoint_threshold = 1000;
@@ -725,7 +725,7 @@ PRAGMA mvcc_checkpoint_threshold = 1000;
 
 ### mvcc_gc_threshold
 
-Sets the threshold that controls how aggressively Turso garbage-collects obsolete MVCC row versions.
+Sets the threshold that controls how aggressively ZefirDB garbage-collects obsolete MVCC row versions.
 
 ```sql
 PRAGMA mvcc_gc_threshold = 1000;
@@ -747,7 +747,7 @@ PRAGMA mvcc_group_commit = on;
 ## Change Data Capture
 
 <Info>
-**Turso Extension**: Change Data Capture (CDC) is a Turso-specific feature that tracks all data changes for replication, auditing, and reactive applications.
+**ZefirDB Extension**: Change Data Capture (CDC) is a ZefirDB-specific feature that tracks all data changes for replication, auditing, and reactive applications.
 </Info>
 
 ### capture_data_changes_conn
@@ -764,7 +764,7 @@ The legacy name `unstable_capture_data_changes_conn` is still accepted for backw
 | Parameter | Description |
 |-----------|-------------|
 | mode | Capture mode: `off`, `id`, `before`, `after`, `full` |
-| table_name | Custom table name for storing changes (default: `turso_cdc`) |
+| table_name | Custom table name for storing changes (default: `zefirdb_cdc`) |
 
 #### Capture Modes
 
@@ -804,7 +804,7 @@ UPDATE users SET name = 'Alicia' WHERE id = 1;
 DELETE FROM users WHERE id = 1;
 
 -- Query the changes
-SELECT change_type, table_name, id FROM turso_cdc;
+SELECT change_type, table_name, id FROM zefirdb_cdc;
 -- 1  | users | 1    (INSERT)
 -- 0  | users | 1    (UPDATE)
 -- -1 | users | 1    (DELETE)
@@ -821,7 +821,7 @@ CDC respects transaction boundaries. Changes are only recorded when a transactio
 ## Encryption
 
 <Info>
-**Turso Extension**: At-rest encryption is a Turso-specific feature. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
+**ZefirDB Extension**: At-rest encryption is a ZefirDB-specific feature. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
 </Info>
 
 ### cipher
@@ -858,7 +858,7 @@ PRAGMA hexkey;
 Supply both cipher and key at open time, for example:
 
 ```shell
-tursodb --experimental-encryption "file:database.db?cipher=aegis256&hexkey=YOUR_HEX_KEY"
+zefirdb --experimental-encryption "file:database.db?cipher=aegis256&hexkey=YOUR_HEX_KEY"
 ```
 
 This URI can expose the key through process arguments, shell history, and command-line recording. It is not a protected secret-input channel.

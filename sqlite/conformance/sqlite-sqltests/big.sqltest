@@ -1,5 +1,5 @@
 @database :temp:
-@skip-file-if sqlite "run heavy test only on tursodb"
+@skip-file-if sqlite "run heavy test only on zefirdb"
 @skip-file-if mvcc "MVCC variant lives in big-mvcc.sqltest"
 
 # Regression coverage for https://github.com/tursodatabase/turso/issues/5665:

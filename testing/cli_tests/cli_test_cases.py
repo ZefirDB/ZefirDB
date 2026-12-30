@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 
 from cli_tests import console
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 
 
 def test_basic_queries():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("select-1", "SELECT 1;", "1")
     shell.run_test("select-avg", "SELECT avg(age) FROM users;", "47.75")
     shell.run_test("select-sum", "SELECT sum(age) FROM users;", "191")
@@ -24,7 +24,7 @@ def test_basic_queries():
 
 
 def test_explain_query_plan_format_json():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     expected = (
         '{"version":1,"sql":"EXPLAIN QUERY PLAN FORMAT=JSON SELECT 1;",'
         '"result_columns":["1"],"nodes":[{"id":1,"parent":null,'
@@ -42,7 +42,7 @@ def test_explain_query_plan_format_json():
 
 
 def test_schema_operations():
-    shell = TestTursoShell(init_blobs_table=True)
+    shell = TestZefirShell(init_blobs_table=True)
     expected = (
         "CREATE TABLE users (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, age INTEGER);\n"
         "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, price INTEGER);\n"
@@ -53,7 +53,7 @@ def test_schema_operations():
 
 
 def test_schema_view_with_reserved_word_name():
-    shell = TestTursoShell(init_commands="")
+    shell = TestZefirShell(init_commands="")
     shell.execute_dot("CREATE TABLE t(a);")
     shell.execute_dot('CREATE VIEW "union" AS SELECT a AS foo FROM t;')
     shell.run_test_fn(".schema", lambda x: "/* union(foo) */" in x, "schema-view-named-union-has-its-columns")
@@ -61,12 +61,12 @@ def test_schema_view_with_reserved_word_name():
 
 
 def test_file_operations():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("file-open", ".open testing/system/testing.db", "")
     shell.run_test("file-users-count", "select count(*) from users;", "10000")
     shell.quit()
 
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("file-schema-1", ".open testing/system/testing.db", "")
     expected_user_schema = (
         "CREATE TABLE users (\n"
@@ -88,7 +88,7 @@ def test_file_operations():
 
 
 def test_joins():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-file", ".open testing/system/testing.db", "")
     shell.run_test("verify-tables", ".tables", "products users")
     shell.run_test(
@@ -100,7 +100,7 @@ def test_joins():
 
 
 def test_left_join_self():
-    shell = TestTursoShell(
+    shell = TestZefirShell(
         init_commands="""
     .open testing/system/testing.db
     """
@@ -115,7 +115,7 @@ def test_left_join_self():
 
 
 def test_where_clauses():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-testing-db-file", ".open testing/system/testing.db", "")
     shell.run_test(
         "where-clause-eq-string",
@@ -126,7 +126,7 @@ def test_where_clauses():
 
 
 def test_switch_back_to_in_memory():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     # First, open the file-based DB.
     shell.run_test("open-testing-db-file", ".open testing/system/testing.db", "")
     # Then switch back to :memory:
@@ -136,8 +136,8 @@ def test_switch_back_to_in_memory():
 
 
 def test_verify_null_value():
-    shell = TestTursoShell()
-    shell.run_test("verify-null", "select NULL;", "TURSO")
+    shell = TestZefirShell()
+    shell.run_test("verify-null", "select NULL;", "ZEFIRDB")
     shell.quit()
 
 
@@ -149,8 +149,8 @@ def verify_output_file(filepath: Path, expected_lines: dict) -> None:
 
 
 def test_output_file():
-    shell = TestTursoShell()
-    output_filename = "turso_output.txt"
+    shell = TestZefirShell()
+    output_filename = "zefirdb_output.txt"
     output_file = shell.config.test_dir / shell.config.py_folder / output_filename
 
     shell.execute_dot(".open testing/system/testing.db")
@@ -163,7 +163,7 @@ def test_output_file():
     shell.execute_dot("SELECT 'TEST_ECHO';")
     shell.execute_dot("")
     shell.execute_dot(".echo off")
-    shell.execute_dot(".nullvalue turso")
+    shell.execute_dot(".nullvalue zefirdb")
     shell.execute_dot(".show")
     shell.execute_dot(".output stdout")
     time.sleep(3)
@@ -177,7 +177,7 @@ def test_output_file():
         "Error: pretty output can only be written to a tty": "Error message for pretty mode",
         "SELECT 'TEST_ECHO'": "Echoed command",
         "TEST_ECHO": "Echoed result",
-        "Null value: turso": "Null value setting",
+        "Null value: zefirdb": "Null value setting",
         f"CWD: {shell.config.cwd}/{shell.config.test_dir}": "Working directory changed",
         "DB: testing/system/testing.db": "File database opened",
         "Echo: off": "Echo turned off",
@@ -192,7 +192,7 @@ def test_output_file():
 
 
 def test_multi_line_single_line_comments_succession():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     comments = """-- First of the comments
 -- Second line of the comments
 SELECT 2;"""
@@ -201,7 +201,7 @@ SELECT 2;"""
 
 
 def test_comments():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("single-line-comment", "-- this is a comment\nSELECT 1;", "1")
     shell.run_test("multi-line-comments", "-- First comment\n-- Second comment\nSELECT 2;", "2")
     shell.run_test("block-comment", "/*\nMulti-line block comment\n*/\nSELECT 3;", "3")
@@ -214,7 +214,7 @@ def test_comments():
 
 
 def test_statement_end_detection():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("string-with-semicolon-across-lines", "SELECT 'a;\nb';\n.mode list", "a;\nb")
     shell.run_test_fn(
         "SELECT 1; 'x'\n;SELECT 2;",
@@ -227,7 +227,7 @@ def test_statement_end_detection():
 def test_terminal_line_comment_ends_at_line_end():
     # rustyline is only used when stdin is a terminal, and it drops the
     # newline of each line, so this test runs the shell on a pty.
-    exe = os.environ.get("SQLITE_EXEC", "./scripts/limbo-sqlite3")
+    exe = os.environ.get("SQLITE_EXEC", "./scripts/zefirdb-sqlite3")
     controller, terminal = pty.openpty()
     proc = subprocess.Popen([exe], stdin=terminal, stdout=terminal, stderr=terminal)
     os.close(terminal)
@@ -267,7 +267,7 @@ def test_terminal_line_comment_ends_at_line_end():
 
 
 def test_import_csv():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("memory-db", ".open :memory:", "")
     shell.run_test("create-csv-table", "CREATE TABLE csv_table (c1 INT, c2 REAL, c3 String);", "")
     shell.run_test(
@@ -284,7 +284,7 @@ def test_import_csv():
 
 
 def test_import_csv_verbose():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-memory", ".open :memory:", "")
     shell.run_test("create-csv-table", "CREATE TABLE csv_table (c1 INT, c2 REAL, c3 String);", "")
     shell.run_test(
@@ -301,7 +301,7 @@ def test_import_csv_verbose():
 
 
 def test_import_csv_skip():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-memory", ".open :memory:", "")
     shell.run_test("create-csv-table", "CREATE TABLE csv_table (c1 INT, c2 REAL, c3 String);", "")
     shell.run_test(
@@ -314,7 +314,7 @@ def test_import_csv_skip():
 
 
 def test_import_csv_create_table_from_header():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-memory", ".open :memory:", "")
     # Import CSV with header - should create table automatically
     shell.run_test(
@@ -338,7 +338,7 @@ def test_import_csv_create_table_from_header():
 
 
 def test_import_csv_multi_batch():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("open-memory", ".open :memory:", "")
     shell.run_test("create-multi-batch-table", "CREATE TABLE multi_batch_table (id INT, val INT);", "")
     shell.run_test(
@@ -360,15 +360,15 @@ def test_import_csv_multi_batch():
 
 
 def test_table_patterns():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.run_test("tables-pattern", ".tables us%", "users")
     shell.quit()
 
 
 def test_update_delete_reject_limit():
     # Default SQLite builds (without SQLITE_ENABLE_UPDATE_DELETE_LIMIT) reject
-    # LIMIT and ORDER BY on UPDATE and DELETE, and so does Turso.
-    turso = TestTursoShell(
+    # LIMIT and ORDER BY on UPDATE and DELETE, and so does ZefirDB.
+    zefirdb = TestZefirShell(
         "CREATE TABLE t (a,b,c); insert into t values (1,2,3), (4,5,6), (7,8,9), (1,2,3),(4,5,6), (7,8,9);"
     )
     for name, sql in [
@@ -379,31 +379,31 @@ def test_update_delete_reject_limit():
         ("delete-limit-offset", "DELETE FROM t LIMIT 1 OFFSET 3;"),
         ("delete-order-by-limit", "DELETE FROM t ORDER BY a LIMIT 1;"),
     ]:
-        turso.run_test_fn(sql, lambda res: "syntax error" in res, name)
-    turso.run_test("update-delete-limit-no-rows-changed", "SELECT COUNT(*) from t;", "6")
-    turso.quit()
+        zefirdb.run_test_fn(sql, lambda res: "syntax error" in res, name)
+    zefirdb.run_test("update-delete-limit-no-rows-changed", "SELECT COUNT(*) from t;", "6")
+    zefirdb.quit()
 
 
 def test_insert_default_values():
-    turso = TestTursoShell("CREATE TABLE t (a integer default(42),b integer default (43),c integer default(44));")
+    zefirdb = TestZefirShell("CREATE TABLE t (a integer default(42),b integer default (43),c integer default(44));")
     for _ in range(1, 10):
-        turso.execute_dot("INSERT INTO t DEFAULT VALUES;")
-    turso.run_test("insert-default-values", "SELECT * FROM t;", "42|43|44\n" * 9)
-    turso.quit()
+        zefirdb.execute_dot("INSERT INTO t DEFAULT VALUES;")
+    zefirdb.run_test("insert-default-values", "SELECT * FROM t;", "42|43|44\n" * 9)
+    zefirdb.quit()
 
 
 def test_uri_readonly():
-    turso = TestTursoShell(flags="file:testing/system/testing_small.db?mode=ro", init_commands="")
-    turso.run_test("read-only-uri-reads-work", "SELECT COUNT(*) FROM demo;", "5")
-    turso.run_test_fn(
+    zefirdb = TestZefirShell(flags="file:testing/system/testing_small.db?mode=ro", init_commands="")
+    zefirdb.run_test("read-only-uri-reads-work", "SELECT COUNT(*) FROM demo;", "5")
+    zefirdb.run_test_fn(
         "INSERT INTO demo (id, value) values (6, 'demo');",
         lambda res: "readonly database" in res,
         "read-only-uri-writes-fail",
     )
-    turso.run_test_fn("CREATE TABLE t(a);", lambda res: "readonly database" in res, "read-only-uri-cant-create-table")
-    turso.run_test_fn("DROP TABLE demo;", lambda res: "readonly database" in res, "read-only-uri-cant-drop-table")
-    turso.init_test_db()
-    turso.quit()
+    zefirdb.run_test_fn("CREATE TABLE t(a);", lambda res: "readonly database" in res, "read-only-uri-cant-create-table")
+    zefirdb.run_test_fn("DROP TABLE demo;", lambda res: "readonly database" in res, "read-only-uri-cant-drop-table")
+    zefirdb.init_test_db()
+    zefirdb.quit()
 
 
 def test_copy_db_file():
@@ -412,18 +412,18 @@ def test_copy_db_file():
         os.unlink(Path(testpath))
         time.sleep(0.2)  # make sure closed
     time.sleep(0.3)
-    turso = TestTursoShell(init_commands="")
-    turso.execute_dot("create table testing(a,b,c);")
-    turso.run_test_fn(".schema", lambda x: "CREATE TABLE testing (a, b, c)" in x, "test-database-has-expected-schema")
+    zefirdb = TestZefirShell(init_commands="")
+    zefirdb.execute_dot("create table testing(a,b,c);")
+    zefirdb.run_test_fn(".schema", lambda x: "CREATE TABLE testing (a, b, c)" in x, "test-database-has-expected-schema")
     for i in range(100):
-        turso.execute_dot(f"insert into testing (a,b,c) values ({i},{i + 1}, {i + 2});")
-    turso.run_test_fn("SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-database-has-expected-count")
-    turso.run_test_fn(f".clone {testpath}", lambda res: "testing... done" in res)
+        zefirdb.execute_dot(f"insert into testing (a,b,c) values ({i},{i + 1}, {i + 2});")
+    zefirdb.run_test_fn("SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-database-has-expected-count")
+    zefirdb.run_test_fn(f".clone {testpath}", lambda res: "testing... done" in res)
 
-    turso.execute_dot(f".open {testpath}")
-    turso.run_test_fn(".schema", lambda x: "CREATE TABLE testing" in x, "test-copied-database-has-expected-schema")
-    turso.run_test_fn("SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-copied-database-has-expected-count")
-    turso.quit()
+    zefirdb.execute_dot(f".open {testpath}")
+    zefirdb.run_test_fn(".schema", lambda x: "CREATE TABLE testing" in x, "test-copied-database-has-expected-schema")
+    zefirdb.run_test_fn("SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-copied-database-has-expected-count")
+    zefirdb.quit()
 
 
 def test_copy_memory_db_to_file():
@@ -432,14 +432,14 @@ def test_copy_memory_db_to_file():
         os.unlink(Path(testpath))
         time.sleep(0.2)  # make sure closed
 
-    turso = TestTursoShell(init_commands="")
-    turso.execute_dot("create table testing(a,b,c);")
+    zefirdb = TestZefirShell(init_commands="")
+    zefirdb.execute_dot("create table testing(a,b,c);")
     for i in range(100):
-        turso.execute_dot(f"insert into testing (a, b, c) values ({i},{i + 1}, {i + 2});")
-    turso.run_test_fn(f".clone {testpath}", lambda res: "testing... done" in res)
-    turso.quit()
+        zefirdb.execute_dot(f"insert into testing (a, b, c) values ({i},{i + 1}, {i + 2});")
+    zefirdb.run_test_fn(f".clone {testpath}", lambda res: "testing... done" in res)
+    zefirdb.quit()
     time.sleep(0.3)
-    sqlite = TestTursoShell(exec_name="sqlite3", flags=f" {testpath}")
+    sqlite = TestZefirShell(exec_name="sqlite3", flags=f" {testpath}")
     sqlite.run_test_fn(
         ".schema", lambda x: "CREATE TABLE testing (a, b, c)" in x, "test-copied-database-has-expected-schema"
     )
@@ -455,22 +455,22 @@ def test_parse_error():
         os.unlink(Path(testpath))
         time.sleep(0.2)  # make sure closed
 
-    turso = TestTursoShell(init_commands="")
-    turso.run_test_fn(
+    zefirdb = TestZefirShell(init_commands="")
+    zefirdb.run_test_fn(
         "select * from sqlite_schema limit asdf;",
         lambda res: "no such column: asdf" in res,
         "Try to LIMIT using an identifier should trigger an error",
     )
-    turso.run_test_fn(
+    zefirdb.run_test_fn(
         "SELECT group_concat('a', 'b', 'c');",
         lambda res: res == "× wrong number of arguments to function group_concat()",
         "Wrong argument count for group_concat prints only the error",
     )
-    turso.quit()
+    zefirdb.quit()
 
 
 def test_tables_with_attached_db():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     shell.execute_dot(".open :memory:")
     shell.execute_dot("CREATE TABLE orders(a);")
     shell.execute_dot("ATTACH DATABASE 'testing/system/testing.db' AS attached;")
@@ -479,7 +479,7 @@ def test_tables_with_attached_db():
 
 
 def test_dbtotxt():
-    shell = TestTursoShell(init_commands="")
+    shell = TestZefirShell(init_commands="")
     shell.run_test(
         "dbtotxt-empty",
         ".dbtotxt",
@@ -487,7 +487,7 @@ def test_dbtotxt():
     )
     shell.quit()
 
-    shell = TestTursoShell(init_commands="")
+    shell = TestZefirShell(init_commands="")
     shell.execute_dot("CREATE TABLE t(x);")
     expected = (
         "| size 8192 pagesize 4096 filename :memory:\n"
@@ -510,7 +510,7 @@ def test_dbtotxt():
 
 
 def test_read_command():
-    shell = TestTursoShell()
+    shell = TestZefirShell()
     try:
         shell.run_test(
             "read-non-existing-file",
@@ -579,12 +579,12 @@ def test_read_command():
 def test_blob_bytes_are_printed_raw_in_list_mode():
     # Regression test for https://github.com/tursodatabase/turso/issues/4247.
     # sqlite3 writes blob bytes to stdout unchanged in list mode, even when
-    # they are not valid UTF-8. tursodb used to replace every invalid byte
+    # they are not valid UTF-8. zefirdb used to replace every invalid byte
     # with U+FFFD (EF BF BD), which mangled blob output.
     #
-    # The TursoShell pipe harness decodes output as UTF-8, so it cannot check
+    # The ZefirShell pipe harness decodes output as UTF-8, so it cannot check
     # raw bytes. Run the shell directly and capture stdout as bytes instead.
-    exec_name = os.environ.get("SQLITE_EXEC", "./scripts/limbo-sqlite3")
+    exec_name = os.environ.get("SQLITE_EXEC", "./scripts/zefirdb-sqlite3")
 
     console.test("Running test: blob-with-invalid-utf8-prints-raw-bytes")
     result = subprocess.run(
@@ -614,7 +614,7 @@ def test_blob_bytes_are_printed_raw_in_list_mode():
 
 
 def test_exit_checkpoints_wal_into_db_file():
-    exec_name = os.environ.get("SQLITE_EXEC", "./scripts/limbo-sqlite3")
+    exec_name = os.environ.get("SQLITE_EXEC", "./scripts/zefirdb-sqlite3")
     db_path = "testing/system/exit.db"
     copy_path = "testing/system/exit_copy.db"
     for name, args, open_command, exit_command in [
@@ -638,7 +638,7 @@ def test_exit_checkpoints_wal_into_db_file():
 
 
 def main():
-    console.info("Running all turso CLI tests...")
+    console.info("Running all zefirdb CLI tests...")
     test_read_command()
     test_basic_queries()
     test_explain_query_plan_format_json()

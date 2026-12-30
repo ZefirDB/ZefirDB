@@ -62,9 +62,9 @@ impl Profile for ReadHeavy {
                     items.push(WorkItem {
                         sql: "INSERT INTO bench (id, data, value) VALUES (?, ?, ?)".to_string(),
                         params: vec![
-                            turso::Value::Integer(id as i64),
-                            turso::Value::Text(format!("seed_{id}")),
-                            turso::Value::Real(id as f64 * 0.5),
+                            zefirdb::Value::Integer(id as i64),
+                            zefirdb::Value::Text(format!("seed_{id}")),
+                            zefirdb::Value::Real(id as f64 * 0.5),
                         ],
                     });
                 }
@@ -88,16 +88,16 @@ impl Profile for ReadHeavy {
                             let id = self.rng.random_range(0..self.total_rows as i64);
                             items.push(WorkItem {
                                 sql: "SELECT * FROM bench WHERE id = ?".to_string(),
-                                params: vec![turso::Value::Integer(id)],
+                                params: vec![zefirdb::Value::Integer(id)],
                             });
                         } else {
                             items.push(WorkItem {
                                 sql: "INSERT INTO bench (id, data, value) VALUES (?, ?, ?)"
                                     .to_string(),
                                 params: vec![
-                                    turso::Value::Integer(self.insert_id as i64),
-                                    turso::Value::Text(format!("new_{}", self.insert_id)),
-                                    turso::Value::Real(self.insert_id as f64 * 1.1),
+                                    zefirdb::Value::Integer(self.insert_id as i64),
+                                    zefirdb::Value::Text(format!("new_{}", self.insert_id)),
+                                    zefirdb::Value::Real(self.insert_id as f64 * 1.1),
                                 ],
                             });
                             self.insert_id += 1;

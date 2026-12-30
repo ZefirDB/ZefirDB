@@ -1,6 +1,6 @@
 #![cfg_attr(nightly, feature(allocator_api))]
 
-/// Whopper is a deterministic simulator for testing the Turso database.
+/// Whopper is a deterministic simulator for testing the ZefirDB database.
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sql_generation::{
@@ -17,14 +17,14 @@ use std::ops::Bound;
 use std::sync::Arc;
 use tracing::{debug, error, trace};
 #[cfg(target_os = "windows")]
-use turso_core::WindowsIOCP;
-use turso_core::ast::{ColumnConstraint, SortOrder};
-use turso_core::schema::SEQ_BACKING_TABLE_PREFIX;
-use turso_core::{
+use zefirdb_core::WindowsIOCP;
+use zefirdb_core::ast::{ColumnConstraint, SortOrder};
+use zefirdb_core::schema::SEQ_BACKING_TABLE_PREFIX;
+use zefirdb_core::{
     CheckpointMode, CipherMode, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey,
-    EncryptionOpts, IO, LimboError, OpenFlags, Statement, Value,
+    EncryptionOpts, IO, OpenFlags, Statement, Value, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 mod allocation_fault;
 pub mod chaotic_btree;
@@ -65,13 +65,13 @@ pub fn multiprocess_platform_io() -> anyhow::Result<Arc<dyn IO>> {
 
     #[cfg(unix)]
     {
-        Ok(Arc::new(turso_core::PlatformIO::new()?))
+        Ok(Arc::new(zefirdb_core::PlatformIO::new()?))
     }
 }
 pub use io::{IOErrorConfig, IOFaultConfig, SimulatorIO};
 pub use operations::{FiberState, OpContext, OpResult, Operation, TxMode};
-use turso_core::SessionRole;
 use yield_injection::{SimulatorYieldInjector, fiber_yield_seed};
+use zefirdb_core::SessionRole;
 
 struct InstalledYieldInjector<'a> {
     connection: &'a Arc<Connection>,
@@ -87,7 +87,7 @@ fn step_stmt_with_injected_yield(
     connection: &Arc<Connection>,
     yield_injector: Arc<SimulatorYieldInjector>,
     stmt: &mut Statement,
-) -> turso_core::Result<turso_core::StepResult> {
+) -> zefirdb_core::Result<zefirdb_core::StepResult> {
     connection.set_yield_injector(Some(yield_injector));
     let _guard = InstalledYieldInjector { connection };
     stmt.step()
@@ -99,7 +99,7 @@ fn step_stmt_with_injections(
     allocation_fault_injector: Option<&'static SimulatorAllocationFaultInjector>,
     allocation_fault_context: AllocationFaultContext,
     stmt: &mut Statement,
-) -> turso_core::Result<turso_core::StepResult> {
+) -> zefirdb_core::Result<zefirdb_core::StepResult> {
     let _allocation_fault_guard =
         allocation_fault_injector.map(|injector| injector.enter_context(allocation_fault_context));
     step_stmt_with_injected_yield(connection, yield_injector, stmt)
@@ -311,7 +311,7 @@ pub struct WhopperOpts {
     pub close_connections_gracefully: bool,
     /// Probabilty of a reopen fault.
     pub reopen_probability: f64,
-    /// Probability of failing a scoped Turso allocation while stepping a statement.
+    /// Probability of failing a scoped ZefirDB allocation while stepping a statement.
     pub allocation_fault_probability: f64,
     /// Probability that, on a step where the chosen fiber's statement is
     /// suspended mid-execution, the simulator attempts a checkpoint on that
@@ -983,7 +983,7 @@ impl Whopper {
         let passive_allowed =
             !self.context.enable_mvcc || self.experimental_mvcc_passive_checkpoint;
         let via_api = self.rng.random_bool(0.5);
-        let outcome: Result<(), LimboError> = if via_api {
+        let outcome: Result<(), ZefirError> = if via_api {
             let mode = if passive_allowed {
                 CheckpointMode::Passive {
                     upper_bound_inclusive: None,
@@ -1007,9 +1007,9 @@ impl Whopper {
             let mut budget = 10_000usize;
             loop {
                 match stmt.step() {
-                    Ok(turso_core::StepResult::IO) => self.io.step()?,
-                    Ok(turso_core::StepResult::Row | turso_core::StepResult::Yield) => {}
-                    Ok(turso_core::StepResult::Done) => break Ok(()),
+                    Ok(zefirdb_core::StepResult::IO) => self.io.step()?,
+                    Ok(zefirdb_core::StepResult::Row | zefirdb_core::StepResult::Yield) => {}
+                    Ok(zefirdb_core::StepResult::Done) => break Ok(()),
                     Ok(other) => {
                         anyhow::bail!(
                             "checkpoint probe: step={} fiber={fiber_idx}: unexpected step result {other:?}",
@@ -1038,7 +1038,7 @@ impl Whopper {
                  a statement on the same connection was suspended mid-execution",
                 self.current_step
             ),
-            Err(LimboError::StatementsInProgress(_) | LimboError::TableLocked) => Ok(()),
+            Err(ZefirError::StatementsInProgress(_) | ZefirError::TableLocked) => Ok(()),
             Err(err) => anyhow::bail!(
                 "checkpoint probe: step={} fiber={fiber_idx}: expected {via} to be \
                  rejected with StatementsInProgress or TableLocked, got: {err}",
@@ -1088,7 +1088,7 @@ impl Whopper {
                     Ok(result) => {
                         trace!("{:?}", result);
                         match result {
-                            turso_core::StepResult::Row => {
+                            zefirdb_core::StepResult::Row => {
                                 if let Some(row) = stmt.row() {
                                     let values: Vec<Value> = row.get_values().cloned().collect();
                                     drop(stmt_borrow);
@@ -1096,8 +1096,8 @@ impl Whopper {
                                 }
                                 Ok(None)
                             }
-                            turso_core::StepResult::Done => Ok(Some(())),
-                            turso_core::StepResult::Busy => Err(turso_core::LimboError::Busy),
+                            zefirdb_core::StepResult::Done => Ok(Some(())),
+                            zefirdb_core::StepResult::Busy => Err(zefirdb_core::ZefirError::Busy),
                             _ => Ok(None),
                         }
                     }
@@ -1157,11 +1157,11 @@ impl Whopper {
 
             if matches!(
                 &op_result,
-                Err(turso_core::LimboError::Busy
-                    | turso_core::LimboError::BusySnapshot
-                    | turso_core::LimboError::WriteWriteConflict
-                    | turso_core::LimboError::CommitDependencyAborted
-                    | turso_core::LimboError::OutOfMemory)
+                Err(zefirdb_core::ZefirError::Busy
+                    | zefirdb_core::ZefirError::BusySnapshot
+                    | zefirdb_core::ZefirError::WriteWriteConflict
+                    | zefirdb_core::ZefirError::CommitDependencyAborted
+                    | zefirdb_core::ZefirError::OutOfMemory)
             ) && ctx.fiber.connection.get_auto_commit()
             {
                 let _ = ctx.fiber.connection.execute("ROLLBACK");
@@ -1445,18 +1445,18 @@ impl Whopper {
             stmt,
         );
         match step_result {
-            Ok(turso_core::StepResult::Row) => {
+            Ok(zefirdb_core::StepResult::Row) => {
                 if let Some(row) = stmt.row() {
                     let values: Vec<Value> = row.get_values().cloned().collect();
                     fiber.rows.push(values);
                 }
                 None
             }
-            Ok(turso_core::StepResult::Done) => {
+            Ok(zefirdb_core::StepResult::Done) => {
                 let rows = std::mem::take(&mut fiber.rows);
                 Some(Ok(rows))
             }
-            Ok(turso_core::StepResult::Busy) => Some(Err(turso_core::LimboError::Busy)),
+            Ok(zefirdb_core::StepResult::Busy) => Some(Err(zefirdb_core::ZefirError::Busy)),
             Ok(_) => None,
             Err(e) => Some(Err(e)),
         }
@@ -1597,7 +1597,7 @@ impl Whopper {
         }
 
         // Without this, the Database object is never dropped and recovery never happens
-        turso_core::clear_database_registry();
+        zefirdb_core::clear_database_registry();
 
         // Reopen connections (creates new Database instance)
         self.open_connections()?;
@@ -1692,7 +1692,7 @@ impl Whopper {
                 } else {
                     raw_value - increment
                 };
-                let seq = turso_core::schema::Sequence::new(
+                let seq = zefirdb_core::schema::Sequence::new(
                     seq_name.clone(),
                     Some(start),
                     Some(increment),
@@ -1722,7 +1722,7 @@ impl Whopper {
 
     /// Rebuild sim_state.sequences from persisted USER sequence backing
     /// tables. AUTOINCREMENT-implicit sequences (with the
-    /// `__turso_internal_autoincrement_` prefix) live in
+    /// `__zefirdb_internal_autoincrement_` prefix) live in
     /// `persisted_sequences` so the `AutoincWatermarkMonotonicity`
     /// property can read their cross-reopen watermark, but they must
     /// NOT show up in `sim_state.sequences` — the sequence workloads
@@ -1732,7 +1732,7 @@ impl Whopper {
         &mut self,
         persisted_sequences: &HashMap<String, PersistedSequenceState>,
     ) {
-        use turso_core::schema::AUTOINCREMENT_SEQ_PREFIX;
+        use zefirdb_core::schema::AUTOINCREMENT_SEQ_PREFIX;
         let mut new_sequences = MergableMap::new();
         for (name, state) in persisted_sequences {
             if name.starts_with(AUTOINCREMENT_SEQ_PREFIX) {

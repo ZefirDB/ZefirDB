@@ -1,20 +1,20 @@
 #![cfg_attr(nightly, feature(allocator_api))]
 
 use std::{cell::Cell, ptr::NonNull, sync::Arc};
-use turso_core::{
+use zefirdb_core::{
     alloc::{
         current_allocation_site, set_allocator, AllocError, AllocationSite, ApiAllocator, Global,
-        Layout, StatementAllocationSite, TursoAllocBackend,
+        Layout, StatementAllocationSite, ZefirAllocBackend,
     },
     SessionRole,
 };
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseOpts, LimboError, MemoryIO, OpenFlags, StepResult,
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseOpts, MemoryIO, OpenFlags, StepResult, ZefirError,
     IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
-/// The statement allocator of a database uses `TursoAllocator` by default, so
+/// The statement allocator of a database uses `ZefirAllocator` by default, so
 /// a fault backend gets its allocations, also in stable builds, where `DynBox`
 /// uses its allocator. A fault at each statement allocation site must stop
 /// only the statement, roll it back, and leave the connection usable.
@@ -57,7 +57,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
     let Err(err) = conn.prepare("SELECT count(*) FROM t") else {
         panic!("the compilation of the statement must fail");
     };
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     disarm_fault();
 
     // The opening of a blob handle fails when it makes the builder of its
@@ -66,7 +66,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
     let Err(err) = conn.blob_open("b", "data", 1, false) else {
         panic!("the opening of the blob handle must fail");
     };
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     disarm_fault();
 
     // The maintenance of a materialized view fails when it makes a builder, so
@@ -74,7 +74,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
     let mut stmt = conn.prepare("INSERT INTO w VALUES (1)").unwrap();
     arm_fault(StatementAllocationSite::ProgramBuilder);
     let err = stmt.run_ignore_rows().unwrap_err();
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     disarm_fault();
     drop(stmt);
 
@@ -84,7 +84,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
     let Err(err) = conn.prepare("SELECT count(*) FROM t") else {
         panic!("the preparation of the statement must fail");
     };
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     disarm_fault();
 
     // The compilation of the trigger program and of the foreign key action
@@ -94,7 +94,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
         let Err(err) = conn.prepare(sql) else {
             panic!("{sql}: the compilation of the nested program must fail");
         };
-        assert!(matches!(err, LimboError::OutOfMemory), "{sql}: {err}");
+        assert!(matches!(err, ZefirError::OutOfMemory), "{sql}: {err}");
         disarm_fault();
     }
 
@@ -104,7 +104,7 @@ fn statement_allocation_sites_fail_only_the_statement() {
         let mut stmt = conn.prepare(sql).unwrap();
         arm_fault(StatementAllocationSite::SubprogramStatement);
         let err = stmt.run_ignore_rows().unwrap_err();
-        assert!(matches!(err, LimboError::OutOfMemory), "{sql}: {err}");
+        assert!(matches!(err, ZefirError::OutOfMemory), "{sql}: {err}");
         disarm_fault();
     }
 
@@ -137,7 +137,7 @@ static BACKEND: SiteFaultBackend = SiteFaultBackend;
 
 struct SiteFaultBackend;
 
-unsafe impl TursoAllocBackend for SiteFaultBackend {
+unsafe impl ZefirAllocBackend for SiteFaultBackend {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         let target = FAIL_SITE.get();
         if target.is_some() && target == current_allocation_site() {

@@ -1,17 +1,17 @@
 [package]
-name = "turso_ast"
+name = "zefirdb_ast"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Turso SQL abstract syntax tree"
+description = "The ZefirDB SQL abstract syntax tree"
 
 [lints]
 workspace = true
 
 [lib]
-name = "turso_ast"
+name = "zefirdb_ast"
 path = "lib.rs"
 
 [features]
@@ -27,4 +27,4 @@ strum = { workspace = true }
 strum_macros = { workspace = true }
 serde = { workspace = true, optional = true, features = ["derive", "rc"] }
 thiserror = { workspace = true }
-turso_macros = { workspace = true }
+zefirdb_macros = { workspace = true }

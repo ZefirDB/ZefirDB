@@ -70,7 +70,7 @@ expect {
 }
 
 # Qualified reference in subquery when an inner scope shadows an outer table alias:
-# Turso must resolve to the innermost table matching the alias AND column name.
+# ZefirDB must resolve to the innermost table matching the alias AND column name.
 test nested-shadowed-table-alias-different-columns {
     SELECT
     (

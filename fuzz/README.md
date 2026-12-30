@@ -1,4 +1,4 @@
-# Limbo Fuzzing 
+# ZefirDB Fuzzing 
 
 ## Prerequisites
 

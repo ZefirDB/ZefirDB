@@ -1,11 +1,11 @@
 {
-  "name": "@tursodatabase/database",
-  "version": "0.9.0-pre.10",
+  "name": "zefirdb",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tursodatabase/turso"
+    "url": "https://github.com/ZefirDB/ZefirDB"
   },
-  "license": "MIT",
+  "license": "Apache-2.0 AND MIT",
   "module": "./dist/promise.js",
   "main": "./dist/promise.js",
   "type": "module",
@@ -40,7 +40,7 @@
     "prepublishOnly": "npm run napi-dirs && npm run napi-artifacts && napi prepublish -t npm"
   },
   "napi": {
-    "binaryName": "turso",
+    "binaryName": "zefirdb",
     "targets": [
       "x86_64-unknown-linux-gnu",
       "x86_64-pc-windows-msvc",
@@ -49,7 +49,7 @@
     ]
   },
   "dependencies": {
-    "@tursodatabase/database-common": "^0.9.0-pre.10"
+    "@zefirdb/common": "^0.1.0"
   },
   "imports": {
     "#index": "./index.js"

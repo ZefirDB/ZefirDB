@@ -2,17 +2,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tempfile::TempDir;
 use test_log::test;
-use turso_core::io::{MemoryIO, IO};
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::BTreeWriteYieldPoint;
-use turso_core::ConnectOpts;
-use turso_core::Connection;
-use turso_core::Database;
-use turso_core::PlatformIO;
-use turso_core::StepResult;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::io::{MemoryIO, IO};
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::BTreeWriteYieldPoint;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Connection;
+use zefirdb_core::Database;
+use zefirdb_core::PlatformIO;
+use zefirdb_core::StepResult;
+use zefirdb_sqlite::SqliteDialect;
 
 /// The returned `TempDir` deletes the database directory when it drops, so
 /// callers must hold it for as long as they use the database.
@@ -396,7 +396,7 @@ impl YieldInjector for TargetedYieldInjector {
 }
 
 fn btree_write_selection_key(root_page: i64) -> u64 {
-    turso_core::storage::BTREE_WRITE_YIELD_FAMILY ^ root_page as u64
+    zefirdb_core::storage::BTREE_WRITE_YIELD_FAMILY ^ root_page as u64
 }
 
 fn query_single_i64(conn: &Arc<Connection>, sql: &str) -> i64 {

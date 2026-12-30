@@ -2,7 +2,7 @@
 """
 Script to update version in workspace Cargo manifests, package.json,
 package-lock.json, gradle.properties, and Directory.Build.props files for the
-Turso project. This script updates all occurrences of the version in the
+ZefirDB project. This script updates all occurrences of the version in the
 workspace configuration, updates path dependency versions in member manifests,
 updates the JavaScript and WebAssembly bindings package.json and
 package-lock.json files, updates the Java bindings gradle.properties file,
@@ -26,22 +26,24 @@ NPM_PACKAGES = [
     "bindings/javascript/packages/native",
     "bindings/javascript/packages/wasm",
     "bindings/javascript/packages/wasm-common",
-    "packages/turso-cli",
-    "packages/turso-cli/npm/darwin-arm64",
-    "packages/turso-cli/npm/darwin-x64",
-    "packages/turso-cli/npm/linux-arm64-gnu",
-    "packages/turso-cli/npm/linux-x64-gnu",
-    "packages/turso-cli/npm/win32-x64-msvc",
+    "packages/zefirdb-cli",
+    "packages/zefirdb-cli/npm/darwin-arm64",
+    "packages/zefirdb-cli/npm/darwin-x64",
+    "packages/zefirdb-cli/npm/linux-arm64-gnu",
+    "packages/zefirdb-cli/npm/linux-x64-gnu",
+    "packages/zefirdb-cli/npm/win32-arm64-msvc",
+    "packages/zefirdb-cli/npm/win32-x64-msvc",
 ]
 
 NPM_WORKSPACE_PACKAGES = [
-    "@tursodatabase/database-common",
-    "@tursodatabase/database-wasm-common",
-    "@tursodatabase/cli-darwin-arm64",
-    "@tursodatabase/cli-darwin-x64",
-    "@tursodatabase/cli-linux-arm64-gnu",
-    "@tursodatabase/cli-linux-x64-gnu",
-    "@tursodatabase/cli-win32-x64-msvc",
+    "@zefirdb/common",
+    "@zefirdb/wasm-common",
+    "@zefirdb/cli-darwin-arm64",
+    "@zefirdb/cli-darwin-x64",
+    "@zefirdb/cli-linux-arm64-gnu",
+    "@zefirdb/cli-linux-x64-gnu",
+    "@zefirdb/cli-win32-arm64-msvc",
+    "@zefirdb/cli-win32-x64-msvc",
 ]
 
 NPM_WORKSPACES = [
@@ -329,7 +331,7 @@ def create_git_commit_and_tag(version):
             subprocess.run(["git", "add", file], check=True)
 
         # Create commit
-        commit_message = f"Turso {version}"
+        commit_message = f"ZefirDB {version}"
         subprocess.run(["git", "commit", "-m", commit_message], check=True)
 
         # Create tag

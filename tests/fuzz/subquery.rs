@@ -1,6 +1,6 @@
 //! Subquery fuzz tests.
 //!
-//! These tests verify subquery behavior by comparing Turso results with SQLite.
+//! These tests verify subquery behavior by comparing ZefirDB results with SQLite.
 //! Tests cover scalar subqueries in various expression contexts, FROM clause
 //! subqueries, and subquery combinations with CTEs.
 
@@ -42,11 +42,11 @@ mod subquery_tests {
     }
 
     /// Tests scalar subqueries as function arguments
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_function_args(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_function_args");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(100);
@@ -62,7 +62,7 @@ mod subquery_tests {
 
             let query = format!("SELECT {}({})", func_name, args.join(", "));
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("Function argument mismatch!\nseed: {seed}"),
@@ -71,11 +71,11 @@ mod subquery_tests {
     }
 
     /// Tests scalar subqueries in arithmetic expressions
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_arithmetic(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_arithmetic");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const OPS: &[&str] = &["+", "-", "*", "/", "%", "|", "&", "<<", ">>"];
@@ -104,7 +104,7 @@ mod subquery_tests {
 
             let query = format!("SELECT (SELECT {v1}) {op} (SELECT {v2})");
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("Arithmetic mismatch!\nseed: {seed}"),
@@ -113,11 +113,11 @@ mod subquery_tests {
     }
 
     /// Tests scalar subqueries in comparison expressions
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_comparisons(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_comparisons");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const COMP_OPS: &[&str] = &["=", "!=", "<>", "<", ">", "<=", ">=", "IS", "IS NOT"];
@@ -133,7 +133,7 @@ mod subquery_tests {
 
             let query = format!("SELECT (SELECT {v1}) {op} (SELECT {v2})");
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("Comparison mismatch!\nseed: {seed}"),
@@ -142,11 +142,11 @@ mod subquery_tests {
     }
 
     /// Tests CASE expressions with subqueries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_case(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_case");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(100);
@@ -181,7 +181,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("CASE mismatch!\nseed: {seed}"),
@@ -190,11 +190,11 @@ mod subquery_tests {
     }
 
     /// Tests BETWEEN with subqueries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_between(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_between");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(50);
@@ -209,7 +209,7 @@ mod subquery_tests {
             let query =
                 format!("SELECT (SELECT {val}) {not}BETWEEN (SELECT {low}) AND (SELECT {high})");
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("BETWEEN mismatch!\nseed: {seed}"),
@@ -218,11 +218,11 @@ mod subquery_tests {
     }
 
     /// Tests LIKE/GLOB with subqueries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_like_glob(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_like_glob");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const STRINGS: &[&str] = &["'hello'", "'world'", "'test'", "'abc'", "'xyz'"];
@@ -245,7 +245,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("LIKE/GLOB mismatch!\nseed: {seed}"),
@@ -254,11 +254,11 @@ mod subquery_tests {
     }
 
     /// Tests FROM clause subqueries with various operations
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_in_from_clause(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_in_from_clause");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const COMPOUND_OPS: &[&str] = &["UNION", "UNION ALL", "INTERSECT", "EXCEPT"];
@@ -319,7 +319,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("FROM clause mismatch!\nseed: {seed}"),
@@ -328,11 +328,11 @@ mod subquery_tests {
     }
 
     /// Tests joins between subqueries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_joins(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_joins");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(50);
@@ -378,7 +378,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("JOIN mismatch!\nseed: {seed}"),
@@ -387,11 +387,11 @@ mod subquery_tests {
     }
 
     /// Tests CTE combined with scalar subqueries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_with_scalar_subqueries(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_with_scalar_subqueries");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(100);
@@ -455,7 +455,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("CTE+subquery mismatch!\nseed: {seed}"),
@@ -464,11 +464,11 @@ mod subquery_tests {
     }
 
     /// Tests empty subquery edge cases
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_empty_results(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_empty_results");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(50);
@@ -503,7 +503,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("Empty subquery mismatch!\nseed: {seed}"),
@@ -512,11 +512,11 @@ mod subquery_tests {
     }
 
     /// Tests NOT IN with NULL handling edge cases
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subquery_not_in_null_handling(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subquery_not_in_null_handling");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(50);
@@ -552,7 +552,7 @@ mod subquery_tests {
             };
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("NOT IN NULL mismatch!\nseed: {seed}"),

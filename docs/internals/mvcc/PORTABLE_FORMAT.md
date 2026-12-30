@@ -16,7 +16,7 @@ available.
   metadata.
 - Encrypt and authenticate portable metadata with the recovery payload when
   database encryption is enabled.
-- Keep the encoding owned by `turso_core`, without depending on sync-engine or
+- Keep the encoding owned by `zefirdb_core`, without depending on sync-engine or
   server protocol types.
 
 ## Frame Layout
@@ -76,7 +76,7 @@ recovery header ops.
 ## Transaction Extension
 
 The transaction extension is a protobuf-style envelope encoded inside
-`turso_core`. It currently contains only:
+`zefirdb_core`. It currently contains only:
 
 - `string_table`: frame-local interned strings.
 - `object_map`: bindings from MVCC table ids to interned names.
@@ -183,11 +183,11 @@ make external replay ambiguous.
 The portable extension skips implementation-owned objects:
 
 - `sqlite_*`
-- `__turso_internal_*`
-- `turso_sync_*`
+- `__zefirdb_internal_*`
+- `zefirdb_sync_*`
 - reserved CDC bookkeeping tables
 
-These objects are SQLite implementation state, Turso local state, or sync/CDC
+These objects are SQLite implementation state, ZefirDB local state, or sync/CDC
 bookkeeping that should be rebuilt by the receiving database. They are not part
 of the user schema contract the portable extension exposes.
 

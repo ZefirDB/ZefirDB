@@ -80,7 +80,7 @@ expect {
 # A persistent view explicitly qualifying a source table as temp is rejected
 # outright, matching SQLite's rule that a persistent view cannot reference
 # objects in a different database. The two engines' error text differs
-# ("view v cannot reference objects in database temp" vs Turso's "view cannot
+# ("view v cannot reference objects in database temp" vs ZefirDB's "view cannot
 # reference table in attached database: ..."), so the pattern only checks the
 # shared wording both use.
 test view-rejects-explicit-temp-qualified-source {

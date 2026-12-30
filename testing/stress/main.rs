@@ -20,19 +20,19 @@ use sql_generation::model::query::CreateTrigger;
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
-use turso_stress::sync::atomic::{AtomicBool, Ordering};
-use turso_stress::sync::Arc;
-use turso_stress::sync::AsyncBarrier as Barrier;
-use turso_stress::sync::AsyncMutex as Mutex;
+use zefirdb_stress::sync::atomic::{AtomicBool, Ordering};
+use zefirdb_stress::sync::Arc;
+use zefirdb_stress::sync::AsyncBarrier as Barrier;
+use zefirdb_stress::sync::AsyncMutex as Mutex;
 
 use crate::conn::{StressConn, StressDb};
 use crate::counter::StressCounter;
 use crate::logging::Tracer;
 use crate::progress::ProgressBars;
 use crate::sql_logging::SqlLogger;
-use turso::core::clear_database_registry;
-use turso::{Builder, Value};
-use turso_stress::ThreadId;
+use zefirdb::core::clear_database_registry;
+use zefirdb::{Builder, Value};
+use zefirdb_stress::ThreadId;
 
 /// Represents a column in a SQLite table
 #[derive(Debug, Clone)]
@@ -550,7 +550,7 @@ fn load_schema(
 fn sqlite_integrity_check(
     db_path: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    turso_macros::turso_assert!(db_path.exists(), "database path must exist", { "path": db_path });
+    zefirdb_macros::zefirdb_assert!(db_path.exists(), "database path must exist", { "path": db_path });
     let conn = rusqlite::Connection::open(db_path)?;
     let mut stmt = conn.prepare_cached("SELECT * FROM pragma_integrity_check;")?;
     let mut rows = stmt.query(())?;
@@ -559,7 +559,7 @@ fn sqlite_integrity_check(
     while let Some(row) = rows.next()? {
         result.push(row.get(0)?);
     }
-    turso_macros::turso_assert!(
+    zefirdb_macros::zefirdb_assert!(
         !result.is_empty(),
         "integrity check result must not be empty"
     );
@@ -585,7 +585,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use shuttle::scheduler::{RandomScheduler, UncontrolledNondeterminismCheckScheduler};
 
-    let config = turso_stress::shuttle_config();
+    let config = zefirdb_stress::shuttle_config();
 
     let mut opts = Opts::parse();
     let seed = opts.seed.unwrap_or_else(rand::random);
@@ -711,19 +711,19 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
                 Ok(_) => {
                     break;
                 }
-                Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => {
+                Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => {
                     retry_counter += 1;
                 }
                 Err(
-                    turso::Error::DatabaseFull(_)
-                    | turso::Error::IoError(std::io::ErrorKind::StorageFull, _)
-                    | turso::Error::IoError(_, _),
+                    zefirdb::Error::DatabaseFull(_)
+                    | zefirdb::Error::IoError(std::io::ErrorKind::StorageFull, _)
+                    | zefirdb::Error::IoError(_, _),
                 ) => {
                     stop = true;
                     break 'stmts;
                 }
                 Err(e) => {
-                    turso_macros::turso_assert_unreachable!("fatal error creating table", { "stmt": stmt, "error": e });
+                    zefirdb_macros::zefirdb_assert_unreachable!("fatal error creating table", { "stmt": stmt, "error": e });
                 }
             }
         }
@@ -766,7 +766,7 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
             let all_threads_ready = all_threads_ready.clone();
             let stress_counter = stress_counter.clone();
 
-            let handle = turso_stress::future::spawn(async move {
+            let handle = zefirdb_stress::future::spawn(async move {
                 let mut rng = ThreadRng::new(
                     global_seed
                         .wrapping_add(thread_idx as u64)
@@ -868,7 +868,7 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
                     if !opts.skip_integrity_check && interaction_idx % INTEGRITY_CHECK_INTERVAL == 0
                     {
                         let sql = "PRAGMA integrity_check";
-                        let result: turso::Result<Vec<Value>> = async {
+                        let result: zefirdb::Result<Vec<Value>> = async {
                             let mut result_rows = conn.query(sql, ()).await?;
                             let mut rows = Vec::new();
                             while let Some(row) = result_rows.next().await? {
@@ -880,23 +880,23 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
                         match result {
                             Ok(rows) if rows == [Value::Text("ok".into())] => {
                                 sql_logger.log(&thread, sql, "OK");
-                                turso_macros::turso_assert_reachable!("integrity check succeeded", { "thread": thread });
+                                zefirdb_macros::zefirdb_assert_reachable!("integrity check succeeded", { "thread": thread });
                             }
                             Ok(rows) if rows.is_empty() => {
                                 sql_logger.log(&thread, sql, "ERROR: no rows");
-                                turso_macros::turso_assert_unreachable!("integrity check returned no rows", { "thread": thread });
+                                zefirdb_macros::zefirdb_assert_unreachable!("integrity check returned no rows", { "thread": thread });
                             }
                             Ok(rows) => {
                                 sql_logger.log(&thread, sql, &format!("ERROR: {rows:?}"));
-                                turso_macros::turso_assert_unreachable!("integrity check failed", { "thread": thread, "rows": rows });
+                                zefirdb_macros::zefirdb_assert_unreachable!("integrity check failed", { "thread": thread, "rows": rows });
                             }
-                            Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => {
+                            Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => {
                                 sql_logger.log(&thread, sql, "SKIPPED: database busy");
                                 conn.rollback_if_open().await?;
                             }
                             Err(e) => {
                                 sql_logger.log(&thread, sql, &format!("ERROR: {e}"));
-                                turso_macros::turso_assert_unreachable!("Error performing integrity check", { "thread": thread, "error": e });
+                                zefirdb_macros::zefirdb_assert_unreachable!("Error performing integrity check", { "thread": thread, "error": e });
                             }
                         }
                     }
@@ -910,7 +910,7 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
 
                     progress_bar.tick();
                     iteration_count_this_batch += 1;
-                    turso_stress::note_progress();
+                    zefirdb_stress::note_progress();
                 }
 
                 // In case this thread is running an exclusive transaction, commit it so that it doesn't block other threads.
@@ -949,18 +949,18 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
             }
         }
         if !opts.skip_integrity_check {
-            println!("Running Turso integrity check (FTS schema is not SQLite-compatible)");
+            println!("Running ZefirDB integrity check (FTS schema is not SQLite-compatible)");
             let mut rows = conn.query("PRAGMA integrity_check", ()).await?;
             let mut results = Vec::new();
             while let Some(row) = rows.next().await? {
                 results.push(row.get::<String>(0)?);
             }
-            turso_macros::turso_assert!(
+            zefirdb_macros::zefirdb_assert!(
                 !results.is_empty(),
                 "FTS integrity check returned no rows",
                 { "path": db_file, "results": results }
             );
-            turso_macros::turso_assert_eq!(
+            zefirdb_macros::zefirdb_assert_eq!(
                 results.as_slice(),
                 ["ok"],
                 "FTS database integrity check failed",
@@ -994,9 +994,9 @@ async fn async_main(opts: Opts) -> Result<(), Box<dyn std::error::Error + Send +
 mod rollback_tests {
     use crate::conn::StressDb;
     use crate::sql_logging::SqlLogger;
-    use turso::Value;
-    use turso_stress::sync::{Arc, AsyncMutex};
-    use turso_stress::ThreadId;
+    use zefirdb::Value;
+    use zefirdb_stress::sync::{Arc, AsyncMutex};
+    use zefirdb_stress::ThreadId;
 
     #[tokio::test]
     async fn rollback_open_transaction_discards_uncommitted_write() {

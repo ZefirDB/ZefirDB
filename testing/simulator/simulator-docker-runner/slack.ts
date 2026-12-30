@@ -77,7 +77,7 @@ export class SlackClient {
     const timeString = `${hours}h ${minutes}m ${seconds}s`;
     const gitShortHash = gitHash.substring(0, 7);
     
-    return `🤖 Turso Simulator Run Complete - ${totalRuns} runs, ${issuesPosted} issues posted, ${unexpectedExits} unexpected exits, ${timeString} elapsed (${gitShortHash})`;
+    return `🤖 ZefirDB Simulator Run Complete - ${totalRuns} runs, ${issuesPosted} issues posted, ${unexpectedExits} unexpected exits, ${timeString} elapsed (${gitShortHash})`;
   }
 
   private createSummaryBlocks(stats: {
@@ -102,7 +102,7 @@ export class SlackClient {
         "type": "header",
         "text": {
           "type": "plain_text",
-          "text": "🤖 Turso Simulator Run Complete"
+          "text": "🤖 ZefirDB Simulator Run Complete"
         }
       },
       {
@@ -140,7 +140,7 @@ export class SlackClient {
           },
           {
             "type": "mrkdwn",
-            "text": `*See open issues:*\n<https://github.com/tursodatabase/turso/issues?q=is%3Aissue%20state%3Aopen%20simulator%20author%3Aapp%2Fturso-github-handyman|Open issues>`
+            "text": `*See open issues:*\n<https://github.com/ZefirDB/ZefirDB/issues?q=is%3Aissue%20state%3Aopen%20simulator%20author%3Aapp%2Fzefirdb-github-handyman|Open issues>`
           }
         ]
       },

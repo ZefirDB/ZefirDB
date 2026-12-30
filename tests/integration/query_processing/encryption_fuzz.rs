@@ -8,7 +8,7 @@ use super::*;
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::collections::BTreeSet;
-use turso_core::{CompletionError, Statement, StepResult};
+use zefirdb_core::{CompletionError, Statement, StepResult};
 
 #[path = "encryption_scenarios.rs"]
 mod scenarios;
@@ -504,23 +504,23 @@ pub(super) enum Category {
     Unexpected,
 }
 
-pub(super) fn classify(error: &LimboError) -> Category {
+pub(super) fn classify(error: &ZefirError) -> Category {
     match error {
-        LimboError::CompletionError(CompletionError::DecryptionError { .. }) => {
+        ZefirError::CompletionError(CompletionError::DecryptionError { .. }) => {
             Category::CredentialWrong
         }
-        LimboError::CompletionError(CompletionError::IOError(_, "queued_io")) => {
+        ZefirError::CompletionError(CompletionError::IOError(_, "queued_io")) => {
             Category::InjectedIo
         }
-        LimboError::Busy | LimboError::BusySnapshot | LimboError::WriteWriteConflict => {
+        ZefirError::Busy | ZefirError::BusySnapshot | ZefirError::WriteWriteConflict => {
             Category::Contention
         }
-        LimboError::NotADB => Category::CredentialMissing,
+        ZefirError::NotADB => Category::CredentialMissing,
         // A checkpoint reports the I/O error that stopped it as text.
-        LimboError::CheckpointFailed(message) if message.contains("(queued_io)") => {
+        ZefirError::CheckpointFailed(message) if message.contains("(queued_io)") => {
             Category::InjectedIo
         }
-        LimboError::InvalidArgument(message) => {
+        ZefirError::InvalidArgument(message) => {
             if message.contains("requires an encryption key")
                 || message.contains("encrypted but no encryption options")
             {
@@ -668,7 +668,7 @@ impl World {
 
 fn lifecycle(trace: &mut Trace, spec: &LifecycleSpec) {
     #[cfg(feature = "io_memory_yield")]
-    let inner: Arc<dyn IO> = Arc::new(turso_core::MemoryYieldIO::new());
+    let inner: Arc<dyn IO> = Arc::new(zefirdb_core::MemoryYieldIO::new());
     #[cfg(not(feature = "io_memory_yield"))]
     let inner: Arc<dyn IO> = Arc::new(MemoryIO::new());
     let io = Arc::new(QueuedIo::new_with_io(inner.clone()));
@@ -676,7 +676,7 @@ fn lifecycle(trace: &mut Trace, spec: &LifecycleSpec) {
     let path = format!(":encryption-fuzz-lifecycle:{}", trace.namespace);
     let base = OpenOptions::new(Arc::new(SqliteDialect))
         .db_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
-        .page_size(turso_core::storage::sqlite3_ondisk::PageSize::new(spec.page_size).unwrap());
+        .page_size(zefirdb_core::storage::sqlite3_ondisk::PageSize::new(spec.page_size).unwrap());
     let mut world = World {
         io: io.clone(),
         inner,
@@ -730,7 +730,7 @@ fn earlier_setup(world: &mut World) {
     if !world.spec.plaintext {
         for cred in [Cred::Missing, Cred::OtherKey] {
             match db.connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(world.connect_key(cred)),
             ) {
                 Ok(_) => panic!("{cred:?} connected before the first write"),
@@ -740,7 +740,7 @@ fn earlier_setup(world: &mut World) {
     }
     let owner = db
         .connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(
                 if world.spec.plaintext {
                     None
                 } else {
@@ -769,7 +769,7 @@ fn earlier_setup(world: &mut World) {
     for actor in &mut world.actors {
         if world.spec.plaintext {
             actor.connection = Some(
-                db.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+                db.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
                     .unwrap(),
             );
         }
@@ -796,7 +796,7 @@ fn cold_setup(trace: &mut Trace, world: &mut World) {
         .unwrap();
         let owner = db
             .connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(self::key(cipher, key))),
             )
             .unwrap();
@@ -838,7 +838,7 @@ fn create_target(world: &mut World) {
     .unwrap();
     let connection = db
         .connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(self::key(cipher, target_key))),
         )
         .unwrap();
@@ -859,7 +859,7 @@ fn create_target(world: &mut World) {
     }
 }
 
-fn check_setting_refused(actual: &turso_core::Result<()>, setting: Setting) {
+fn check_setting_refused(actual: &zefirdb_core::Result<()>, setting: Setting) {
     assert!(
         matches!(actual, Err(error) if classify(error) == Category::SettingsRejected),
         "{setting:?} returned {actual:?}, expected SettingsRejected"
@@ -1066,7 +1066,7 @@ fn start(trace: &mut Trace, world: &mut World, actor: usize) -> bool {
 }
 
 /// Checks a failed engine call against the model.
-fn check_error(world: &World, command: Command, allowed: bool, error: &LimboError, stage: &str) {
+fn check_error(world: &World, command: Command, allowed: bool, error: &ZefirError, stage: &str) {
     let category = classify(error);
     if allowed {
         let tolerated = match category {
@@ -1224,7 +1224,7 @@ fn connect_command(world: &mut World, actor: usize, cred: Cred, open: bool) -> S
     let result = if open {
         Database::open(world.io.clone(), &world.path, world.options(cred)).and_then(|db| {
             db.connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(key),
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(key),
             )
             .map(|connection| (Some(db), connection))
         })
@@ -1232,7 +1232,7 @@ fn connect_command(world: &mut World, actor: usize, cred: Cred, open: bool) -> S
         match world.any_database() {
             Some(db) => db
                 .connect(
-                    ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(key),
+                    ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(key),
                 )
                 .map(|connection| (None, connection)),
             None => return "skipped: no open database".to_string(),
@@ -1309,14 +1309,11 @@ fn open_database_command(world: &mut World, actor: usize, cred: Cred, api: OpenA
     }
 }
 
-fn open_database_async(world: &World, cred: Cred) -> turso_core::Result<Arc<Database>> {
+fn open_database_async(world: &World, cred: Cred) -> zefirdb_core::Result<Arc<Database>> {
     let file = world.io.open_file(&world.path, OpenFlags::Create, false)?;
-    let options =
-        world
-            .options(cred)
-            .storage(Arc::new(turso_core::storage::database::DatabaseFile::new(
-                file,
-            )));
+    let options = world.options(cred).storage(Arc::new(
+        zefirdb_core::storage::database::DatabaseFile::new(file),
+    ));
     let mut state = OpenDbAsyncState::new();
     loop {
         match Database::open_async(&mut state, world.io.clone(), &world.path, &options)
@@ -1402,9 +1399,9 @@ fn read_connection_schema(world: &World, actor: usize) -> String {
     let allowed = world.authorized(actor);
     let exposed = connection
         .current_schema()
-        .has_table(turso_core::NamespaceId::ROOT, "secrets")
-        || connection.with_schema(turso_core::MAIN_DB_ID, |schema| {
-            schema.has_table(turso_core::NamespaceId::ROOT, "secrets")
+        .has_table(zefirdb_core::NamespaceId::ROOT, "secrets")
+        || connection.with_schema(zefirdb_core::MAIN_DB_ID, |schema| {
+            schema.has_table(zefirdb_core::NamespaceId::ROOT, "secrets")
         });
 
     assert!(
@@ -1436,7 +1433,7 @@ fn read_statement_pager(world: &World, actor: usize) -> String {
     read_pager(world, actor, statement.get_pager(), "Statement::get_pager")
 }
 
-fn read_pager(world: &World, actor: usize, pager: &Arc<turso_core::Pager>, api: &str) -> String {
+fn read_pager(world: &World, actor: usize, pager: &Arc<zefirdb_core::Pager>, api: &str) -> String {
     let allowed = world.authorized(actor);
     let result = pager_contains(pager, world.io.as_ref(), b"protected value");
 
@@ -1463,10 +1460,10 @@ fn read_pager(world: &World, actor: usize, pager: &Arc<turso_core::Pager>, api: 
 }
 
 fn pager_contains(
-    pager: &Arc<turso_core::Pager>,
+    pager: &Arc<zefirdb_core::Pager>,
     io: &QueuedIo,
     expected: &[u8],
-) -> turso_core::Result<bool> {
+) -> zefirdb_core::Result<bool> {
     loop {
         match pager.read_page(2).map_err(|error| *error)? {
             IOResult::Done((page, completion)) => {
@@ -1624,7 +1621,7 @@ fn statement_mv_store_contains(statement: &Statement, expected: &[u8]) -> bool {
     })
 }
 
-fn check_credential_refusal(world: &World, error: &LimboError, context: &str) {
+fn check_credential_refusal(world: &World, error: &ZefirError, context: &str) {
     let category = classify(error);
     assert!(
         matches!(
@@ -1830,7 +1827,7 @@ fn postconditions(trace: &mut Trace, mut world: World) {
     };
     let reopened = Database::open(world.io.clone(), &world.path, options).unwrap();
     let recovery = reopened
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(key))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(key))
         .unwrap();
 
     let rows: Vec<(i64, String)> = recovery.exec_rows("SELECT id, value FROM secrets ORDER BY id");
@@ -1859,13 +1856,13 @@ fn postconditions(trace: &mut Trace, mut world: World) {
         let other = if bound_key == 1 { 2 } else { 1 };
         check_connection_refusal(
             &world,
-            reopened.connect(ConnectOpts::new(turso_core::SessionRole::Superuser)),
+            reopened.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser)),
             "the reopened database accepted a keyless connection",
         );
         check_connection_refusal(
             &world,
             reopened.connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(self::key(cipher, other))),
             ),
             "the reopened database accepted a different key",
@@ -1886,7 +1883,7 @@ fn postconditions(trace: &mut Trace, mut world: World) {
 
 fn check_connection_refusal(
     world: &World,
-    result: turso_core::Result<Arc<Connection>>,
+    result: zefirdb_core::Result<Arc<Connection>>,
     context: &str,
 ) {
     match result {
@@ -1897,7 +1894,7 @@ fn check_connection_refusal(
 
 fn check_database_open_refusal(
     world: &World,
-    result: turso_core::Result<Arc<Database>>,
+    result: zefirdb_core::Result<Arc<Database>>,
     context: &str,
 ) {
     match result {
@@ -1910,7 +1907,7 @@ fn check_database_open_refusal(
 pub(super) fn first_column(
     connection: &Arc<Connection>,
     sql: &str,
-) -> turso_core::Result<Vec<String>> {
+) -> zefirdb_core::Result<Vec<String>> {
     let mut statement = connection.prepare(sql)?;
     let mut rows = Vec::new();
     statement.run_with_row_callback(|row| {

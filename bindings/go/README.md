@@ -1,32 +1,17 @@
-<p align="center">
-  <h1 align="center">Turso Database for Go</h1>
-</p>
+# ZefirDB for Go
 
-<p align="center">
-  <a title="Go" target="_blank" href="https://pkg.go.dev/turso.tech/database/tursogo"><img src="https://pkg.go.dev/badge/turso.tech/database/tursogo.svg" alt="Go Reference"></a>
-  <a title="MIT" target="_blank" href="https://github.com/tursodatabase/turso/blob/main/LICENSE.md"><img src="http://img.shields.io/badge/license-MIT-orange.svg?style=flat-square"></a>
-</p>
-<p align="center">
-  <a title="Users Discord" target="_blank" href="https://tur.so/discord"><img alt="Chat with other users of Turso on Discord" src="https://img.shields.io/discord/933071162680958986?label=Discord&logo=Discord&style=social"></a>
-</p>
-
----
-
-## About
-
-Turso Database runs in production today at multiple organizations. It has not yet reached 1.0, so as with any database we recommend keeping backups — see the [FAQ](https://github.com/tursodatabase/turso#faq) for where the project stands.
-
-## Features
-
-- **SQLite compatible:** SQLite query language and file format support ([status](https://github.com/tursodatabase/turso/blob/main/COMPAT.md)).
-- **In-process**: No network overhead, runs directly in your Go process
-- **Cross-platform**: Supports Linux, macOS, Windows
-- **No CGO**: This driver uses the awesome [purego](https://github.com/ebitengine/purego) library to call C (in this case Rust with C ABI) functions from Go.
+Go driver for [ZefirDB](https://github.com/ZefirDB/ZefirDB), an in-process SQL database. Pre-alpha: not for production.
+The driver uses [purego](https://github.com/ebitengine/purego), so it needs no CGO.
 
 ## Installation
 
+ZefirDB is pre-alpha: not for production. Packages are not published yet; build from this repository.
+
+No prebuilt native libraries are published. Build the library from this repository and point the driver at it:
+
 ```bash
-go get turso.tech/database/tursogo
+cargo build --release -p zefirdb_sdk_kit
+export ZEFIRDB_GO_LIBRARY="$PWD/target/release/libzefirdb_sdk_kit.so" # .dylib on macOS, zefirdb_sdk_kit.dll on Windows
 ```
 
 ## Get Started
@@ -39,39 +24,33 @@ import (
 	"fmt"
 	"os"
 
-	_ "turso.tech/database/tursogo"
+	_ "github.com/ZefirDB/ZefirDB/bindings/go"
 )
 
 func main() {
-	conn, err := sql.Open("turso", ":memory:")
+	conn, err := sql.Open("zefirdb", ":memory:")
 	if err != nil {
 		fmt.Printf("Error: %v\n", err)
 		os.Exit(1)
 	}
-	sql := "CREATE table go_turso (foo INTEGER, bar TEXT)"
+	sql := "CREATE table go_zefirdb (foo INTEGER, bar TEXT)"
 	_, _ = conn.Exec(sql)
 
-	sql = "INSERT INTO go_turso (foo, bar) values (?, ?)"
+	sql = "INSERT INTO go_zefirdb (foo, bar) values (?, ?)"
 	stmt, _ := conn.Prepare(sql)
 	defer stmt.Close()
-	_, _ = stmt.Exec(42, "turso")
-	rows, _ := conn.Query("SELECT * from go_turso")
+	_, _ = stmt.Exec(42, "zefirdb")
+	rows, _ := conn.Query("SELECT * from go_zefirdb")
 	defer rows.Close()
 	for rows.Next() {
 		var a int
 		var b string
 		_ = rows.Scan(&a, &b)
-		fmt.Printf("%d, %s\n", a, b) // 42, turso
+		fmt.Printf("%d, %s\n", a, b) // 42, zefirdb
 	}
 }
 ```
 
 ## License
 
-This project is licensed under the [MIT license](../../LICENSE.md).
-
-## Support
-
-- [GitHub Issues](https://github.com/tursodatabase/turso/issues)
-- [Documentation](https://docs.turso.tech)
-- [Discord Community](https://tur.so/discord)
+Apache-2.0 AND MIT. See [LICENSE](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE) and [LICENSE-MIT-TURSO](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE-MIT-TURSO).

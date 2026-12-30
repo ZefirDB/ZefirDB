@@ -1,7 +1,7 @@
-# Turso SQLite Compatibility
+# ZefirDB SQLite Compatibility
 
-Turso is a re-implementation of SQLite in Rust. This document describes the
-current state of compatibility between the two. Turso tracks **SQLite version
+ZefirDB is a re-implementation of SQLite in Rust. This document describes the
+current state of compatibility between the two. ZefirDB tracks **SQLite version
 3.50.4**: that is the version reported by `sqlite_version()` and
 `sqlite3_libversion()`, and the version used for differential testing. Any
 deviation from SQLite behavior that is not explicitly documented as an opt-in
@@ -12,7 +12,7 @@ ongoing work to pass the full SQLite TCL test suite.
 
 ## Table of contents
 
-- [Turso SQLite Compatibility](#turso-sqlite-compatibility)
+- [ZefirDB SQLite Compatibility](#zefirdb-sqlite-compatibility)
   - [Table of contents](#table-of-contents)
   - [Guarantees](#guarantees)
   - [Overview](#overview)
@@ -49,7 +49,7 @@ ongoing work to pass the full SQLite TCL test suite.
     - [Loadable Extensions](#loadable-extensions)
     - [Serialization](#serialization)
     - [Miscellaneous](#miscellaneous)
-    - [Turso-specific Extensions](#turso-specific-extensions)
+    - [ZefirDB-specific Extensions](#zefirdb-specific-extensions)
   - [SQLite VDBE opcodes](#sqlite-vdbe-opcodes)
   - [SQLite journaling modes](#sqlite-journaling-modes)
   - [Extensions](#extensions)
@@ -66,9 +66,9 @@ ongoing work to pass the full SQLite TCL test suite.
 ## Guarantees
 
 1. You should always be able to go back to SQLite if you want to.
-2. You should be able to access a database created with SQLite in Turso.
-3. You need to opt in to any incompatible Turso feature, but even then we provide a migration path back to SQLite when possible.
-4. We don't support mixed SQLite and Turso in multi-process scenarios.
+2. You should be able to access a database created with SQLite in ZefirDB.
+3. You need to opt in to any incompatible ZefirDB feature, but even then we provide a migration path back to SQLite when possible.
+4. We don't support mixed SQLite and ZefirDB in multi-process scenarios.
 
 ## Overview
 
@@ -82,15 +82,15 @@ ongoing work to pass the full SQLite TCL test suite.
 ### Limitations
 
 **Text values must be valid UTF-8.** SQLite text is a plain byte string: it
-never validates encoding, so a text value can hold any bytes. Turso represents
+never validates encoding, so a text value can hold any bytes. ZefirDB represents
 text as a Rust string, which must be valid UTF-8. When a conversion produces
-text from bytes that are not valid UTF-8, Turso substitutes the U+FFFD
+text from bytes that are not valid UTF-8, ZefirDB substitutes the U+FFFD
 replacement character where SQLite keeps the original bytes:
 
 ```sql
 SELECT HEX(CAST(X'96' AS TEXT));
 -- SQLite: 96
--- Turso:  EFBFBD
+-- ZefirDB:  EFBFBD
 ```
 
 This affects every operation that turns a blob into text: `CAST`, string
@@ -163,11 +163,11 @@ SQLite allows more than one active write statement on the same connection. For
 example, an application can step one `INSERT ... RETURNING`, leave it open, and
 then start another write statement on the same connection.
 
-Turso currently returns `SQLITE_BUSY` for the second write statement. Reads may
+ZefirDB currently returns `SQLITE_BUSY` for the second write statement. Reads may
 still run while a write statement is active.
 
 This is a deliberate compatibility gap. SQLite's built-in write opcodes do not
-return control to the application halfway through the mutation. Turso can suspend
+return control to the application halfway through the mutation. ZefirDB can suspend
 there for async I/O. If a second writer were allowed to start, dropping or
 resetting the first half-finished writer could not always clean up only that
 writer without risking the second writer's state. Returning `SQLITE_BUSY` keeps
@@ -177,8 +177,8 @@ the next write statement.
 `SAVEPOINT`, `RELEASE`, and `ROLLBACK TO` also return `SQLITE_BUSY` while a
 write statement on the connection is active. SQLite rejects `SAVEPOINT` and
 `RELEASE` the same way ("SQL statements in progress"); for `ROLLBACK TO` it
-instead aborts the in-progress statements, which Turso does not support, so
-Turso rejects that too rather than let a suspended writer resume over pages the
+instead aborts the in-progress statements, which ZefirDB does not support, so
+ZefirDB rejects that too rather than let a suspended writer resume over pages the
 rollback just restored.
 
 These same-connection `SQLITE_BUSY` rejections are errors ("... - SQL
@@ -190,7 +190,7 @@ SQLite, which reports its statements-in-progress rejections as error-class
 `SQLITE_BUSY` and reserves the busy handler for lock contention.
 
 If a write statement inside `BEGIN` is reset or dropped before it finishes and
-Turso did not open a statement savepoint for it, the transaction becomes
+ZefirDB did not open a statement savepoint for it, the transaction becomes
 rollback-only. A later `COMMIT` rolls back the whole transaction and returns an
 error. `ROLLBACK` also clears that state. This prevents a half-finished statement
 from being committed after control returned to the application at an async I/O
@@ -204,7 +204,7 @@ In experimental MVCC mode there is an additional known gap: all statements on a
 connection share one MVCC transaction, so a write statement that finishes while
 a sibling statement is still active defers its commit until the last sibling
 finishes. SQLite instead commits at the writer's own completion and lets the
-remaining statements continue on a read-only transaction. Until Turso does the
+remaining statements continue on a read-only transaction. Until ZefirDB does the
 same, a write that reported success is not durable while sibling statements
 remain active, and it is silently rolled back if the transaction then ends
 abnormally — for example if the last sibling reader is reset or dropped
@@ -292,9 +292,9 @@ avoid this window.
 | PRAGMA wal_checkpoint            | 🚧 Partial    | Not Needed calling with param (pragma-value) |
 | PRAGMA writable_schema           | ❌ No         |                                              |
 
-##### Turso-specific PRAGMAs
+##### ZefirDB-specific PRAGMAs
 
-PRAGMAs that exist only in Turso and have no SQLite equivalent. Visible via `PRAGMA pragma_list`.
+PRAGMAs that exist only in ZefirDB and have no SQLite equivalent. Visible via `PRAGMA pragma_list`.
 
 | PRAGMA                                  | Comment                                                                                          |
 |-----------------------------------------|--------------------------------------------------------------------------------------------------|
@@ -303,7 +303,7 @@ PRAGMAs that exist only in Turso and have no SQLite equivalent. Visible via `PRA
 | PRAGMA cipher                           | Reports the immutable open-time encryption cipher. Assignments are rejected.     |
 | PRAGMA hexkey                           | Reports whether the connection has a key, without returning key material. Assignments are rejected. |
 | PRAGMA data_sync_retry                  | Retry policy for disk sync failures (boolean).                                                   |
-| PRAGMA list_types                       | Introspect Turso's type system. Returns `(type, parent, encode, coerce, default, operators)`.    |
+| PRAGMA list_types                       | Introspect ZefirDB's type system. Returns `(type, parent, encode, coerce, default, operators)`.    |
 | PRAGMA mvcc_checkpoint_threshold        | MVCC checkpoint tuning. |
 | PRAGMA require_where                    | Safety: when enabled, refuses `UPDATE`/`DELETE` without a `WHERE` clause.                        |
 | PRAGMA i_am_a_dummy                     | Alias of `require_where` (homage to MySQL).                              |
@@ -361,7 +361,7 @@ Feature support of [sqlite expr syntax](https://www.sqlite.org/lang_expr.html).
 | like(X,Y,Z)                  | ✅ Yes     |                                                      |
 | likelihood(X,Y)              | ✅ Yes     |                                                      |
 | likely(X)                    | ✅ Yes     |                                                      |
-| load_extension(X)            | 🚧 Partial | Only Turso-native extensions, not SQLite .so/.dll    |
+| load_extension(X)            | 🚧 Partial | Only ZefirDB-native extensions, not SQLite .so/.dll    |
 | load_extension(X,Y)          | ❌ No      |                                                      |
 | lower(X)                     | ✅ Yes     |                                                      |
 | ltrim(X)                     | ✅ Yes     |                                                      |
@@ -456,7 +456,7 @@ Feature support of [sqlite expr syntax](https://www.sqlite.org/lang_expr.html).
 | percentile(Y,P)              | ✅ Yes     | Requires percentile extension                        |
 | percentile_cont(Y,P)         | ✅ Yes     | Requires percentile extension                        |
 | percentile_disc(Y,P)         | ✅ Yes     | Requires percentile extension                        |
-| stddev(X)                    | ✅ Yes     | Turso extension                                      |
+| stddev(X)                    | ✅ Yes     | ZefirDB extension                                      |
 
 #### Date and time functions
 
@@ -861,7 +861,7 @@ Modifiers:
 | sqlite3_test_control     | ❌ No      | Testing only |
 | sqlite3_log              | ❌ No      |         |
 
-### Turso-specific Extensions
+### ZefirDB-specific Extensions
 
 | Interface                      | Status  | Comment |
 |--------------------------------|---------|---------|
@@ -1054,11 +1054,11 @@ Therefore, all rollback-type modes (delete, truncate, persist, memory) are marke
 
 ##  Extensions
 
-Turso has in-tree extensions.
+ZefirDB has in-tree extensions.
 
 ### UUID
 
-UUID's in Turso are `blobs` by default.
+UUID's in ZefirDB are `blobs` by default.
 
 | Function              | Status | Comment                                                       |
 |-----------------------|--------|---------------------------------------------------------------|
@@ -1151,16 +1151,16 @@ The `time` extension is compatible with [sqlean-time](https://github.com/nalgeon
 
 ### Full-Text Search (FTS)
 
-Turso implements FTS using Tantivy instead of SQLite's FTS3/FTS4/FTS5.
+ZefirDB implements FTS using Tantivy instead of SQLite's FTS3/FTS4/FTS5.
 
 | Feature | Status | Comment |
 |---------|--------|---------|
-| CREATE INDEX ... USING fts | ✅ Yes | Turso-specific syntax |
+| CREATE INDEX ... USING fts | ✅ Yes | ZefirDB-specific syntax |
 | fts_match() | ✅ Yes | |
 | fts_score() | ✅ Yes | BM25 relevance scoring |
 | fts_highlight() | ✅ Yes | |
 | MATCH operator | ✅ Yes | |
-| SQLite FTS3/FTS4/FTS5 | ❌ No | Use Turso FTS instead |
+| SQLite FTS3/FTS4/FTS5 | ❌ No | Use ZefirDB FTS instead |
 | snippet() | ❌ No | |
 
 ### CSV

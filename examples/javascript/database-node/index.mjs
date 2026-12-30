@@ -1,4 +1,4 @@
-import { connect } from "@tursodatabase/database";
+import { connect } from "zefirdb";
 
 const db = await connect("local.db", {
     timeout: 1000, // busy timeout for handling high-concurrency write cases
@@ -14,7 +14,7 @@ await db.exec(`
 const insert = db.prepare(`INSERT INTO guestbook(comment) VALUES (?)`);
 
 // use run(...) method if query only need to be executed till completion
-await insert.run([`hello, turso at ${Math.floor(Date.now() / 1000)}`]);
+await insert.run([`hello, zefirdb at ${Math.floor(Date.now() / 1000)}`]);
 
 const select = db.prepare(`SELECT * FROM guestbook ORDER BY created_at DESC LIMIT ?`);
 // use all(...) or get(...) methods to get all or one row from the query

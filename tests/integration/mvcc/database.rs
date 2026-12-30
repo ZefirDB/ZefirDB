@@ -17,65 +17,65 @@ use rand_chacha::ChaCha8Rng;
 use rustc_hash::FxHashSet as HashSet;
 use std::fmt::Debug;
 use std::sync::Arc;
-use turso_core::alloc::DynAllocator;
-use turso_core::io::PlatformIO;
-use turso_core::io::IO;
-use turso_core::mvcc::clock::MvccClock;
-use turso_core::mvcc::cursor::CursorYieldPoint;
-use turso_core::mvcc::database::checkpoint::{
+use zefirdb_core::alloc::DynAllocator;
+use zefirdb_core::io::PlatformIO;
+use zefirdb_core::io::IO;
+use zefirdb_core::mvcc::clock::MvccClock;
+use zefirdb_core::mvcc::cursor::CursorYieldPoint;
+use zefirdb_core::mvcc::database::checkpoint::{
     CheckpointState, CheckpointStateMachine, CheckpointYieldPoint,
 };
-use turso_core::mvcc::database::CommitYieldPoint;
-use turso_core::mvcc::database::CommitYieldPoint::LogRecordPrepared;
-use turso_core::mvcc::database::ExclusiveTxYieldPoint;
-use turso_core::mvcc::database::MvStore;
-use turso_core::mvcc::database::RowID;
-use turso_core::mvcc::database::*;
+use zefirdb_core::mvcc::database::CommitYieldPoint;
+use zefirdb_core::mvcc::database::CommitYieldPoint::LogRecordPrepared;
+use zefirdb_core::mvcc::database::ExclusiveTxYieldPoint;
+use zefirdb_core::mvcc::database::MvStore;
+use zefirdb_core::mvcc::database::RowID;
+use zefirdb_core::mvcc::database::*;
 #[cfg(feature = "conn_raw_api")]
-use turso_core::mvcc::persistent_storage::logical_log::{
+use zefirdb_core::mvcc::persistent_storage::logical_log::{
     LogOpForTesting, StreamingLogicalLogReader,
 };
-use turso_core::mvcc::persistent_storage::logical_log::{
+use zefirdb_core::mvcc::persistent_storage::logical_log::{
     LogicalLog, ENCRYPTED_PAYLOAD_CHUNK_SIZE, EXT_FRAME_MAGIC, FRAME_MAGIC, LOG_HDR_SIZE,
 };
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::namespace::NamespaceId;
-use turso_core::schema::{Schema, Table};
-use turso_core::state_machine::{StateTransition, TransitionResult};
-use turso_core::storage::sqlite3_ondisk::checksum_wal;
-use turso_core::storage::sqlite3_ondisk::read_varint;
-use turso_core::storage::sqlite3_ondisk::write_varint;
-use turso_core::storage::sqlite3_ondisk::DatabaseHeader;
-use turso_core::storage::sqlite3_ondisk::WalHeader;
-use turso_core::storage::sqlite3_ondisk::WAL_FRAME_HEADER_SIZE;
-use turso_core::storage::sqlite3_ondisk::WAL_HEADER_SIZE;
-use turso_core::sync::atomic::AtomicU64;
-use turso_core::sync::atomic::{AtomicBool, Ordering};
-use turso_core::sync::Mutex;
-use turso_core::types::ImmutableRecord;
-use turso_core::types::ImmutableRecordRef;
-use turso_core::types::Text;
-use turso_core::vdbe::execute::TransactionYieldPoint;
-use turso_core::Buffer;
-use turso_core::Completion;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::EncryptionKey;
-use turso_core::IOExt;
-use turso_core::MemoryIO;
-use turso_core::Numeric;
-use turso_core::OpenFlags;
-use turso_core::ReparseSchemaState;
-use turso_core::Result;
-use turso_core::Statement;
-use turso_core::StatementStatusCounter;
-use turso_core::TransactionMode;
-use turso_core::ValueRef;
-use turso_core::{
-    CheckpointMode, ConnectOpts, Connection, LimboError, SessionRole, StepResult, Value,
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::schema::{Schema, Table};
+use zefirdb_core::state_machine::{StateTransition, TransitionResult};
+use zefirdb_core::storage::sqlite3_ondisk::checksum_wal;
+use zefirdb_core::storage::sqlite3_ondisk::read_varint;
+use zefirdb_core::storage::sqlite3_ondisk::write_varint;
+use zefirdb_core::storage::sqlite3_ondisk::DatabaseHeader;
+use zefirdb_core::storage::sqlite3_ondisk::WalHeader;
+use zefirdb_core::storage::sqlite3_ondisk::WAL_FRAME_HEADER_SIZE;
+use zefirdb_core::storage::sqlite3_ondisk::WAL_HEADER_SIZE;
+use zefirdb_core::sync::atomic::AtomicU64;
+use zefirdb_core::sync::atomic::{AtomicBool, Ordering};
+use zefirdb_core::sync::Mutex;
+use zefirdb_core::types::ImmutableRecord;
+use zefirdb_core::types::ImmutableRecordRef;
+use zefirdb_core::types::Text;
+use zefirdb_core::vdbe::execute::TransactionYieldPoint;
+use zefirdb_core::Buffer;
+use zefirdb_core::Completion;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::EncryptionKey;
+use zefirdb_core::IOExt;
+use zefirdb_core::MemoryIO;
+use zefirdb_core::Numeric;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::ReparseSchemaState;
+use zefirdb_core::Result;
+use zefirdb_core::Statement;
+use zefirdb_core::StatementStatusCounter;
+use zefirdb_core::TransactionMode;
+use zefirdb_core::ValueRef;
+use zefirdb_core::{
+    CheckpointMode, ConnectOpts, Connection, SessionRole, StepResult, Value, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// Auto passive checkpoint retries publish when a reader holds the checkpoint lock.
 #[test]
@@ -121,7 +121,7 @@ fn mvcc_passive_auto_checkpoint_retries_publish_while_reader_pinned() {
         "auto passive checkpoint should publish durable boundary despite pinned reader (before={durable_before}, after={durable_after})",
     );
 
-    if reader.get_tx_state() != turso_core::connection::TransactionState::None {
+    if reader.get_tx_state() != zefirdb_core::connection::TransactionState::None {
         reader.execute("COMMIT").unwrap();
     }
     assert_eq!(
@@ -181,7 +181,7 @@ fn read_db_files(db_path: &str) -> Vec<Option<Vec<u8>>> {
 
 /// Opens `db_path` read-only with `opts`, returns the ids of table `t`, and checks that the
 /// open left the database file, the WAL and the logical log unchanged.
-fn read_only_open_ids(db_path: &str, opts: DatabaseOpts) -> turso_core::Result<Vec<i64>> {
+fn read_only_open_ids(db_path: &str, opts: DatabaseOpts) -> zefirdb_core::Result<Vec<i64>> {
     let files_before = read_db_files(db_path);
     let result = (|| {
         let db = Database::open_file_with_flags(
@@ -314,7 +314,7 @@ fn test_read_only_open_rejects_torn_log_header_with_committed_wal() {
     db.close();
 
     let err = read_only_open_ids(&db_path, DatabaseOpts::new()).unwrap_err();
-    assert!(matches!(err, LimboError::Corrupt(_)), "got {err:?}");
+    assert!(matches!(err, ZefirError::Corrupt(_)), "got {err:?}");
 }
 
 /// What this test checks: Checkpoint pager commit writes data pages and metadata row in the same WAL transaction.
@@ -338,7 +338,7 @@ fn test_meta_checkpoint_case_10_metadata_upsert_is_atomic_with_pager_commit() {
             conn.clone(),
             true,
             conn.get_sync_mode(),
-            turso_core::MAIN_DB_ID,
+            zefirdb_core::MAIN_DB_ID,
             CheckpointMode::Truncate {
                 upper_bound_inclusive: None,
             },
@@ -367,7 +367,7 @@ fn test_meta_checkpoint_case_10_metadata_upsert_is_atomic_with_pager_commit() {
 
     let meta = get_rows(
         &conn,
-        "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+        "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
     );
     assert_eq!(meta.len(), 1);
     assert!(
@@ -397,7 +397,7 @@ fn test_meta_checkpoint_case_11_auto_checkpoint_failure_after_commit_remains_rec
         conn.clone(),
         true,
         conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -436,7 +436,7 @@ fn test_meta_checkpoint_case_11_auto_checkpoint_failure_after_commit_remains_rec
         conn,
         true,
         sync_mode,
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -508,7 +508,7 @@ fn test_checkpoint_resamples_boundary_before_starting() {
         delayed_conn.clone(),
         true,
         delayed_conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -524,7 +524,7 @@ fn test_checkpoint_resamples_boundary_before_starting() {
         interrupted_conn.clone(),
         true,
         interrupted_conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -549,7 +549,7 @@ fn test_checkpoint_resamples_boundary_before_starting() {
     );
     assert_eq!(mvcc_store.watermarks().durable_txid_max, update_ts);
     interrupted_checkpoint
-        .cleanup_after_external_io_error(LimboError::Interrupt)
+        .cleanup_after_external_io_error(ZefirError::Interrupt)
         .unwrap();
 
     let mut finished = false;
@@ -830,7 +830,7 @@ fn test_mvcc_conn_drop_releases_read_tx() {
 /// Regression guard for the `mv_store.txs` ↔ `connection.mv_tx_id` divergence
 /// originally observed in production as `Transaction <id> not found while
 /// releasing savepoint` (panic) and `NoSuchTransactionID(<id>)` (read-path
-/// error) — see Antithesis Limbo run, 2026-04-27.
+/// error) — see Antithesis ZefirDB run, 2026-04-27.
 ///
 /// **Bug shape (pre-fix):** `CommitStateMachine` called `mvcc_store.remove_tx(tx_id)`
 /// directly. The connection-cache clear (`conn.set_mv_tx(None)`) lived at the
@@ -881,7 +881,7 @@ fn test_commit_failure_after_remove_tx_does_not_strand_conn_cache() {
         // `TxError` is in the no-rollback list at vdbe/mod.rs:2204, so the abort
         // handler will not rescue stranded state on its own — the only thing
         // keeping the connection coherent here is `finish_committed_tx`.
-        LimboError::TxError("synthetic post-remove_tx failure".to_string()),
+        ZefirError::TxError("synthetic post-remove_tx failure".to_string()),
     )])));
 
     let commit_err = conn
@@ -920,7 +920,7 @@ fn test_commit_failure_after_remove_tx_does_not_strand_conn_cache() {
 /// Regression for #6757: a Statement driving a CONCURRENT `COMMIT` that
 /// yields at `LogRecordPrepared` and is then dropped used to leave the tx
 /// in `Preparing`. The next statement on that connection would trip a
-/// `turso_assert_eq!(Active)` in `read_from_table_or_index` (process
+/// `zefirdb_assert_eq!(Active)` in `read_from_table_or_index` (process
 /// panic). The abort-side `cleanup_abandoned_mvcc_commit` hook now rolls
 /// back the orphan tx so a follow-up INSERT works against a fresh tx.
 #[test]
@@ -948,7 +948,7 @@ fn dropped_concurrent_commit_does_not_strand_connection() {
     {
         let mut commit = conn.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at LogRecordPrepared; got {other:?}"),
         }
     }
@@ -968,7 +968,7 @@ fn dropped_concurrent_commit_does_not_strand_connection() {
     );
     assert_eq!(
         conn.get_tx_state(),
-        turso_core::connection::TransactionState::None,
+        zefirdb_core::connection::TransactionState::None,
         "transaction_state must be reset after abort-side rollback"
     );
 
@@ -1242,7 +1242,7 @@ fn test_create_index_exclusive_acquire_rechecks_timestamp_after_cas() {
         "writer should commit in the exclusive-acquire CAS window"
     );
     assert!(
-        matches!(result, Err(turso_core::LimboError::Busy)),
+        matches!(result, Err(zefirdb_core::ZefirError::Busy)),
         "stale DDL transaction should release exclusive and return Busy after post-CAS recheck: {result:?}"
     );
     assert!(
@@ -1266,7 +1266,7 @@ fn test_create_index_exclusive_acquire_rechecks_timestamp_after_cas() {
 /// Concurrent DROP of a checkpointed table during a parked passive checkpoint must not panic.
 #[test]
 fn test_passive_checkpoint_truncate_wal_tolerates_concurrent_drop_of_checkpointed_table() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let _ = tracing_subscriber::fmt::try_init();
     let db = MvccTestDbNoConn::new_with_random_db_passive();
     let conn_keep = db.connect();
@@ -1299,7 +1299,7 @@ fn test_passive_checkpoint_truncate_wal_tolerates_concurrent_drop_of_checkpointe
     conn_c.set_yield_injector(Some(injector.clone()));
     let mut checkpoint = conn_c.prepare("INSERT INTO other VALUES (1)").unwrap();
     let pager_io = conn_c.get_pager().io.clone();
-    let step_to_next_yield = |checkpoint: &mut turso_core::Statement, expect_remaining: usize| {
+    let step_to_next_yield = |checkpoint: &mut zefirdb_core::Statement, expect_remaining: usize| {
         for _ in 0..200_000 {
             match checkpoint.step().unwrap() {
                 StepResult::IO | StepResult::Yield => {
@@ -1343,7 +1343,7 @@ fn test_passive_checkpoint_truncate_wal_tolerates_concurrent_drop_of_checkpointe
 }
 
 /// Regression test for a host that schedules every connection cooperatively
-/// on one thread (turso-server). `Database::connect` runs the connect-time
+/// on one thread (zefirdb-server). `Database::connect` runs the connect-time
 /// ANALYZE stats refresh through a blocking loop that pumps `io.step()`. When
 /// that refresh's `sqlite_stat1` scan speculatively read a version written by
 /// a transaction still in `Preparing`, its own end-of-statement commit waited
@@ -1379,7 +1379,7 @@ fn connect_async_yields_instead_of_spinning_on_preparing_commit_dependency() {
     assert!(
         matches!(
             step_until_yield_or_done_pumping_io(&mut parked, database.io.as_ref()),
-            turso_core::StepResult::Yield
+            zefirdb_core::StepResult::Yield
         ),
         "ANALYZE t2 should park inside its commit"
     );
@@ -1387,17 +1387,17 @@ fn connect_async_yields_instead_of_spinning_on_preparing_commit_dependency() {
 
     // While the writer is parked, connect_async must keep handing the wait
     // back instead of completing or spinning. (`connect()` never returns here.)
-    let mut state = turso_core::ConnectAsyncState::new();
+    let mut state = zefirdb_core::ConnectAsyncState::new();
     let mut yielded = false;
     for _ in 0..1_000 {
         match database
             .connect_async(ConnectOpts::new(SessionRole::Superuser), &mut state)
             .unwrap()
         {
-            turso_core::IOResult::Done(_) => panic!(
+            zefirdb_core::IOResult::Done(_) => panic!(
                 "connect must not complete while the commit its stats scan depends on is parked"
             ),
-            turso_core::IOResult::IO(io) => {
+            zefirdb_core::IOResult::IO(io) => {
                 yielded |= io.is_explicit_yield();
                 io.wait(database.io.as_ref()).unwrap();
             }
@@ -1412,8 +1412,8 @@ fn connect_async_yields_instead_of_spinning_on_preparing_commit_dependency() {
     // connect state runs to completion with fresh stats.
     loop {
         match parked.step().unwrap() {
-            turso_core::StepResult::Done => break,
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => {
+            zefirdb_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => {
                 if let Some(io) = parked.take_io_completions() {
                     io.wait(database.io.as_ref()).unwrap();
                 }
@@ -1426,8 +1426,8 @@ fn connect_async_yields_instead_of_spinning_on_preparing_commit_dependency() {
             .connect_async(ConnectOpts::new(SessionRole::Superuser), &mut state)
             .unwrap()
         {
-            turso_core::IOResult::Done(conn) => break conn,
-            turso_core::IOResult::IO(io) => io.wait(database.io.as_ref()).unwrap(),
+            zefirdb_core::IOResult::Done(conn) => break conn,
+            zefirdb_core::IOResult::IO(io) => io.wait(database.io.as_ref()).unwrap(),
         }
     };
     let schema = conn.current_schema();
@@ -1467,19 +1467,19 @@ fn dropping_connect_async_state_mid_wait_does_not_block() {
     let mut parked = writer.prepare("ANALYZE t1").unwrap();
     assert!(matches!(
         step_until_yield_or_done_pumping_io(&mut parked, database.io.as_ref()),
-        turso_core::StepResult::Yield
+        zefirdb_core::StepResult::Yield
     ));
     writer.set_yield_injector(None);
 
-    let mut state = turso_core::ConnectAsyncState::new();
+    let mut state = zefirdb_core::ConnectAsyncState::new();
     let mut yielded = false;
     for _ in 0..100 {
         match database
             .connect_async(ConnectOpts::new(SessionRole::Superuser), &mut state)
             .unwrap()
         {
-            turso_core::IOResult::Done(_) => panic!("connect must wait for the parked commit"),
-            turso_core::IOResult::IO(io) => {
+            zefirdb_core::IOResult::Done(_) => panic!("connect must wait for the parked commit"),
+            zefirdb_core::IOResult::IO(io) => {
                 yielded |= io.is_explicit_yield();
                 io.wait(database.io.as_ref()).unwrap();
             }
@@ -1491,8 +1491,8 @@ fn dropping_connect_async_state_mid_wait_does_not_block() {
 
     loop {
         match parked.step().unwrap() {
-            turso_core::StepResult::Done => break,
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => {
+            zefirdb_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => {
                 if let Some(io) = parked.take_io_completions() {
                     io.wait(database.io.as_ref()).unwrap();
                 }
@@ -1514,7 +1514,7 @@ fn dropping_connect_async_state_mid_wait_does_not_block() {
 /// Ignored Truncate-vs-Passive GC metrics harness.
 ///
 /// ```console
-/// cargo test -p turso_core --lib debug_gc_metrics_truncate_vs_passive -- --ignored --nocapture
+/// cargo test -p zefirdb-core --lib debug_gc_metrics_truncate_vs_passive -- --ignored --nocapture
 /// ```
 #[test]
 #[ignore = "manual GC metrics debug harness"]
@@ -1523,7 +1523,7 @@ fn debug_gc_metrics_truncate_vs_passive() {
         mode: &str,
         step: usize,
         updates: usize,
-        snap: &turso_core::mvcc::database::GcDebugSnapshot,
+        snap: &zefirdb_core::mvcc::database::GcDebugSnapshot,
     ) {
         println!(
             "{mode},step={step},updates={updates},\
@@ -1913,7 +1913,7 @@ fn advance_checkpoint_until_wal_has_commit_frame(mvcc_store: Arc<Store>, conn: &
         conn.clone(),
         true,
         conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -1942,7 +1942,7 @@ struct CommitWriterOnExclusiveAcquireInjector {
     point: YieldPoint,
     selection_key: u64,
     writer: Arc<Connection>,
-    writer_commit: Mutex<Option<turso_core::Statement>>,
+    writer_commit: Mutex<Option<zefirdb_core::Statement>>,
     fired: AtomicBool,
 }
 
@@ -1998,12 +1998,12 @@ impl YieldInjector for CommitWriterOnExclusiveAcquireInjector {
 /// Drive a statement until it yields or finishes; IO is pumped, an explicit
 /// yield is handed back so the test can observe it.
 fn step_until_yield_or_done_pumping_io(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     io: &dyn IO,
-) -> turso_core::StepResult {
+) -> zefirdb_core::StepResult {
     for _ in 0..100_000 {
         match stmt.step().unwrap() {
-            turso_core::StepResult::IO => {
+            zefirdb_core::StepResult::IO => {
                 if let Some(pending) = stmt.take_io_completions() {
                     pending.wait(io).unwrap();
                 }
@@ -2241,7 +2241,7 @@ fn mvcc_pragma_page_size_propagates_to_global_header() {
         .unwrap();
     assert_eq!(
         initial,
-        turso_core::BufferPool::DEFAULT_PAGE_SIZE as u32,
+        zefirdb_core::BufferPool::DEFAULT_PAGE_SIZE as u32,
         "global_header should start at the default page size"
     );
 
@@ -2329,7 +2329,7 @@ fn mvcc_passive_drop_index_then_reuse_page_integrity() {
 
 #[test]
 fn mvcc_btree_read_dual_gate() {
-    use turso_core::mvcc::database::WalPos;
+    use zefirdb_core::mvcc::database::WalPos;
     let db = MvccTestDb::new();
     let store = &db.mvcc_store;
 
@@ -2396,7 +2396,7 @@ fn mvcc_try_get_table_id_stale_schema_read_returns_none() {
     // compiled cursor then references a positive root page the reader's snapshot already sees
     // dropped. The fallible lookup must report this (None -> SchemaUpdated reprepare) instead of
     // the panicking variant firing. See `try_get_table_id_from_root_page_at`.
-    use turso_core::mvcc::database::WalPos;
+    use zefirdb_core::mvcc::database::WalPos;
     let db = MvccTestDb::new();
     let store = &db.mvcc_store;
 
@@ -2603,7 +2603,7 @@ fn metadata_root_page(conn: &Arc<Connection>) -> u32 {
     let rows = get_rows(
         conn,
         "SELECT rootpage FROM sqlite_schema
-         WHERE type = 'table' AND name = '__turso_internal_mvcc_meta'",
+         WHERE type = 'table' AND name = '__zefirdb_internal_mvcc_meta'",
     );
     assert_eq!(rows.len(), 1, "expected exactly one metadata table row");
     rows[0][0].as_int().unwrap() as u32
@@ -2832,7 +2832,7 @@ fn test_recover_logical_log_short_file_ignored() {
     conn.db.io.wait_for_completion(c).unwrap();
     assert_eq!(file.size().unwrap(), 1);
 
-    use turso_core::IOExt as _;
+    use zefirdb_core::IOExt as _;
     let io = conn.db.io.clone();
     let mut st = RecoverLogicalLogState::default();
     let recovered = io
@@ -3081,7 +3081,7 @@ fn test_bootstrap_repairs_torn_short_log_before_metadata_init() {
         .unwrap();
     let meta = get_rows(
         &conn,
-        "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+        "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
     );
     assert_eq!(meta.len(), 1);
     assert_eq!(meta[0][0].as_int().unwrap(), 0);
@@ -3226,7 +3226,7 @@ fn test_flag_off_truncate_busy_when_lock_contended() {
     let c2 = db.connect();
     let res = c2.execute("PRAGMA wal_checkpoint(TRUNCATE)");
     assert!(
-        matches!(res, Err(LimboError::Busy)),
+        matches!(res, Err(ZefirError::Busy)),
         "contended flag-off TRUNCATE must return Busy, got {res:?}"
     );
 
@@ -3276,7 +3276,7 @@ fn test_bootstrap_handles_committed_wal_when_log_truncated() {
 ///
 /// Proposed semantics under test:
 /// - Source of truth for replay boundary is internal SQLite table
-///   `turso_internal_mvcc_meta` with `persistent_tx_ts_max`.
+///   `zefirdb_internal_mvcc_meta` with `persistent_tx_ts_max`.
 /// - Logical-log header carries no replay timestamps.
 /// - On startup with committed WAL frames, recovery must reconcile WAL first, then read metadata.
 ///
@@ -3304,7 +3304,7 @@ fn test_meta_recovery_case_1_no_wal_no_log_metadata_present_clean_boot() {
         let conn = db.connect();
         let rows = get_rows(
             &conn,
-            "SELECT k, v FROM __turso_internal_mvcc_meta ORDER BY rowid",
+            "SELECT k, v FROM __zefirdb_internal_mvcc_meta ORDER BY rowid",
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0][0].to_string(), "persistent_tx_ts_max");
@@ -3315,7 +3315,7 @@ fn test_meta_recovery_case_1_no_wal_no_log_metadata_present_clean_boot() {
     let conn = db.connect();
     let rows = get_rows(
         &conn,
-        "SELECT k, v FROM __turso_internal_mvcc_meta ORDER BY rowid",
+        "SELECT k, v FROM __zefirdb_internal_mvcc_meta ORDER BY rowid",
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][0].to_string(), "persistent_tx_ts_max");
@@ -3334,7 +3334,7 @@ fn test_meta_recovery_case_1_no_wal_no_log_metadata_present_clean_boot() {
 }
 
 /// With no committed WAL and metadata present, replay includes only frames above `persistent_tx_ts_max`.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_meta_recovery_case_2_no_wal_replay_above_metadata_boundary() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     {
@@ -3347,7 +3347,7 @@ fn test_meta_recovery_case_2_no_wal_replay_above_metadata_boundary() {
 
         let meta = get_rows(
             &conn,
-            "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+            "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
         );
         assert_eq!(meta.len(), 1);
         let boundary = meta[0][0].as_int().unwrap();
@@ -3553,7 +3553,7 @@ fn test_begin_concurrent_on_readonly_connection_reads() {
         .execute("INSERT INTO t VALUES (8)")
         .expect_err("writes must fail on a read-only connection");
     assert!(
-        matches!(err, LimboError::ReadOnly),
+        matches!(err, ZefirError::ReadOnly),
         "expected ReadOnly, got {err:?}"
     );
     // The failed write rolled the transaction back (ReadOnly is not in the
@@ -3564,12 +3564,12 @@ fn test_begin_concurrent_on_readonly_connection_reads() {
 
 #[test]
 fn test_begin_concurrent_first_statement_retry_after_busy_exclusive_upgrade() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     fn step_until_not_io(
-        stmt: &mut turso_core::Statement,
+        stmt: &mut zefirdb_core::Statement,
         io: &Arc<dyn IO>,
-    ) -> Result<StepResult, LimboError> {
+    ) -> Result<StepResult, ZefirError> {
         loop {
             match stmt.step() {
                 Ok(StepResult::IO | StepResult::Yield) => io.step().unwrap(),
@@ -3621,7 +3621,7 @@ fn test_begin_concurrent_first_statement_retry_after_busy_exclusive_upgrade() {
         let io = stmt.get_pager().io.clone();
         let first = step_until_not_io(&mut stmt, &io);
         assert!(
-            matches!(first, Ok(StepResult::Busy) | Err(LimboError::Busy)),
+            matches!(first, Ok(StepResult::Busy) | Err(ZefirError::Busy)),
             "{statement}: first step must be Busy while another connection holds the exclusive transaction, got {first:?}"
         );
 
@@ -3639,7 +3639,7 @@ fn test_begin_concurrent_first_statement_retry_after_busy_exclusive_upgrade() {
                     "{statement} after {holder_end}: committed change must be visible"
                 );
             }
-            ("COMMIT", Ok(StepResult::Busy) | Err(LimboError::Busy)) => {
+            ("COMMIT", Ok(StepResult::Busy) | Err(ZefirError::Busy)) => {
                 conn.execute("ROLLBACK").unwrap();
             }
             (_, other) => {
@@ -3665,7 +3665,7 @@ fn test_begin_concurrent_failed_first_statement_takes_snapshot() {
         .execute("INSERT INTO t VALUES (1)")
         .expect_err("duplicate primary key must fail");
     assert!(
-        matches!(err, LimboError::Constraint(_)),
+        matches!(err, ZefirError::Constraint(_)),
         "expected a constraint error, got {err:?}"
     );
     assert!(
@@ -3730,12 +3730,12 @@ fn test_meta_recovery_case_3_no_wal_log_frames_without_valid_metadata_fails_clos
         Ok(db2) => match db2.connect(ConnectOpts::new(SessionRole::Superuser)) {
             Ok(_) => panic!("expected connect to fail with Corrupt"),
             Err(err) => assert!(
-                matches!(err, LimboError::Corrupt(_)),
+                matches!(err, ZefirError::Corrupt(_)),
                 "unexpected connect error: {err:?}"
             ),
         },
         Err(err) => assert!(
-            matches!(err, LimboError::Corrupt(_)),
+            matches!(err, ZefirError::Corrupt(_)),
             "unexpected open error: {err:?}"
         ),
     }
@@ -3767,7 +3767,7 @@ fn test_meta_recovery_case_4_committed_wal_reconcile_before_metadata_boundary_re
 
     let meta = get_rows(
         &conn,
-        "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+        "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
     );
     assert_eq!(meta.len(), 1);
     assert!(
@@ -3809,9 +3809,9 @@ fn test_meta_recovery_case_5_committed_wal_missing_metadata_fails_closed() {
     match Database::open_file(io, &db_path, Arc::new(SqliteDialect)) {
         Ok(db2) => match db2.connect(ConnectOpts::new(SessionRole::Superuser)) {
             Ok(_) => panic!("expected connect to fail closed"),
-            Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+            Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
         },
-        Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+        Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
     }
 }
 
@@ -3907,9 +3907,9 @@ fn test_meta_recovery_case_9_metadata_row_deleted_fails_closed() {
     match Database::open_file(io, &db_path, Arc::new(SqliteDialect)) {
         Ok(db2) => match db2.connect(ConnectOpts::new(SessionRole::Superuser)) {
             Ok(_) => panic!("expected connect to fail closed"),
-            Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+            Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
         },
-        Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+        Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
     }
 }
 
@@ -3944,7 +3944,7 @@ fn test_running_integrity_check_reprepares_without_schema_cookie_bump() {
     assert!(
         matches!(
             stale_integrity_check.step().unwrap(),
-            turso_core::StepResult::Yield
+            zefirdb_core::StepResult::Yield
         ) && injector.is_empty(),
         "integrity_check should yield before opening its read transaction"
     );
@@ -3973,7 +3973,7 @@ fn test_running_integrity_check_reprepares_without_schema_cookie_bump() {
 
 #[test]
 fn test_reader_consistent_during_large_indexed_commit_rewrite() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let db = MvccTestDbNoConn::new_with_random_db_passive();
     let c1 = db.connect();
     c1.execute("CREATE TABLE t(pk INTEGER PRIMARY KEY, v INTEGER UNIQUE)")
@@ -4066,13 +4066,13 @@ fn test_passive_concurrent_transfer_preserves_sum_and_count() {
         .execute("PRAGMA mvcc_checkpoint_threshold = 0")
         .unwrap();
 
-    fn is_transient(e: &LimboError) -> bool {
+    fn is_transient(e: &ZefirError) -> bool {
         matches!(
             e,
-            LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::CommitDependencyAborted
-                | LimboError::WriteWriteConflict
+            ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::CommitDependencyAborted
+                | ZefirError::WriteWriteConflict
         )
     }
     fn as_i64(v: &Value) -> i64 {
@@ -4229,7 +4229,7 @@ fn test_reader_does_not_see_inflight_index_tombstone() {
 /// leave the pre-update index entry tombstoned (regression guard; this path is correct).
 #[test]
 fn test_rollback_of_indexed_update_keeps_btree_resident_index_entry() {
-    // Repro for the turso_stress "row missing from index" bug: an UPDATE of an indexed
+    // Repro for the zefirdb_stress "row missing from index" bug: an UPDATE of an indexed
     // UNIQUE column inside a tx that ROLLS BACK must not leave the pre-update index entry
     // tombstoned — especially when it's already btree-resident (the UPDATE then creates a
     // synthetic tombstone over the btree entry).
@@ -4425,7 +4425,7 @@ fn test_sequence_watermark_reader_never_skips_committed_rows_fuzz() {
             let mut rng = ChaCha8Rng::seed_from_u64(0x5EED_0000 + who);
             for _ in 0..INSERTS_PER_WRITER {
                 for _ in 0..COMMIT_ATTEMPTS {
-                    let txn = (|| -> turso_core::Result<bool> {
+                    let txn = (|| -> zefirdb_core::Result<bool> {
                         conn.execute("BEGIN CONCURRENT")?;
                         conn.execute(format!(
                             "INSERT INTO t(id, who) VALUES (nextval('s'), {who})"
@@ -4589,7 +4589,7 @@ fn test_exclusive_tx_does_not_deadlock_behind_preparing_concurrent_commit() {
     for _ in 0..64 {
         match insert_b.step() {
             Ok(StepResult::IO | StepResult::Yield) => continue,
-            Ok(StepResult::Busy) | Err(LimboError::Busy) => {
+            Ok(StepResult::Busy) | Err(ZefirError::Busy) => {
                 saw_busy = true;
                 break;
             }
@@ -4722,7 +4722,7 @@ fn test_commit_without_tx() {
     // expect error on trying to commit a non-existent interactive transaction
     let err = conn.execute("COMMIT").unwrap_err();
     assert!(
-        matches!(err, LimboError::NoActiveTransaction { .. }),
+        matches!(err, ZefirError::NoActiveTransaction { .. }),
         "expected NoActiveTransaction, got: {err:?}"
     );
 }
@@ -4770,7 +4770,7 @@ fn test_insert_in_middle_commit_of_create_index_returns_err() {
     conn_b.execute("BEGIN CONCURRENT").unwrap();
     let insert = conn_b.execute("INSERT INTO t VALUES (2, 20)");
     assert!(
-        matches!(insert, Err(LimboError::Busy)),
+        matches!(insert, Err(ZefirError::Busy)),
         "an INSERT during the commit of CREATE INDEX returned {insert:?}"
     );
     conn_b.execute("ROLLBACK").unwrap();
@@ -4901,7 +4901,7 @@ fn test_select_empty_table() {
 }
 
 /// Cursor traversal and seek operations honor MVCC visibility and key ordering under updates/deletes.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_cursor_with_btree_and_mvcc() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     // First write some rows and checkpoint so data is flushed to BTree file (.db)
@@ -4924,7 +4924,7 @@ fn test_cursor_with_btree_and_mvcc() {
 }
 
 /// Cursor traversal and seek operations honor MVCC visibility and key ordering under updates/deletes.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_cursor_with_btree_and_mvcc_2() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     // First write some rows and checkpoint so data is flushed to BTree file (.db)
@@ -4951,7 +4951,7 @@ fn test_cursor_with_btree_and_mvcc_2() {
 }
 
 /// Cursor traversal and seek operations honor MVCC visibility and key ordering under updates/deletes.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_cursor_with_btree_and_mvcc_with_backward_cursor() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     // First write some rows and checkpoint so data is flushed to BTree file (.db)
@@ -4977,7 +4977,7 @@ fn test_cursor_with_btree_and_mvcc_with_backward_cursor() {
 }
 
 /// Cursor traversal and seek operations honor MVCC visibility and key ordering under updates/deletes.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_cursor_with_btree_and_mvcc_with_backward_cursor_with_delete() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     // First write some rows and checkpoint so data is flushed to BTree file (.db)
@@ -5008,7 +5008,7 @@ fn test_cursor_with_btree_and_mvcc_with_backward_cursor_with_delete() {
 }
 
 /// Cursor traversal and seek operations honor MVCC visibility and key ordering under updates/deletes.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 #[ignore] // FIXME: This fails constantly on main and is really annoying, disabling for now :]
 fn test_cursor_with_btree_and_mvcc_fuzz() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
@@ -5448,7 +5448,7 @@ fn test_interrupted_drop_table_rolls_back_schema_table_and_indexes() {
 
     let mut drop_stmt = conn.prepare("DROP TABLE repro_target").unwrap();
     match drop_stmt.step().unwrap() {
-        turso_core::StepResult::Yield => {}
+        zefirdb_core::StepResult::Yield => {}
         other => panic!("expected injected yield while dropping repro_target; got {other:?}"),
     }
     conn.set_yield_injector(None);
@@ -5572,7 +5572,7 @@ fn test_stale_update_of_deleted_row_is_refused_before_it_can_corrupt_indexes() {
         "UPDATE t SET a = 179, b = 7.75, blob = zeroblob(4194304), c = 453, u = 'hot_hill_935', d = 5.05 WHERE id = 322",
     );
     assert!(
-        matches!(stale_update, Err(LimboError::WriteWriteConflict)),
+        matches!(stale_update, Err(ZefirError::WriteWriteConflict)),
         "stale updater must lose to the committed delete at the statement, got {stale_update:?}"
     );
     assert!(old.get_auto_commit());
@@ -5827,7 +5827,7 @@ fn reader_errors_instead_of_panicking_after_its_transaction_is_rolled_back() {
             }
         };
         assert!(
-            matches!(err, LimboError::NoSuchTransactionID(_)),
+            matches!(err, ZefirError::NoSuchTransactionID(_)),
             "{end_transaction}: expected NoSuchTransactionID, got {err:?}"
         );
         assert_eq!(ids, vec![1, 2], "{end_transaction}");
@@ -6077,7 +6077,7 @@ fn test_gc_retire_snapshot_stable_with_overlapping_writers() {
     assert!(
         matches!(
             setup.execute("PRAGMA wal_checkpoint(TRUNCATE)"),
-            Err(LimboError::Busy)
+            Err(ZefirError::Busy)
         ),
         "Truncate cannot run while the snapshot is held"
     );
@@ -7070,7 +7070,7 @@ fn test_checkpoint_post_durable_drop_failure_retry_removes_stale_rootpage_mappin
     db.conn
         .set_failure_injector(Some(FixedFailureInjector::new([(
             CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-            LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+            ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
         )])));
     db.conn
         .execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -7139,7 +7139,7 @@ fn test_mvcc_same_primary_key_concurrent() {
 
 /// After deleting a B-tree row and checkpointing, the tombstone is removed
 /// by GC. The deleted row must stay invisible (B-tree no longer has it).
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_gc_e2e_deleted_row_stays_hidden_after_gc() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     {
@@ -7175,7 +7175,7 @@ fn test_gc_e2e_deleted_row_stays_hidden_after_gc() {
 
 /// After updating a B-tree row and checkpointing, GC removes old versions.
 /// The updated value must be visible (from B-tree after GC).
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_gc_e2e_updated_row_correct_after_gc() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     {
@@ -7243,7 +7243,7 @@ fn test_abandoned_commit_rolls_back_insert_with_injected_yield() {
 
     let mut stmt = conn.prepare("COMMIT").unwrap();
     assert!(
-        matches!(stmt.step().unwrap(), turso_core::StepResult::Yield),
+        matches!(stmt.step().unwrap(), zefirdb_core::StepResult::Yield),
         "MVCC commit should yield before completion",
     );
 
@@ -7268,7 +7268,7 @@ fn test_abandoned_commit_rolls_back_insert_with_injected_yield() {
 /// bypassing MVCC) and other connections on the same `Database` could trip an
 /// assertion on the un-bootstrapped store (`global_header = None`) at commit.
 ///
-/// Gated on `io_memory_yield`: the test needs [`turso_core::MemoryYieldIO`] to defer
+/// Gated on `io_memory_yield`: the test needs [`zefirdb_core::MemoryYieldIO`] to defer
 /// completions so the bootstrap yields are observable. CI exercises it via the
 /// `--all-features` test job.
 #[cfg(feature = "io_memory_yield")]
@@ -7284,7 +7284,7 @@ fn test_abandoned_journal_mode_mvcc_bootstrap_restores_connection() {
     // `stmt.step()` calls and we can abandon the statement precisely while it
     // is parked at a bootstrap yield (with `PlatformIO` the completions finish
     // synchronously and the whole PRAGMA runs in a single step).
-    let io = Arc::new(turso_core::MemoryYieldIO::new());
+    let io = Arc::new(zefirdb_core::MemoryYieldIO::new());
     let db = Database::open_file_with_flags(
         io,
         path.as_os_str().to_str().unwrap(),
@@ -7364,7 +7364,7 @@ fn test_abandoned_journal_mode_mvcc_bootstrap_restores_connection() {
 /// final yield. Expected: 4 chunked yields between Start and Prepared.
 #[test]
 fn test_build_log_record_yields_for_large_write_set() {
-    use turso_core::mvcc::database::MVCC_COMMIT_BATCH_SIZE;
+    use zefirdb_core::mvcc::database::MVCC_COMMIT_BATCH_SIZE;
 
     /// Yields once at each of the bracketing points and toggles the
     /// corresponding flag so the test can detect when the bracket opens
@@ -7416,7 +7416,7 @@ fn test_build_log_record_yields_for_large_write_set() {
     let mut saw_start = false;
     loop {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Yield => {
+            zefirdb_core::StepResult::Yield => {
                 if !saw_start {
                     // Wait for the BuildLogRecordStart yield to open the bracket.
                     // IOs before this came from earlier states (Initial → Commit
@@ -7435,8 +7435,8 @@ fn test_build_log_record_yields_for_large_write_set() {
                 // `Completion::new_yield()` in step_build_log_record's loop.
                 chunked_io_yields += 1;
             }
-            turso_core::StepResult::IO => continue,
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO => continue,
+            zefirdb_core::StepResult::Done => break,
             other => panic!("unexpected step result: {other:?}"),
         }
     }
@@ -8002,7 +8002,7 @@ fn test_abandoned_drop() {
     conn.execute("BEGIN").unwrap();
     let mut drop_stmt = conn.prepare("DROP TABLE t").unwrap();
     match drop_stmt.step().unwrap() {
-        turso_core::StepResult::Yield => {}
+        zefirdb_core::StepResult::Yield => {}
         other => panic!("expected injected yield mid-DROP TABLE; got {other:?}"),
     }
     conn.set_yield_injector(None);
@@ -8037,8 +8037,8 @@ fn test_partial_commit_visibility_bug() {
     use std::collections::HashMap;
     use std::thread;
     use std::time::Duration;
-    use turso_core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use turso_core::sync::Arc;
+    use zefirdb_core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use zefirdb_core::sync::Arc;
     for _ in 0..10 {
         // Setup: Create a table with batch_id and row_num columns
         let db = Arc::new(MvccTestDbNoConn::new_with_random_db());
@@ -8256,7 +8256,7 @@ fn test_double_delete_btree_resident_row_with_unique_index() {
     let err = conn2
         .execute("DELETE FROM t WHERE id = 1")
         .expect_err("T2's DELETE must fail while T1 holds a tombstone for the same row");
-    assert!(matches!(err, LimboError::WriteWriteConflict), "{err:?}");
+    assert!(matches!(err, ZefirError::WriteWriteConflict), "{err:?}");
 
     // T1 commits first — stamps its tombstones with Timestamp
     conn1.execute("COMMIT").unwrap();
@@ -8315,7 +8315,7 @@ fn test_autoincrement_insert_works_for_preexisting_table() {
 
     // Phase 1: Open in WAL mode, create AUTOINCREMENT table
     {
-        let db = turso_core::Database::open_file_with_flags(
+        let db = zefirdb_core::Database::open_file_with_flags(
             io.clone(),
             path_str,
             OpenFlags::default(),
@@ -8338,7 +8338,7 @@ fn test_autoincrement_insert_works_for_preexisting_table() {
 
     // Phase 2: Reopen in MVCC mode — INSERT should work
     {
-        let db = turso_core::Database::open_file_with_flags(
+        let db = zefirdb_core::Database::open_file_with_flags(
             io,
             path_str,
             OpenFlags::default(),
@@ -8751,12 +8751,12 @@ fn test_speculative_delete_hides_committed_version_sql() {
     // T2: COMMIT → must detect conflict with T1.
     let result = conn2.execute("COMMIT");
     assert!(
-        matches!(&result, Err(LimboError::WriteWriteConflict)),
+        matches!(&result, Err(ZefirError::WriteWriteConflict)),
         "Expected WriteWriteConflict, got: {result:?}."
     );
 }
 
-/// Regression test for Elle bug (https://github.com/tursodatabase/turso/actions/runs/22855976911/job/66296309873?pr=5819#logs)
+/// Regression test for Elle bug (https://github.com/ZefirDB/ZefirDB/actions/runs/22855976911/job/66296309873?pr=5819#logs)
 /// Previously, `check_version_conflicts` skipped any version with `end.is_some()`,
 /// so a speculative delete by T3 (setting end=TxID(T3)) hid T1's committed version
 /// from T2's conflict check, allowing a lost update.
@@ -8839,7 +8839,7 @@ fn test_elle_lost_update_exclusive_concurrent() {
     // end.is_some() → conflict missed → lost update.
     let commit_result = conn2.execute("COMMIT");
     assert!(
-        matches!(&commit_result, Err(LimboError::WriteWriteConflict)),
+        matches!(&commit_result, Err(ZefirError::WriteWriteConflict)),
         "Expected WriteWriteConflict, got: {commit_result:?}. \
          T1's committed version was hidden by T3's speculative delete (end=TxID), \
          causing check_version_conflicts to skip it."
@@ -8879,7 +8879,7 @@ fn test_mvcc_late_encryption_setup_keeps_metadata_bootstrapped() {
 
     let meta = get_rows(
         &conn,
-        "SELECT k, v FROM __turso_internal_mvcc_meta ORDER BY rowid",
+        "SELECT k, v FROM __zefirdb_internal_mvcc_meta ORDER BY rowid",
     );
     assert_eq!(meta.len(), 1);
     assert_eq!(meta[0][0].to_string(), "persistent_tx_ts_max");
@@ -8910,7 +8910,7 @@ fn test_mvcc_encrypted_restart_without_key_fails_before_recovery() {
 
     db.set_encryption(None);
     assert!(
-        matches!(db.restart_result(), Err(LimboError::NotADB)),
+        matches!(db.restart_result(), Err(ZefirError::NotADB)),
         "reopening an encrypted MVCC database without a key must fail during db open, before recovery",
     );
 }
@@ -8923,7 +8923,7 @@ fn collect_mvcc_portable_change_bytes(conn: &Arc<Connection>) -> Vec<u8> {
 #[cfg(feature = "conn_raw_api")]
 fn collect_mvcc_portable_change_bytes_with_encryption(
     conn: &Arc<Connection>,
-    encryption_ctx: turso_core::EncryptionContext,
+    encryption_ctx: zefirdb_core::EncryptionContext,
 ) -> Vec<u8> {
     read_mvcc_portable_change_bytes(conn, Some(&encryption_ctx))
 }
@@ -8933,10 +8933,10 @@ fn collect_mvcc_portable_change_bytes_with_encryption(
 #[cfg(feature = "conn_raw_api")]
 fn read_mvcc_portable_change_bytes(
     conn: &Arc<Connection>,
-    crypto: Option<&turso_core::EncryptionContext>,
+    crypto: Option<&zefirdb_core::EncryptionContext>,
 ) -> Vec<u8> {
-    use turso_core::mvcc::persistent_storage::logical_log::frame_codec;
-    use turso_core::{Buffer, Completion};
+    use zefirdb_core::mvcc::persistent_storage::logical_log::frame_codec;
+    use zefirdb_core::{Buffer, Completion};
     const EXTENSION_TYPE_PORTABLE_CHANGES: u16 = 1;
     const EXTENSION_RECORD_HEADER_SIZE: usize = 8;
 
@@ -9306,7 +9306,7 @@ fn test_mvcc_mode_supports_cdc_for_client_push() {
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     conn.execute("PRAGMA journal_mode = 'mvcc'").unwrap();
-    conn.execute("PRAGMA capture_data_changes_conn('full,turso_cdc')")
+    conn.execute("PRAGMA capture_data_changes_conn('full,zefirdb_cdc')")
         .unwrap();
 
     conn.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, payload TEXT)")
@@ -9320,7 +9320,7 @@ fn test_mvcc_mode_supports_cdc_for_client_push() {
     let item_rows = get_rows(
         &conn,
         "SELECT change_id, change_txn_id, change_type
-         FROM turso_cdc
+         FROM zefirdb_cdc
          WHERE table_name = 'items'
          ORDER BY change_id",
     );
@@ -9334,7 +9334,7 @@ fn test_mvcc_mode_supports_cdc_for_client_push() {
     let all_rows = get_rows(
         &conn,
         "SELECT change_id, change_type
-         FROM turso_cdc
+         FROM zefirdb_cdc
          ORDER BY change_id",
     );
     let change_ids = all_rows
@@ -9547,7 +9547,7 @@ fn test_mvcc_portable_changes_do_not_infer_origin_from_application_table() {
     let db = MvccTestDb::new_with_portable_logical_changes();
     db.conn
         .execute(
-            "CREATE TABLE turso_sync_last_change_id(client_id TEXT PRIMARY KEY, pull_gen INTEGER, change_id INTEGER)",
+            "CREATE TABLE zefirdb_sync_last_change_id(client_id TEXT PRIMARY KEY, pull_gen INTEGER, change_id INTEGER)",
         )
         .unwrap();
     db.conn
@@ -9555,7 +9555,7 @@ fn test_mvcc_portable_changes_do_not_infer_origin_from_application_table() {
         .unwrap();
     db.conn.execute("BEGIN").unwrap();
     db.conn
-        .execute("INSERT INTO turso_sync_last_change_id VALUES ('client-a', 1, 10)")
+        .execute("INSERT INTO zefirdb_sync_last_change_id VALUES ('client-a', 1, 10)")
         .unwrap();
     db.conn
         .execute("INSERT INTO items VALUES (1, 'visible')")
@@ -9568,7 +9568,7 @@ fn test_mvcc_portable_changes_do_not_infer_origin_from_application_table() {
 
     assert!(!bytes_contain(
         &portable_changes,
-        b"turso_sync_last_change_id"
+        b"zefirdb_sync_last_change_id"
     ));
     assert!(txns.iter().all(|txn| !txn.metadata.contains_key("client")));
     assert!(objects.iter().any(|object| object.name == "items"));
@@ -9586,7 +9586,7 @@ fn test_mvcc_portable_changes_mark_internal_only_commits_explicitly() {
     let db = MvccTestDb::new_with_portable_logical_changes();
     db.conn
         .execute(
-            "CREATE TABLE turso_sync_last_change_id(client_id TEXT PRIMARY KEY, change_id INTEGER)",
+            "CREATE TABLE zefirdb_sync_last_change_id(client_id TEXT PRIMARY KEY, change_id INTEGER)",
         )
         .unwrap();
     db.conn
@@ -9603,7 +9603,7 @@ fn test_mvcc_portable_changes_mark_internal_only_commits_explicitly() {
         .execute("DELETE FROM items WHERE payload = 'no-such-row'")
         .unwrap();
     db.conn
-        .execute("INSERT INTO turso_sync_last_change_id VALUES ('client-a', 7)")
+        .execute("INSERT INTO zefirdb_sync_last_change_id VALUES ('client-a', 7)")
         .unwrap();
     db.conn.execute("COMMIT").unwrap();
 
@@ -9619,7 +9619,7 @@ fn test_mvcc_portable_changes_mark_internal_only_commits_explicitly() {
     assert!(internal_only.objects.is_empty());
     assert!(!bytes_contain(
         &portable_changes,
-        b"turso_sync_last_change_id"
+        b"zefirdb_sync_last_change_id"
     ));
 }
 
@@ -9778,7 +9778,7 @@ fn collect_mvcc_log_ops(conn: &Arc<Connection>) -> Vec<LogOpForTesting> {
 #[cfg(feature = "conn_raw_api")]
 #[test]
 fn test_mvcc_portable_changes_are_encrypted_with_log_body() {
-    use turso_core::{CipherMode, EncryptionContext};
+    use zefirdb_core::{CipherMode, EncryptionContext};
 
     let hex_key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
     let db = MvccTestDbNoConn::new_encrypted(hex_key);
@@ -10171,7 +10171,7 @@ fn test_mvcc_passive_replace_then_delete_keeps_table_and_index_consistent() {
 #[test]
 fn test_snapshot_stability_full() {
     use std::time::{Duration, Instant};
-    use turso_core::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+    use zefirdb_core::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
     // Honor RUST_LOG when set; ignored if a subscriber is already installed.
     // NOTE: deliberately NOT using `with_test_writer()` — that routes through
@@ -10265,7 +10265,7 @@ fn test_snapshot_stability_full() {
                         // materializes the transaction and can hit the
                         // checkpoint gate, where BEGIN used to absorb the
                         // Busy.
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             busy = true;
                             break;
                         }
@@ -10337,10 +10337,10 @@ fn test_snapshot_stability_full() {
                         };
                         match conn.execute(&sql) {
                             Ok(_) => {}
-                            Err(LimboError::Constraint(_)) => {}
-                            Err(LimboError::WriteWriteConflict)
-                            | Err(LimboError::Busy)
-                            | Err(LimboError::TxTerminated) => {
+                            Err(ZefirError::Constraint(_)) => {}
+                            Err(ZefirError::WriteWriteConflict)
+                            | Err(ZefirError::Busy)
+                            | Err(ZefirError::TxTerminated) => {
                                 aborted = true;
                                 break 'sp;
                             }
@@ -10530,7 +10530,7 @@ fn test_schema_change_succeeds_while_concurrent_writer_aborts_at_commit() {
     let commit_err = writer
         .execute("COMMIT")
         .expect_err("writer snapshot predates committed schema change");
-    assert!(matches!(commit_err, LimboError::SchemaConflict));
+    assert!(matches!(commit_err, ZefirError::SchemaConflict));
     assert!(
         writer.get_auto_commit(),
         "SchemaConflict should roll back the stale writer transaction"
@@ -10543,7 +10543,7 @@ fn test_schema_change_succeeds_while_concurrent_writer_aborts_at_commit() {
     let rows = get_rows(&verify, "SELECT id, c, extra FROM t");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][1].to_string(), "a");
-    assert!(matches!(&rows[0][2], turso_core::types::Value::Null));
+    assert!(matches!(&rows[0][2], zefirdb_core::types::Value::Null));
 }
 
 #[test]
@@ -10567,7 +10567,7 @@ fn test_create_index_succeeds_while_concurrent_writer_aborts_at_commit() {
     let commit_err = writer
         .execute("COMMIT")
         .expect_err("writer snapshot predates committed schema change");
-    assert!(matches!(commit_err, LimboError::SchemaConflict));
+    assert!(matches!(commit_err, ZefirError::SchemaConflict));
     assert!(writer.get_auto_commit());
 
     let verify = db.connect();
@@ -10778,7 +10778,7 @@ fn test_exclusive_update_conflicts_with_concurrent_delete_without_replacing_mark
     let update_err = exclusive
         .execute("UPDATE t SET text = 'exclusive' WHERE id = 1")
         .expect_err("exclusive writer must not replace another transaction's delete marker");
-    assert!(matches!(update_err, LimboError::WriteWriteConflict));
+    assert!(matches!(update_err, ZefirError::WriteWriteConflict));
     assert!(exclusive.get_auto_commit());
 
     let rows = get_rows(&concurrent, "SELECT * FROM t");
@@ -10820,7 +10820,7 @@ fn test_explicit_delete_conflicts_with_concurrent_delete_without_replacing_marke
     let delete_err = exclusive
         .execute("DELETE FROM t WHERE id = 1")
         .expect_err("exclusive delete must conflict instead of stealing row marker");
-    assert!(matches!(delete_err, LimboError::WriteWriteConflict));
+    assert!(matches!(delete_err, ZefirError::WriteWriteConflict));
     assert!(exclusive.get_auto_commit());
 
     let rows = get_rows(&concurrent, "SELECT * FROM t ORDER BY id");
@@ -10869,7 +10869,7 @@ fn test_delete_of_btree_row_conflicts_with_committed_concurrent_delete() {
     let err = stale
         .execute("DELETE FROM t WHERE id = 1")
         .expect_err("a delete of a row another transaction already deleted must conflict");
-    assert!(matches!(err, LimboError::WriteWriteConflict), "{err:?}");
+    assert!(matches!(err, ZefirError::WriteWriteConflict), "{err:?}");
     assert!(stale.get_auto_commit());
 
     let rows = get_rows(&deleter, "SELECT id FROM t ORDER BY id");
@@ -10910,7 +10910,7 @@ fn test_delete_of_btree_row_conflicts_with_active_concurrent_delete() {
     let err = second
         .execute("DELETE FROM t WHERE id = 1")
         .expect_err("a delete of a row another open transaction deleted must conflict");
-    assert!(matches!(err, LimboError::WriteWriteConflict), "{err:?}");
+    assert!(matches!(err, ZefirError::WriteWriteConflict), "{err:?}");
     assert!(second.get_auto_commit());
 
     first.execute("COMMIT").unwrap();
@@ -10949,7 +10949,7 @@ fn rowid_allocator_lock_released_when_statement_dropped_at_seek_yield() {
         .prepare("INSERT INTO t VALUES (NULL, 'leaker')")
         .unwrap();
     match leak_stmt.step().unwrap() {
-        turso_core::StepResult::Yield => {}
+        zefirdb_core::StepResult::Yield => {}
         other => panic!("expected yield from injected seek_start; got {other:?}"),
     }
 
@@ -10969,8 +10969,8 @@ fn rowid_allocator_lock_released_when_statement_dropped_at_seek_yield() {
             panic!("victim INSERT did not complete within 5s — rowid allocator lock leaked");
         }
         match victim_stmt.step().unwrap() {
-            turso_core::StepResult::Done => break,
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => continue,
+            zefirdb_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => continue,
             other => panic!("unexpected step result on victim INSERT: {other:?}"),
         }
     }
@@ -10991,7 +10991,7 @@ fn exclusive_commit_failure_at_after_remove_tx_strands_exclusive_atom() {
 
     conn_a.set_failure_injector(Some(FixedFailureInjector::new([(
         CommitYieldPoint::AfterRemoveTx.point(),
-        LimboError::TxError("synthetic AfterRemoveTx failure".to_string()),
+        ZefirError::TxError("synthetic AfterRemoveTx failure".to_string()),
     )])));
 
     conn_a
@@ -11052,7 +11052,7 @@ fn dropped_exclusive_commit_releases_locks() {
     {
         let mut commit = conn_a.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at LogRecordPrepared; got {other:?}"),
         }
     }
@@ -11094,7 +11094,7 @@ fn dropped_main_commit_rolls_back_temp_schema_changes() {
     {
         let mut commit = conn.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at LogRecordPrepared; got {other:?}"),
         }
     }
@@ -11134,8 +11134,8 @@ fn busy_from_log_tx_does_not_block_subsequent_commit_without_group_commit() {
 
 fn busy_from_log_tx_does_not_block_subsequent_commit(group_commit: bool) {
     use std::time::Duration;
-    use turso_core::mvcc;
-    use turso_core::mvcc::persistent_storage::DurableStorage;
+    use zefirdb_core::mvcc;
+    use zefirdb_core::mvcc::persistent_storage::DurableStorage;
 
     use super::busy_log_storage::BusyOnLogTxStorage;
 
@@ -11192,7 +11192,7 @@ fn busy_from_log_tx_does_not_block_subsequent_commit(group_commit: bool) {
     let db = Database::open(
         io,
         &path_str,
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .durable_storage(busy_storage.clone() as Arc<dyn DurableStorage>),
     )
     .unwrap();
@@ -11240,14 +11240,14 @@ fn busy_from_log_tx_does_not_block_subsequent_commit(group_commit: bool) {
     drive_to_done_or_timeout(&mut commit_b, 30); // this times out if pager_commit_lock or the group retry set is leaked
 }
 
-/// `on_log_write_complete` may return extra durability work (turso-server waits
+/// `on_log_write_complete` may return extra durability work (zefirdb-server waits
 /// for S3). The logical-log offset must not advance until that completion
 /// finishes.
 #[test]
 fn logical_log_offset_advances_only_after_on_log_write_complete() {
-    use turso_core::mvcc;
-    use turso_core::mvcc::persistent_storage::DurableStorage;
-    use turso_core::{Result, IO};
+    use zefirdb_core::mvcc;
+    use zefirdb_core::mvcc::persistent_storage::DurableStorage;
+    use zefirdb_core::{Result, IO};
 
     #[derive(Debug)]
     struct DeferredOnLogWriteCompleteStorage {
@@ -11275,7 +11275,7 @@ fn logical_log_offset_advances_only_after_on_log_write_complete() {
             self.advances.load(Ordering::Acquire)
         }
     }
-    #[turso_macros::delegate(to = *self.inner)]
+    #[zefirdb_macros::delegate(to = *self.inner)]
     impl DurableStorage for DeferredOnLogWriteCompleteStorage {
         fn on_log_write_complete(&self) -> Result<Completion> {
             if self.arm.swap(false, Ordering::AcqRel) {
@@ -11302,7 +11302,7 @@ fn logical_log_offset_advances_only_after_on_log_write_complete() {
         Database::open(
             io,
             path,
-            turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+            zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
                 .durable_storage(storage.clone() as Arc<dyn DurableStorage>),
         )
         .unwrap()
@@ -11478,7 +11478,7 @@ fn abandoned_exclusive_commit_should_not_block_subsequent_concurrent_writer() {
 
     assert!(matches!(
         conn_a.prepare("COMMIT").unwrap().step().err().unwrap(),
-        LimboError::NoActiveTransaction { .. }
+        ZefirError::NoActiveTransaction { .. }
     ));
 
     conn_b.execute("BEGIN CONCURRENT").unwrap();
@@ -11944,7 +11944,7 @@ fn test_nextval_no_inner_tx_retry_on_concurrent_mvcc() {
     conn_b.execute("BEGIN CONCURRENT").unwrap();
     let b_nextval = conn_b.execute("SELECT nextval('s')");
     assert!(
-        !matches!(b_nextval, Err(LimboError::WriteWriteConflict)),
+        !matches!(b_nextval, Err(ZefirError::WriteWriteConflict)),
         "B's `SELECT nextval('s')` returned WriteWriteConflict against \
          A's parked inner tx. Two concurrent nextvals on a non-CYCLE \
          seq must not share a written row — this is the canary for \
@@ -11955,7 +11955,7 @@ fn test_nextval_no_inner_tx_retry_on_concurrent_mvcc() {
     b_nextval.unwrap();
     let b_commit = conn_b.execute("COMMIT");
     assert!(
-        !matches!(b_commit, Err(LimboError::WriteWriteConflict)),
+        !matches!(b_commit, Err(ZefirError::WriteWriteConflict)),
         "B's COMMIT returned WriteWriteConflict against A's parked \
          inner tx. Same canary as the nextval assertion above — \
          a shared written row exists somewhere on the nextval path."
@@ -11970,7 +11970,7 @@ fn test_nextval_no_inner_tx_retry_on_concurrent_mvcc() {
     let a_finish = next_a.run_collect_rows();
     drop(next_a);
     assert!(
-        !matches!(a_finish, Err(LimboError::WriteWriteConflict)),
+        !matches!(a_finish, Err(ZefirError::WriteWriteConflict)),
         "A's resumed inner-tx commit returned WriteWriteConflict — \
          same canary as B above; the inner tx wrote a row B's commit \
          already touched. See PR #7137."
@@ -12076,7 +12076,7 @@ fn test_sequence_write_conflict_rolls_back_outer_tx_and_rejects_commit() {
 
     let nextval = nextval_conn.execute("SELECT nextval('s')");
     assert!(
-        matches!(nextval, Err(LimboError::WriteWriteConflict)),
+        matches!(nextval, Err(ZefirError::WriteWriteConflict)),
         "conflicting nextval must abort with WriteWriteConflict, got {nextval:?}"
     );
 
@@ -12094,7 +12094,7 @@ fn test_sequence_write_conflict_rolls_back_outer_tx_and_rejects_commit() {
 
     let commit = nextval_conn.execute("COMMIT");
     assert!(
-        matches!(commit, Err(LimboError::NoActiveTransaction { .. })),
+        matches!(commit, Err(ZefirError::NoActiveTransaction { .. })),
         "COMMIT after conflict rollback must report no active transaction, got {commit:?}"
     );
 
@@ -12139,7 +12139,7 @@ fn test_multi_row_autoincrement_insert_atomic_on_sequence_exhaustion() {
         .unwrap();
     setup
         .execute(
-            "SELECT setval('__turso_internal_autoincrement_autoinc', \
+            "SELECT setval('__zefirdb_internal_autoincrement_autoinc', \
              9223372036854775807 - 1)",
         )
         .unwrap();
@@ -12151,7 +12151,7 @@ fn test_multi_row_autoincrement_insert_atomic_on_sequence_exhaustion() {
     // row's table write must be rolled back at the statement level.
     let insert = conn.execute("INSERT INTO autoinc(y) VALUES (1), (2)");
     assert!(
-        matches!(insert, Err(LimboError::DatabaseFull)),
+        matches!(insert, Err(ZefirError::DatabaseFull)),
         "expected DatabaseFull on the second nextval, got {insert:?}"
     );
     conn.execute("COMMIT").unwrap();
@@ -12192,7 +12192,7 @@ fn test_per_statement_atomicity_across_multi_statement_autoincrement_tx() {
     // MAX-1 and MAX, then the third call returns DatabaseFull.
     setup
         .execute(
-            "SELECT setval('__turso_internal_autoincrement_only_id', \
+            "SELECT setval('__zefirdb_internal_autoincrement_only_id', \
              9223372036854775807 - 2)",
         )
         .unwrap();
@@ -12210,7 +12210,7 @@ fn test_per_statement_atomicity_across_multi_statement_autoincrement_tx() {
     // The third statement exhausts the seq mid-flight and must fail.
     let r3 = conn.execute("INSERT INTO only_id DEFAULT VALUES");
     assert!(
-        matches!(r3, Err(LimboError::DatabaseFull)),
+        matches!(r3, Err(ZefirError::DatabaseFull)),
         "third INSERT must exhaust the seq and return DatabaseFull, got {r3:?}"
     );
 
@@ -12347,7 +12347,7 @@ fn test_create_index_exclusive_acquire_rechecks_committed_tx_before_watermark_pu
 
     let result = ddl.execute("CREATE INDEX idx_v ON t(v)");
     assert!(
-        matches!(result, Err(turso_core::LimboError::Busy)),
+        matches!(result, Err(zefirdb_core::ZefirError::Busy)),
         "DDL transaction older than an already-committed writer should return Busy: {result:?}"
     );
     ddl.execute("ROLLBACK").unwrap();
@@ -12399,7 +12399,7 @@ fn test_create_index_exclusive_acquire_after_dropped_commit_returns_busy() {
 
     let result = ddl.execute("CREATE INDEX idx_v ON t(v)");
     assert!(
-        matches!(result, Err(turso_core::LimboError::Busy)),
+        matches!(result, Err(zefirdb_core::ZefirError::Busy)),
         "DDL transaction older than a committed writer should return Busy: {result:?}"
     );
     ddl.execute("ROLLBACK").unwrap();
@@ -12409,7 +12409,7 @@ fn test_create_index_exclusive_acquire_after_dropped_commit_returns_busy() {
     assert_eq!(rows.len(), 1);
 }
 
-/// Contract test for [`turso_core::StepResult::Yield`]: an explicit yield (here an
+/// Contract test for [`zefirdb_core::StepResult::Yield`]: an explicit yield (here an
 /// injected one) must surface as `Yield`, not as `IO` — there are no pending
 /// completions to drive, so the caller can simply step the statement again,
 /// possibly after doing other work first.
@@ -12429,7 +12429,7 @@ fn injected_yield_surfaces_as_step_result_yield() {
     let mut commit = conn.prepare("COMMIT").unwrap();
     let first = commit.step().unwrap();
     assert!(
-        matches!(first, turso_core::StepResult::Yield),
+        matches!(first, zefirdb_core::StepResult::Yield),
         "injected yield must surface as StepResult::Yield, got {first:?}"
     );
     conn.set_yield_injector(None);
@@ -12587,7 +12587,7 @@ fn test_busy_autoincrement_inner_commit_keeps_outer_tx() {
 }
 
 fn step_until_busy_then_release(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     lock_holder: &Arc<Connection>,
 ) -> Result<()> {
     let mut released = false;
@@ -12704,9 +12704,9 @@ fn abandoned_journal_mode_checkpoint_releases_pager_transaction_and_lock() {
     let mut stmt = conn.prepare("PRAGMA journal_mode = 'wal'").unwrap();
     for _ in 0..10_000 {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Yield if injector.is_empty() => break,
-            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield if injector.is_empty() => break,
+            zefirdb_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Yield => {}
             other => {
                 panic!("journal-mode checkpoint completed before pager-commit yield: {other:?}")
             }
@@ -12719,7 +12719,7 @@ fn abandoned_journal_mode_checkpoint_releases_pager_transaction_and_lock() {
 
     let tx_state = conn.get_tx_state();
     assert!(
-        tx_state == turso_core::connection::TransactionState::None,
+        tx_state == zefirdb_core::connection::TransactionState::None,
         "reset left the journal-mode checkpoint's transaction open: {tx_state:?}"
     );
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -12751,9 +12751,9 @@ fn test_bootstrap_rejects_torn_log_header_with_committed_wal() {
     match Database::open_file(io, &db_path, Arc::new(SqliteDialect)) {
         Ok(db) => match db.connect(ConnectOpts::new(SessionRole::Superuser)) {
             Ok(_) => panic!("expected connect to fail with Corrupt"),
-            Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+            Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
         },
-        Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+        Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
     }
     let wal_len = wal_path.metadata().map(|m| m.len()).unwrap_or(0);
     assert!(
@@ -12789,9 +12789,9 @@ fn test_bootstrap_rejects_corrupt_log_header_without_wal() {
     match Database::open_file(io, &db_path, Arc::new(SqliteDialect)) {
         Ok(db) => match db.connect(ConnectOpts::new(SessionRole::Superuser)) {
             Ok(_) => panic!("expected connect to fail with Corrupt"),
-            Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+            Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
         },
-        Err(err) => assert!(matches!(err, LimboError::Corrupt(_))),
+        Err(err) => assert!(matches!(err, ZefirError::Corrupt(_))),
     }
 }
 
@@ -13018,7 +13018,7 @@ fn test_meta_recovery_case_12_replay_gate_skips_at_or_below_metadata_boundary() 
 
     let meta = get_rows(
         &conn,
-        "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+        "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
     );
     assert_eq!(meta.len(), 1);
     assert_eq!(meta[0][0].as_int().unwrap() as u64, boundary);
@@ -13203,7 +13203,7 @@ fn test_create_index_exclusive_acquire_rechecks_committed_tx_after_cas() {
         .take()
         .expect("writer COMMIT should pause before publishing last_committed_tx_ts");
     assert!(
-        matches!(result, Err(turso_core::LimboError::Busy)),
+        matches!(result, Err(zefirdb_core::ZefirError::Busy)),
         "DDL transaction older than an already-committed writer should return Busy: {result:?}"
     );
     assert!(!mvcc_store.is_exclusive_tx(&ddl_tx_id));
@@ -13256,7 +13256,7 @@ fn dropped_main_commit_rolls_back_attached_mvcc_txs() {
     {
         let mut commit = conn.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at LogRecordPrepared; got {other:?}"),
         }
     }
@@ -13314,7 +13314,7 @@ fn dropped_attached_commit_releases_attached_read_lock() {
     {
         let mut commit = conn.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at attached LogRecordPrepared; got {other:?}"),
         }
     }
@@ -13382,7 +13382,7 @@ fn dropped_attached_commit_rolls_back_remaining_attached_mvcc_txs() {
     {
         let mut commit = conn.prepare("COMMIT").unwrap();
         match commit.step().unwrap() {
-            turso_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Yield => {}
             other => panic!("expected yield at attached LogRecordPrepared; got {other:?}"),
         }
     }
@@ -13415,11 +13415,11 @@ fn dropped_attached_commit_rolls_back_remaining_attached_mvcc_txs() {
 }
 
 fn drive_attach(conn: &Arc<Connection>, path: &str, alias: &str) {
-    let mut state = turso_core::attach::AttachDatabaseState::default();
+    let mut state = zefirdb_core::attach::AttachDatabaseState::default();
     loop {
         match conn.attach_database(path, alias, &mut state).unwrap() {
-            turso_core::IOResult::Done(()) => return,
-            turso_core::IOResult::IO(io) => io.wait(conn.db.io.as_ref()).unwrap(),
+            zefirdb_core::IOResult::Done(()) => return,
+            zefirdb_core::IOResult::IO(io) => io.wait(conn.db.io.as_ref()).unwrap(),
         }
     }
 }
@@ -13474,7 +13474,7 @@ fn test_mvcc_encrypted_log_recovery_and_wrong_key() {
 
     // --- Restart with wrong key: should fail ---
     let wrong_key = "ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
-    db.set_encryption(Some(turso_core::EncryptionOpts {
+    db.set_encryption(Some(zefirdb_core::EncryptionOpts {
         cipher: "aes256gcm".to_string(),
         hexkey: wrong_key.to_string(),
     }));
@@ -13500,7 +13500,7 @@ fn test_encrypted_recovery_large_payload_multi_chunk() {
 
     let log_path = std::path::PathBuf::from(db.path()).with_extension("db-log");
     assert!(log_path.exists(), "db-log should exist before restart");
-    assert_log_payloads_decrypt(&log_path, hex_key, turso_core::CipherMode::Aes256Gcm);
+    assert_log_payloads_decrypt(&log_path, hex_key, zefirdb_core::CipherMode::Aes256Gcm);
 
     db.restart();
     let conn = db.connect();
@@ -13545,8 +13545,8 @@ fn test_encrypted_recovery_corrupted_later_chunk_keeps_checkpointed_prefix() {
         "expected multi-chunk encrypted recovery tail"
     );
 
-    let enc_ctx = turso_core::EncryptionContext::new(
-        turso_core::CipherMode::Aes256Gcm,
+    let enc_ctx = zefirdb_core::EncryptionContext::new(
+        zefirdb_core::CipherMode::Aes256Gcm,
         &EncryptionKey::from_hex_string(hex_key).unwrap(),
         4096,
     )
@@ -13583,7 +13583,7 @@ fn test_encrypted_recovery_checkpoint_then_more_writes() {
 
     let log_path = std::path::PathBuf::from(db.path()).with_extension("db-log");
     assert!(log_path.exists(), "db-log file should exist before restart");
-    assert_log_payloads_decrypt(&log_path, hex_key, turso_core::CipherMode::Aes256Gcm);
+    assert_log_payloads_decrypt(&log_path, hex_key, zefirdb_core::CipherMode::Aes256Gcm);
 
     db.restart();
     let conn = db.connect();
@@ -13613,7 +13613,7 @@ fn test_encrypted_recovery_multiple_restart_cycles() {
     }
 
     assert!(log_path.exists(), "db-log file should exist after cycle 1");
-    assert_log_payloads_decrypt(&log_path, hex_key, turso_core::CipherMode::Aes256Gcm);
+    assert_log_payloads_decrypt(&log_path, hex_key, zefirdb_core::CipherMode::Aes256Gcm);
     db.restart();
 
     // Cycle 2: insert more rows
@@ -13658,7 +13658,7 @@ fn test_encrypted_recovery_corrupted_ciphertext() {
         log_path.exists(),
         "db-log file should exist before corruption"
     );
-    assert_log_payloads_decrypt(&log_path, hex_key, turso_core::CipherMode::Aes256Gcm);
+    assert_log_payloads_decrypt(&log_path, hex_key, zefirdb_core::CipherMode::Aes256Gcm);
 
     // Corrupt the portable_changes of the second (non-checkpointed) frame in the log file.
     // The log header is 56 bytes, then the TX header is 24 bytes. Flip a byte
@@ -13690,9 +13690,9 @@ fn test_encrypted_recovery_corrupted_ciphertext() {
 fn assert_log_payloads_decrypt(
     log_path: &std::path::Path,
     hex_key: &str,
-    cipher: turso_core::CipherMode,
+    cipher: zefirdb_core::CipherMode,
 ) {
-    use turso_core::EncryptionContext;
+    use zefirdb_core::EncryptionContext;
 
     let log_bytes = std::fs::read(log_path).expect("db-log file should exist");
     assert!(
@@ -14080,18 +14080,18 @@ fn statements_of_a_connection_wait_for_its_yielded_commit() {
         ] {
             let result = conn.execute(sql);
             assert!(
-                matches!(result, Err(LimboError::StatementsInProgress(_))),
+                matches!(result, Err(ZefirError::StatementsInProgress(_))),
                 "{sql} during a COMMIT paused at {point:?} returned {result:?}"
             );
         }
         let result = started_select.step();
         assert!(
-            matches!(result, Err(LimboError::StatementsInProgress(_))),
+            matches!(result, Err(ZefirError::StatementsInProgress(_))),
             "a SELECT started before a COMMIT paused at {point:?} returned {result:?}"
         );
         let result = conn.close();
         assert!(
-            matches!(result, Err(LimboError::StatementsInProgress(_))),
+            matches!(result, Err(ZefirError::StatementsInProgress(_))),
             "close() during a COMMIT paused at {point:?} returned {result:?}"
         );
         // Another connection still reads. It sees the rows of the committing
@@ -14159,7 +14159,7 @@ fn statements_of_a_connection_run_after_its_commit_is_dropped_or_fails() {
     conn.execute("INSERT INTO t VALUES (2)").unwrap();
     conn.set_failure_injector(Some(FixedFailureInjector::new([(
         CommitYieldPoint::AfterRemoveTx.point(),
-        LimboError::TxError("synthetic commit failure".to_string()),
+        ZefirError::TxError("synthetic commit failure".to_string()),
     )])));
     let mut failed_commit = conn.prepare("COMMIT").unwrap();
     assert!(failed_commit.run_ignore_rows().is_err());
@@ -14206,7 +14206,7 @@ fn statements_of_a_connection_wait_for_a_yielded_nextval_commit() {
     ] {
         let result = conn.execute(sql);
         assert!(
-            matches!(result, Err(LimboError::StatementsInProgress(_))),
+            matches!(result, Err(ZefirError::StatementsInProgress(_))),
             "{sql} during a paused nextval() commit returned {result:?}"
         );
     }
@@ -14289,7 +14289,7 @@ fn statements_of_a_connection_wait_for_the_auto_checkpoint_of_its_commit() {
             ] {
                 let result = conn.execute(&sql);
                 assert!(
-                    matches!(result, Err(LimboError::StatementsInProgress(_))),
+                    matches!(result, Err(ZefirError::StatementsInProgress(_))),
                     "{sql} during a COMMIT paused at {point:?} (attached: {with_attached}) returned {result:?}"
                 );
             }

@@ -2,7 +2,7 @@
 
 # Every integer sorts before every text value, so `rowid <= <text>` is true
 # for all rows and the seek turns into "jump to the last row". On an empty
-# table there is no last row, but Turso reported the seek as found anyway and
+# table there is no last row, but ZefirDB reported the seek as found anyway and
 # the scan emitted one garbage row.
 
 @cross-check-integrity

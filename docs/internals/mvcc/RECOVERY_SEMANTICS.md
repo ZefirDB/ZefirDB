@@ -1,7 +1,7 @@
 # MVCC Recovery and Checkpoint Semantics
 
 This document describes the MVCC recovery and checkpoint behavior as implemented in
-`core/mvcc/database/mod.rs` and `core/mvcc/database/checkpoint.rs`.
+`crates/zefirdb-core/mvcc/database/mod.rs` and `crates/zefirdb-core/mvcc/database/checkpoint.rs`.
 
 The checkpoint model is stop-the-world (blocking checkpoint lock).
 
@@ -11,14 +11,14 @@ Startup decisions use four durable artifacts:
 - Main database file (`.db`)
 - WAL file (`.db-wal`)
 - MVCC logical log (`.db-log`)
-- MVCC metadata table row: `__turso_internal_mvcc_meta(k='persistent_tx_ts_max')`
+- MVCC metadata table row: `__zefirdb_internal_mvcc_meta(k='persistent_tx_ts_max')`
 
 The logical-log header (56 bytes) contains format metadata and a CRC chain seed:
 magic, version, flags, hdr_len, salt (u64), reserved, hdr_crc32c.
 The salt is regenerated on each log truncation; frame CRCs are chained
 (`crc32c_append(prev_frame_crc, data)`) with the initial seed derived from the salt.
 
-`persistent_tx_ts_max` in `__turso_internal_mvcc_meta`is the durable replay boundary, stored inside the main database file/WAL.
+`persistent_tx_ts_max` in `__zefirdb_internal_mvcc_meta`is the durable replay boundary, stored inside the main database file/WAL.
 Recovery replays logical-log frames only when `commit_ts > persistent_tx_ts_max`.
 
 ## Bootstrap Order
@@ -120,4 +120,4 @@ Key tests in `tests/integration/mvcc/`:
 - `test_meta_checkpoint_case_10_metadata_upsert_is_atomic_with_pager_commit`
 - `test_meta_checkpoint_case_11_auto_checkpoint_failure_after_commit_remains_recoverable`
 
-Logical-log corruption and torn-tail tests are in `core/mvcc/persistent_storage/logical_log.rs`.
+Logical-log corruption and torn-tail tests are in `crates/zefirdb-core/mvcc/persistent_storage/logical_log.rs`.

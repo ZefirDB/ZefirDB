@@ -1,12 +1,12 @@
-# Testing in Turso
+# Testing in ZefirDB
 
-Turso supports a comprehensive testing system to ensure correctness, performance, and compatibility with SQLite.
+ZefirDB supports a comprehensive testing system to ensure correctness, performance, and compatibility with SQLite.
 
 ## 1. Compatibility Tests
 
 The `make test` target is the main entry point. It needs [uv](../CONTRIBUTING.md#prerequisites) to be installed, because it uses `uv sync` and `uv run` to install and run the Python test packages. You can install uv with `brew install uv` or `pipx install uv`.
 
-Most compatibility tests live in the testing/ directory and are written in SQLite’s TCL test format. These tests ensure that Turso matches SQLite’s behavior exactly. The database used during these tests is located at testing/testing.db, which includes the following schema:
+Most compatibility tests live in the testing/ directory and are written in SQLite’s TCL test format. These tests ensure that ZefirDB matches SQLite’s behavior exactly. The database used during these tests is located at testing/testing.db, which includes the following schema:
 
 ```sql
 CREATE TABLE users (
@@ -35,15 +35,15 @@ You can freely write queries against these tables during compatibility testing.
 
 For cases where output or behavior differs intentionally from SQLite (e.g. due to new features or limitations), tests should be placed in the testing/cli_tests/ directory and written in Python.
 
-These tests use the TestTursoShell class:
+These tests use the TestZefirShell class:
 
 ```python
-from cli_tests.common import TestTursoShell
+from cli_tests.common import TestZefirShell
 
 def test_uuid():
-    limbo = TestTursoShell()
-    limbo.run_test_fn("SELECT uuid4_str();", lambda res: len(res) == 36)
-    limbo.quit()
+    zefirdb = TestZefirShell()
+    zefirdb.run_test_fn("SELECT uuid4_str();", lambda res: len(res) == 36)
+    zefirdb.quit()
 ```
 
 You can use run_test, run_test_fn, or run_debug to interact with the shell and validate results. 
@@ -55,7 +55,7 @@ Use these Python-based tests for validating:
 
   - Shell commands and .dot interactions
 
-  - Turso-specific extensions in `testing/cli_tests/extensions.py`
+  - ZefirDB-specific extensions in `testing/cli_tests/extensions.py`
 
   - Any known divergence from SQLite behavior
 
@@ -64,17 +64,17 @@ Use these Python-based tests for validating:
 If you wish to trace internal events during test execution, you can set the RUST_LOG environment variable before running the test. For example:
 
 ```bash
-RUST_LOG=none,turso_core=trace make test
+RUST_LOG=none,zefirdb_core=trace make test
 ```
 
-This will enable trace-level logs for the turso_core crate and disable logs elsewhere. Logging all internal traces to the `testing/test.log` file. 
+This will enable trace-level logs for the zefirdb_core crate and disable logs elsewhere. Logging all internal traces to the `testing/test.log` file. 
 
 **Note:** trace logs can be very verbose—it's not uncommon for a single test run to generate megabytes of logs.
 
 
 ## Deterministic Simulation Testing (DST):
 
-The Turso simulator uses randomized deterministic simulations to test Turso database behaviors.
+The ZefirDB simulator uses randomized deterministic simulations to test ZefirDB database behaviors.
 
 Each simulation begins with a random configurations:
 
@@ -109,15 +109,15 @@ breaking the property invariants to reach more diverse states and respect the co
 To run the simulator, you can use the following command:
 
 ```bash
-RUST_LOG=limbo_sim=debug cargo run --bin limbo_sim
+RUST_LOG=zefirdb_sim=debug cargo run --bin zefirdb_sim
 ```
 
 The simulator CLI has a few configuration options that you can explore via `--help` flag.
 
 ```txt
-The Turso deterministic simulator
+The ZefirDB deterministic simulator
 
-Usage: limbo_sim [OPTIONS]
+Usage: zefirdb_sim [OPTIONS]
 
 Options:
   -s, --seed <SEED>                    set seed for reproducible runs
@@ -127,7 +127,7 @@ Options:
   -t, --maximum-time <MAXIMUM_TIME>    change the maximum time of the simulation(in seconds) [default: 3600]
   -l, --load <LOAD>                    load plan from the bug base
   -w, --watch                          enable watch mode that reruns the simulation on file changes
-      --differential                   run differential testing between sqlite and Turso
+      --differential                   run differential testing between sqlite and ZefirDB
   -h, --help                           Print help
   -V, --version                        Print version
 ```

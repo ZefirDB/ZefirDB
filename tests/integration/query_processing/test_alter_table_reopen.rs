@@ -23,7 +23,7 @@ fn test_alter_table_drop_column_preserves_autoincrement_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +41,7 @@ fn test_alter_table_drop_column_preserves_autoincrement_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let schema: Vec<(i64,)> =
             conn.exec_rows("SELECT sql LIKE '%AUTOINCREMENT%' FROM sqlite_schema WHERE name = 't'");
@@ -83,7 +83,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_reopen() {
     // Session 1: create table with table-level UNIQUE, add column, close
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE events (
                 id TEXT,
@@ -102,7 +102,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_reopen() {
     // Session 2: reopen must not panic; UNIQUE(stream_id, version) must still be enforced
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("INSERT INTO events VALUES('e1', 's1', 1, 'x')")
             .unwrap();
@@ -129,7 +129,7 @@ fn test_alter_table_add_column_preserves_multiple_unique_constraints_reopen() {
     // Session 1: create table with two table-level UNIQUEs, add column, close
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t (
                 a TEXT,
@@ -147,7 +147,7 @@ fn test_alter_table_add_column_preserves_multiple_unique_constraints_reopen() {
     // Session 2: reopen must not panic; both UNIQUEs must still be enforced
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("INSERT INTO t VALUES('x', 1, 'c1', 'd1')")
             .unwrap();
@@ -187,7 +187,7 @@ fn test_alter_add_generated_column_survives_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(a)").unwrap();
         conn.execute("INSERT INTO t VALUES (5)").unwrap();
         conn.execute("ALTER TABLE t ADD COLUMN b AS (a)").unwrap();
@@ -199,7 +199,7 @@ fn test_alter_add_generated_column_survives_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         let rows: Vec<(i64, i64)> = conn.exec_rows("SELECT a, b FROM t");
         assert_eq!(rows, vec![(5, 5)]);
         conn.close().unwrap();
@@ -217,7 +217,7 @@ fn test_alter_table_keeps_foreign_key_placement_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE p(a PRIMARY KEY)").unwrap();
         conn.execute(
             "CREATE TABLE c(a REFERENCES p(a), b REFERENCES p(a), x, y,
@@ -230,7 +230,7 @@ fn test_alter_table_keeps_foreign_key_placement_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("ALTER TABLE c DROP COLUMN b").unwrap();
         let err = conn.execute("ALTER TABLE c DROP COLUMN x").unwrap_err();
         assert_that!(err.to_string()).contains("unknown column \"x\" in foreign key definition");
@@ -255,7 +255,7 @@ fn test_alter_table_foreign_keys_match_reopen() {
 
     let before: Vec<ForeignKeyRow> = {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         for sql in [
             "CREATE TABLE p(id INTEGER PRIMARY KEY)",
@@ -275,7 +275,7 @@ fn test_alter_table_foreign_keys_match_reopen() {
     };
 
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let after: Vec<ForeignKeyRow> = conn.exec_rows(foreign_key_list);
     assert_eq!(before, after);
     // As in SQLite, the key declared last gets id 0.
@@ -305,7 +305,7 @@ fn test_alter_table_add_column_preserves_collation_on_reopen() {
     // Session 1: create table with collate nocase column, insert value, then add another column
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE tbl (col1 TEXT COLLATE NOCASE)")
             .unwrap();
         conn.execute("INSERT INTO tbl VALUES ('ABC')").unwrap();
@@ -317,7 +317,7 @@ fn test_alter_table_add_column_preserves_collation_on_reopen() {
     // Session 2: reopen connection and check if collation property still holds
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let col_schema: Vec<(String,)> =
             conn.exec_rows("SELECT sql FROM sqlite_schema WHERE name = 'tbl'");
@@ -340,7 +340,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_collation_on_reopen()
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t1 (a, UNIQUE (a COLLATE NOCASE))")
             .unwrap();
         conn.execute("INSERT INTO t1 VALUES ('a')").unwrap();
@@ -350,7 +350,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_collation_on_reopen()
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         assert_that!(conn.execute("INSERT INTO t1 VALUES ('A', 1)"))
             .is_err()
             .err()
@@ -369,7 +369,7 @@ fn test_alter_table_add_column_preserves_primary_key_constraint_collation_on_reo
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t1 (a, PRIMARY KEY (a COLLATE NOCASE))")
             .unwrap();
         conn.execute("INSERT INTO t1 VALUES ('a')").unwrap();
@@ -379,7 +379,7 @@ fn test_alter_table_add_column_preserves_primary_key_constraint_collation_on_reo
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         assert_that!(conn.execute("INSERT INTO t1 VALUES ('A', 1)"))
             .is_err()
             .err()
@@ -396,7 +396,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_desc_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t1 (a, UNIQUE (a DESC))")
             .unwrap();
         conn.execute("INSERT INTO t1 VALUES ('x'), ('y'), ('z')")
@@ -407,7 +407,7 @@ fn test_alter_table_add_column_preserves_unique_constraint_desc_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         assert_that!(conn.execute("INSERT INTO t1 VALUES ('x', 1)"))
             .is_err()
             .err()
@@ -427,7 +427,7 @@ fn test_alter_table_keeps_type_names_as_written_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute(
             "CREATE TABLE t (z, e [x] INT, d \"a\"\"b\" INT, b \"BLOB\" INTEGER, a BLOB/*INT*/REAL, g \"\")",
         )
@@ -440,7 +440,7 @@ fn test_alter_table_keeps_type_names_as_written_on_reopen() {
 
     {
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let schema: Vec<(String,)> =
             conn.exec_rows("SELECT sql FROM sqlite_schema WHERE name = 't'");
@@ -473,7 +473,7 @@ fn test_alter_table_keeps_type_names_as_written_on_reopen() {
     }
 }
 
-/// Older Turso versions kept the quotes in `a "INTEGER" PRIMARY KEY`, so the
+/// Older ZefirDB versions kept the quotes in `a "INTEGER" PRIMARY KEY`, so the
 /// column was not a rowid alias and the table got an automatic index for the
 /// primary key. Such a database must still open, and `a` must keep its stored
 /// values instead of reading the rowid.
@@ -502,7 +502,7 @@ fn test_quoted_integer_primary_key_with_automatic_index_reopen() {
         drop(sqlite);
 
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let rows: Vec<(i64, i64, String)> = conn.exec_rows("SELECT rowid, a, b FROM t ORDER BY a");
         assert_eq!(rows, vec![(1, 10, "x".into()), (2, 20, "y".into())]);
@@ -519,7 +519,7 @@ fn test_quoted_integer_primary_key_with_automatic_index_reopen() {
         drop(db);
 
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         let rows: Vec<(i64, i64, String)> = conn.exec_rows("SELECT rowid, a, b FROM t ORDER BY a");
         assert_eq!(
@@ -572,18 +572,18 @@ fn test_drop_column_names_the_view_of_sqlite_after_reopen() {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute(setup).unwrap();
             conn.close().unwrap();
         }
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         let error = conn.execute(drop_column).unwrap_err().to_string();
         assert!(
             error
                 .to_ascii_lowercase()
                 .contains(&format!("view {view}:")),
-            "{setup}: turso: {error}, sqlite: {sqlite_error}"
+            "{setup}: zefirdb: {error}, sqlite: {sqlite_error}"
         );
         conn.close().unwrap();
     }

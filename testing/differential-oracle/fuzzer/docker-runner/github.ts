@@ -40,8 +40,8 @@ export class GithubClient {
   /* This is the unique installation id of the app into the organization. */
   GITHUB_APP_INSTALLATION_ID: number;
   GITHUB_REPO: string;
-  GITHUB_ORG: string = "tursodatabase";
-  GITHUB_REPO_NAME: string = "limbo";
+  GITHUB_ORG: string = "ZefirDB";
+  GITHUB_REPO_NAME: string = "zefirdb";
   mode: 'real' | 'dry-run';
   app: App | null;
   initialized: boolean = false;
@@ -68,7 +68,7 @@ export class GithubClient {
       repo: this.GITHUB_REPO_NAME,
       state: 'open',
       labels: 'differential_fuzzer',
-      creator: 'app/turso-github-handyman',
+      creator: 'app/zefirdb-github-handyman',
     });
     return issues.data.map((issue) => ({ title: issue.title, number: issue.number }));
   }

@@ -1,5 +1,5 @@
 use regex::Regex;
-use turso_ext::{register_extension, scalar, Value, ValueType};
+use zefirdb_ext::{register_extension, scalar, Value, ValueType};
 
 register_extension! {
     scalars: { regexp, regexp_like, regexp_substr, regexp_replace, regexp_capture }
@@ -138,8 +138,8 @@ mod tests {
             usize,
             i32,
             *const Value,
-            Option<turso_ext::ContextDestructor>,
-            Option<turso_ext::ValueDestructor>,
+            Option<zefirdb_ext::ContextDestructor>,
+            Option<zefirdb_ext::ValueDestructor>,
         ) -> Value,
         args: &[Value],
     ) -> Value {
@@ -156,8 +156,8 @@ mod tests {
             usize,
             i32,
             *const Value,
-            Option<turso_ext::ContextDestructor>,
-            Option<turso_ext::ValueDestructor>,
+            Option<zefirdb_ext::ContextDestructor>,
+            Option<zefirdb_ext::ValueDestructor>,
         ) -> Value,
     ) {
         for argc in [0usize, 1, 3] {

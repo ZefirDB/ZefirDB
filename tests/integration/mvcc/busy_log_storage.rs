@@ -3,12 +3,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use turso_core::mvcc::database::LogRecord;
-use turso_core::mvcc::persistent_storage::logical_log::OnSerializationComplete;
-use turso_core::mvcc::persistent_storage::DurableStorage;
-use turso_core::{Completion, LimboError, Result};
+use zefirdb_core::mvcc::database::LogRecord;
+use zefirdb_core::mvcc::persistent_storage::logical_log::OnSerializationComplete;
+use zefirdb_core::mvcc::persistent_storage::DurableStorage;
+use zefirdb_core::{Completion, Result, ZefirError};
 
-/// Fails the next `log_tx` with [`LimboError::Busy`].
+/// Fails the next `log_tx` with [`ZefirError::Busy`].
 ///
 /// `arm_before_busy` runs its hook after the call has started and before
 /// the error returns, so a test can drop another statement while this
@@ -44,7 +44,7 @@ impl BusyOnLogTxStorage {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl DurableStorage for BusyOnLogTxStorage {
     fn log_tx(
         &self,
@@ -59,7 +59,7 @@ impl DurableStorage for BusyOnLogTxStorage {
             if let Some(hook) = hook {
                 hook();
             }
-            return Err(LimboError::Busy);
+            return Err(ZefirError::Busy);
         }
         self.inner.log_tx(record, on_serialization_complete)
     }

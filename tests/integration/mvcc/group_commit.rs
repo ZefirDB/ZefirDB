@@ -4,33 +4,33 @@ use crate::mvcc::SqliteDialect;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
-use turso_core::io::{FileId, FileSyncType};
-use turso_core::mvcc::database::CommitYieldPoint;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::security::roles::SessionRole;
-use turso_core::{
-    Buffer, Clock, Completion, ConnectOpts, Connection, Database, File, LimboError, MemoryIO,
-    OpenFlags, Result, Statement, StepResult, SyncMode, Value, IO,
+use zefirdb_core::io::{FileId, FileSyncType};
+use zefirdb_core::mvcc::database::CommitYieldPoint;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::{
+    Buffer, Clock, Completion, ConnectOpts, Connection, Database, File, MemoryIO, OpenFlags,
+    Result, Statement, StepResult, SyncMode, Value, ZefirError, IO,
 };
 
 fn pragma_int(conn: &Arc<Connection>, query: &str) -> i64 {
     let rows = get_rows(conn, query);
     assert_eq!(rows.len(), 1, "{query} returned {rows:?}");
     match rows[0][0] {
-        Value::Numeric(turso_core::Numeric::Integer(n)) => n,
+        Value::Numeric(zefirdb_core::Numeric::Integer(n)) => n,
         ref other => panic!("{query} returned {other:?}"),
     }
 }
 
-fn exec_retry(conn: &Arc<Connection>, sql: &str) -> Result<(), LimboError> {
+fn exec_retry(conn: &Arc<Connection>, sql: &str) -> Result<(), ZefirError> {
     for _ in 0..100_000 {
         match conn.execute(sql) {
             Ok(()) => return Ok(()),
-            Err(LimboError::Busy) => std::thread::yield_now(),
+            Err(ZefirError::Busy) => std::thread::yield_now(),
             Err(err) => return Err(err),
         }
     }
-    Err(LimboError::Busy)
+    Err(ZefirError::Busy)
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn group_commit_pragma_is_store_wide() {
 
 #[test]
 fn group_commit_pragma_needs_mvcc() {
-    let io = Arc::new(turso_core::io::MemoryIO::new());
+    let io = Arc::new(zefirdb_core::io::MemoryIO::new());
     let db = Database::open_file(io, ":memory:", Arc::new(SqliteDialect)).unwrap();
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -190,7 +190,7 @@ fn batched_records_survive_a_restart() {
     );
 }
 
-fn step_until_yield_or_done(stmt: &mut turso_core::Statement) -> StepResult {
+fn step_until_yield_or_done(stmt: &mut zefirdb_core::Statement) -> StepResult {
     for _ in 0..10_000 {
         match stmt.step().unwrap() {
             StepResult::IO => continue,
@@ -613,7 +613,7 @@ fn dropped_waiter_after_log_tx_still_commits() {
     );
     let result = ddl.execute("CREATE INDEX idx_v ON t(v)");
     assert!(
-        matches!(result, Err(LimboError::Busy)),
+        matches!(result, Err(ZefirError::Busy)),
         "transaction older than the dropped waiter's commit should get Busy: {result:?}"
     );
     ddl.execute("ROLLBACK").unwrap();
@@ -645,8 +645,8 @@ fn step_until_done(stmt: &mut Statement) {
 #[test]
 fn failed_log_tx_for_dropped_waiter_does_not_stall_later_commits() {
     use std::sync::Mutex;
-    use turso_core::mvcc::persistent_storage::DurableStorage;
-    use turso_core::{DatabaseOpts, OpenFlags, OpenOptions, IO};
+    use zefirdb_core::mvcc::persistent_storage::DurableStorage;
+    use zefirdb_core::{DatabaseOpts, OpenFlags, OpenOptions, IO};
 
     use super::busy_log_storage::BusyOnLogTxStorage;
 
@@ -656,7 +656,7 @@ fn failed_log_tx_for_dropped_waiter_does_not_stall_later_commits() {
         .join(format!("test_{}.db", rand::random::<u64>()));
     let path_str = path.to_str().unwrap().to_string();
     {
-        let io: Arc<dyn IO> = Arc::new(turso_core::io::PlatformIO::new().unwrap());
+        let io: Arc<dyn IO> = Arc::new(zefirdb_core::io::PlatformIO::new().unwrap());
         let db = Database::open_file_with_flags(
             io,
             &path_str,
@@ -674,12 +674,12 @@ fn failed_log_tx_for_dropped_waiter_does_not_stall_later_commits() {
     }
 
     let log_path = path.with_extension("db-log");
-    let io: Arc<dyn IO> = Arc::new(turso_core::io::PlatformIO::new().unwrap());
+    let io: Arc<dyn IO> = Arc::new(zefirdb_core::io::PlatformIO::new().unwrap());
     let log_file = io
         .open_file(log_path.to_str().unwrap(), OpenFlags::default(), false)
         .unwrap();
     let inner: Arc<dyn DurableStorage> = Arc::new(
-        turso_core::mvcc::persistent_storage::Storage::new(log_file, io.clone(), None),
+        zefirdb_core::mvcc::persistent_storage::Storage::new(log_file, io.clone(), None),
     );
     let storage = BusyOnLogTxStorage::new(inner);
     let db = Database::open(
@@ -832,7 +832,7 @@ struct SyncCountingIo {
     syncs: Arc<AtomicUsize>,
 }
 
-#[turso_macros::delegate(to = self.inner)]
+#[zefirdb_macros::delegate(to = self.inner)]
 impl Clock for SyncCountingIo {}
 
 impl IO for SyncCountingIo {

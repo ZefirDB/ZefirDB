@@ -2,9 +2,9 @@
 name = "sqltest-sqlite"
 version = "0.1.0"
 edition = "2024"
-description = "SQL test runner for the SQLite frontend of Turso"
-license = "MIT"
-repository = "https://github.com/tursodatabase/turso"
+description = "SQL test runner for the SQLite frontend of ZefirDB"
+license = "Apache-2.0 AND MIT"
+repository = "https://github.com/ZefirDB/ZefirDB"
 
 [lib]
 path = "src/lib.rs"
@@ -26,9 +26,9 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 # `test_helper` exposes test-only SQL functions (e.g. test_nondet_counter)
 # that the sqltests use to observe planner behavior.
-turso = { workspace = true, features = ["test_helper"] }
-turso_ast = { workspace = true }
-turso_parser = { workspace = true }
+zefirdb = { workspace = true, features = ["test_helper"] }
+zefirdb_ast = { workspace = true }
+zefirdb_parser = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = "1"

@@ -3,7 +3,7 @@
 # An aggregate in HAVING cannot reference a result column alias that is itself
 # an aggregate. SQLite checks the FILTER clause and the ORDER BY expressions of
 # the aggregate too, not only its arguments, and reports
-# "misuse of aliased aggregate". Turso used to check only the arguments and
+# "misuse of aliased aggregate". ZefirDB used to check only the arguments and
 # reported a different error.
 
 test aliased-aggregate-in-count-star-filter-is-an-error {

@@ -43,18 +43,18 @@ def _cargo_target_dir() -> Path | None:
     return Path(out.stdout.strip())
 
 
-def find_tursodb() -> Path:
-    """Find tursodb binary."""
+def find_zefirdb() -> Path:
+    """Find zefirdb binary."""
     # Try common locations
     locations = []
     target_dir = _cargo_target_dir()
     if target_dir is not None:
-        locations.append(target_dir / "debug" / "tursodb")
-        locations.append(target_dir / "release" / "tursodb")
+        locations.append(target_dir / "debug" / "zefirdb")
+        locations.append(target_dir / "release" / "zefirdb")
     locations += [
-        Path.home() / "work/limbo-main/target/debug/tursodb",
-        Path.home() / "work/limbo-main/target/release/tursodb",
-        Path("/usr/local/bin/tursodb"),
+        Path.home() / "work/zefirdb-main/target/debug/zefirdb",
+        Path.home() / "work/zefirdb-main/target/release/zefirdb",
+        Path("/usr/local/bin/zefirdb"),
     ]
 
     for loc in locations:
@@ -62,18 +62,18 @@ def find_tursodb() -> Path:
             return loc
 
     raise FileNotFoundError(
-        "tursodb binary not found. Please build it or specify path with --tursodb-path"
+        "zefirdb binary not found. Please build it or specify path with --zefirdb-path"
     )
 
 
-def collect_from_paths(paths: list, db: Database, tursodb_path: Path, verbose: bool = False):
+def collect_from_paths(paths: list, db: Database, zefirdb_path: Path, verbose: bool = False):
     """
     Collect crashes from multiple paths.
 
     Args:
         paths: List of paths to scan
         db: Database instance
-        tursodb_path: Path to tursodb binary
+        zefirdb_path: Path to zefirdb binary
         verbose: Enable verbose logging
     """
     logger = logging.getLogger(__name__)
@@ -117,11 +117,11 @@ def collect_from_paths(paths: list, db: Database, tursodb_path: Path, verbose: b
 
     # Test crashes
     logger.info(f"\n{'=' * 60}")
-    logger.info("Testing crashes against tursodb and SQLite")
+    logger.info("Testing crashes against zefirdb and SQLite")
     logger.info(f"{'=' * 60}")
 
     try:
-        test_stats = test_crashes(db, tursodb_path, timeout=5)
+        test_stats = test_crashes(db, zefirdb_path, timeout=5)
         logger.info(f"Test stats: {test_stats}")
     except Exception as e:
         logger.error(f"Error testing crashes: {e}", exc_info=verbose)
@@ -181,7 +181,7 @@ Examples:
   %(prog)s --scan /tmp/sqlright_test
 
   # Collect from historical results
-  %(prog)s --scan ~/work/limbo-main/testing/sqlright/results/run_*
+  %(prog)s --scan ~/work/zefirdb-main/testing/sqlright/results/run_*
 
   # Collect from all known locations
   %(prog)s --all
@@ -212,10 +212,10 @@ Examples:
     )
 
     parser.add_argument(
-        "--tursodb-path",
+        "--zefirdb-path",
         type=Path,
         metavar="PATH",
-        help="Path to tursodb binary (auto-detected if not specified)"
+        help="Path to zefirdb binary (auto-detected if not specified)"
     )
 
     parser.add_argument(
@@ -240,7 +240,7 @@ Examples:
         # Add known fuzzing locations
         known_locations = [
             "/tmp/sqlright_test",
-            Path.home() / "work/limbo-main/testing/sqlright/results"
+            Path.home() / "work/zefirdb-main/testing/sqlright/results"
         ]
         for loc in known_locations:
             if Path(loc).exists():
@@ -253,10 +253,10 @@ Examples:
     db_path = args.db or Path(__file__).parent / "crashes.db"
     schema_path = Path(__file__).parent / "schema.sql"
 
-    # Find tursodb
+    # Find zefirdb
     try:
-        tursodb_path = args.tursodb_path or find_tursodb()
-        logger.info(f"Using tursodb: {tursodb_path}")
+        zefirdb_path = args.zefirdb_path or find_zefirdb()
+        logger.info(f"Using zefirdb: {zefirdb_path}")
     except FileNotFoundError as e:
         logger.error(str(e))
         sys.exit(1)
@@ -268,7 +268,7 @@ Examples:
         logger.info(f"Database: {db_path}")
 
         # Collect crashes
-        collect_from_paths(scan_paths, db, tursodb_path, args.verbose)
+        collect_from_paths(scan_paths, db, zefirdb_path, args.verbose)
 
     except KeyboardInterrupt:
         logger.info("\nInterrupted by user")

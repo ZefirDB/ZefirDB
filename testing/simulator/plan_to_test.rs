@@ -159,17 +159,17 @@ fn generate_test(content: &str, sql_path: &str) -> Result<String> {
 
     // Imports
     code.push_str("use std::sync::Arc;\n\n");
-    code.push_str("use turso_core::Connection;\n\n");
+    code.push_str("use zefirdb_core::Connection;\n\n");
     code.push_str("use crate::common::TempDatabase;\n\n");
 
     // Test function
-    code.push_str("#[turso_macros::test]\n");
+    code.push_str("#[zefirdb_macros::test]\n");
     code.push_str(&format!("fn {test_fn_name}(tmp_db: TempDatabase) {{\n"));
 
     // Create connections
     code.push_str("    let mut connections: Vec<Arc<Connection>> = Vec::new();\n");
     code.push_str(&format!("    for _ in 0..{num_connections} {{\n"));
-    code.push_str("        connections.push(tmp_db.connect_limbo());\n");
+    code.push_str("        connections.push(tmp_db.connect_zefirdb());\n");
     code.push_str("    }\n\n");
 
     // Execute each statement
@@ -189,13 +189,13 @@ fn generate_test(content: &str, sql_path: &str) -> Result<String> {
                 code.push_str("    let tmp_db = TempDatabase::new_with_existent(&tmp_db.path);\n");
                 code.push_str("    let mut connections: Vec<Arc<Connection>> = Vec::new();\n");
                 code.push_str(&format!("    for _ in 0..{num_connections} {{\n"));
-                code.push_str("        connections.push(tmp_db.connect_limbo());\n");
+                code.push_str("        connections.push(tmp_db.connect_zefirdb());\n");
                 code.push_str("    }\n\n");
             }
             PlanAction::Disconnect { connection } => {
                 code.push_str(&format!("    // DISCONNECT connection {connection}\n"));
                 code.push_str(&format!(
-                    "    drop(std::mem::replace(&mut connections[{connection}], tmp_db.connect_limbo()));\n\n"
+                    "    drop(std::mem::replace(&mut connections[{connection}], tmp_db.connect_zefirdb()));\n\n"
                 ));
             }
         }

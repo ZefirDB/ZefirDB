@@ -5,8 +5,8 @@ use std::ops::{Deref, DerefMut};
 use std::panic::UnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use turso_core::ConnectOpts;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::ConnectOpts;
+use zefirdb_sqlite::SqliteDialect;
 
 use bitmaps::Bitmap;
 use garde::Validate;
@@ -18,8 +18,8 @@ use sql_generation::model::query::Insert;
 use sql_generation::model::query::transaction::Rollback;
 use sql_generation::model::table::{SimValue, Table};
 use tracing::trace;
-use turso_core::Database;
-use turso_core::ast::ColumnConstraint;
+use zefirdb_core::Database;
+use zefirdb_core::ast::ColumnConstraint;
 
 use crate::generation::Shadow;
 use crate::model::Query;
@@ -31,8 +31,8 @@ use crate::runner::memory::io::MemorySimIO;
 use crate::runner::swarm;
 const DEFAULT_CACHE_SIZE: usize = 2000;
 use super::cli::SimulatorCLI;
-use turso_core::SessionRole;
-use turso_core::storage::sqlite3_ondisk::PageSize;
+use zefirdb_core::SessionRole;
+use zefirdb_core::storage::sqlite3_ondisk::PageSize;
 
 /// Pre-create attached DB files with MVCC journal mode so that journal modes
 /// are compatible when ATTACH happens later during simulation.
@@ -45,8 +45,8 @@ fn enable_mvcc_on_attached_dbs(
         let aux_db = Database::open_file_with_flags(
             io.clone(),
             aux_path.to_str().unwrap(),
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new().with_attach(true),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new().with_attach(true),
             None,
             Arc::new(SqliteDialect),
         )
@@ -576,7 +576,7 @@ where
         Ok(vec![])
     }
 
-    /// Advance a sequence and return its next value. Mirrors core/schema.rs Sequence::nextval.
+    /// Advance a sequence and return its next value. Mirrors crates/zefirdb-core/schema.rs Sequence::nextval.
     pub(crate) fn nextval(&mut self, name: &str) -> anyhow::Result<i64> {
         let seq = self
             .sequences_mut()
@@ -1112,7 +1112,7 @@ mod tests {
         for mvcc in [false, true] {
             let output = tempfile::tempdir().unwrap();
             let args = SimulatorCLI::parse_from([
-                "limbo_sim",
+                "zefirdb_sim",
                 "--io-backend",
                 "memory",
                 "--mvcc",
@@ -1194,7 +1194,7 @@ mod tests {
     /// and one row per (a, b) pair, with g materialized in the shadow rows.
     fn table_with_unique_generated_column(rows: &[(i64, i64)]) -> Table {
         use sql_generation::model::table::{Column, ColumnType};
-        use turso_core::ast;
+        use zefirdb_core::ast;
 
         let generated_expr = ast::Expr::Binary(
             Box::new(ast::Expr::Id(ast::Name::from_string("a"))),
@@ -1231,9 +1231,9 @@ mod tests {
                 .iter()
                 .map(|(a, b)| {
                     vec![
-                        SimValue(turso_core::Value::from_i64(*a)),
-                        SimValue(turso_core::Value::from_i64(a + b)),
-                        SimValue(turso_core::Value::from_i64(*b)),
+                        SimValue(zefirdb_core::Value::from_i64(*a)),
+                        SimValue(zefirdb_core::Value::from_i64(a + b)),
+                        SimValue(zefirdb_core::Value::from_i64(*b)),
                     ]
                 })
                 .collect(),
@@ -1249,7 +1249,7 @@ mod tests {
             table: "t".to_string(),
             set_values: vec![(
                 "b".to_string(),
-                SetValue::Simple(SimValue(turso_core::Value::from_i64(value))),
+                SetValue::Simple(SimValue(zefirdb_core::Value::from_i64(value))),
             )],
             predicate: Predicate::true_(),
         }
@@ -1257,7 +1257,7 @@ mod tests {
 
     #[test]
     fn update_unique_rejects_transient_collision_in_row_order() {
-        // SQLite and Turso apply an UPDATE row by row in rowid order with an
+        // SQLite and ZefirDB apply an UPDATE row by row in rowid order with an
         // immediate uniqueness check per row, so the shadow must reject an
         // update where a row's new value collides with the old value of a
         // later, not-yet-updated row — even though the final row set would be
@@ -1280,7 +1280,7 @@ mod tests {
         // The failed update must not modify the shadow rows.
         assert_eq!(
             commited_tables[0].rows[0][2],
-            SimValue(turso_core::Value::from_i64(1))
+            SimValue(zefirdb_core::Value::from_i64(1))
         );
     }
 
@@ -1307,8 +1307,8 @@ mod tests {
         assert_eq!(
             g_values,
             vec![
-                SimValue(turso_core::Value::from_i64(3)),
-                SimValue(turso_core::Value::from_i64(7)),
+                SimValue(zefirdb_core::Value::from_i64(3)),
+                SimValue(zefirdb_core::Value::from_i64(7)),
             ]
         );
     }
@@ -1349,7 +1349,7 @@ mod tests {
         use sql_generation::model::query::predicate::Predicate;
         use sql_generation::model::table::{Column, ColumnType};
 
-        let int_row = |v: i64| vec![SimValue(turso_core::Value::from_i64(v))];
+        let int_row = |v: i64| vec![SimValue(zefirdb_core::Value::from_i64(v))];
         let table = |name: &str, rows: Vec<Vec<SimValue>>| Table {
             name: name.to_string(),
             columns: vec![Column {
@@ -1592,7 +1592,7 @@ mod tests {
     #[test]
     fn page_size_option_reaches_main_and_attached_databases() {
         use clap::Parser;
-        let args = SimulatorCLI::parse_from(["limbo_sim", "--io-backend", "memory"]);
+        let args = SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend", "memory"]);
         let setups = [
             (SimulationType::Default, false),
             (SimulationType::Default, true),
@@ -1637,13 +1637,19 @@ mod tests {
             env.opts.page_size
         };
         let drawn: std::collections::BTreeSet<usize> = (1..=20)
-            .map(|seed| page_size(seed, &["limbo_sim", "--io-backend", "memory"]))
+            .map(|seed| page_size(seed, &["zefirdb_sim", "--io-backend", "memory"]))
             .collect();
         assert!(
             drawn.len() > 1,
             "every seed drew the same page size: {drawn:?}"
         );
-        let flag = ["limbo_sim", "--io-backend", "memory", "--page-size", "512"];
+        let flag = [
+            "zefirdb_sim",
+            "--io-backend",
+            "memory",
+            "--page-size",
+            "512",
+        ];
         assert!((1..=20).all(|seed| page_size(seed, &flag) == 512));
     }
 
@@ -1652,7 +1658,7 @@ mod tests {
         env.clear();
         env.connect(0);
         match &env.connections[0] {
-            SimConnection::LimboConnection(conn) => {
+            SimConnection::ZefirConnection(conn) => {
                 conn.execute("CREATE TABLE t1(a)").unwrap();
                 conn.execute("CREATE TABLE aux0.t1(a)").unwrap();
                 let read = |sql: &str| {
@@ -1813,8 +1819,8 @@ impl SimulatorEnv {
         let db = match Database::open_file_with_flags(
             io.clone(),
             db_path.to_str().unwrap(),
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new()
                 .with_autovacuum(true)
                 .with_attach(true),
             None,
@@ -2014,7 +2020,7 @@ impl SimulatorEnv {
         if cli_opts.differential {
             // Disable faults when running against sqlite as we cannot control faults on it
             profile.io.enable = false;
-            // Disable limits due to differences in return order from turso and rusqlite
+            // Disable limits due to differences in return order from zefirdb and rusqlite
             opts.disable_select_limit = true;
 
             // There is no `ALTER COLUMN` in SQLite
@@ -2066,8 +2072,8 @@ impl SimulatorEnv {
         let db = match Database::open_file_with_flags(
             io.clone(),
             db_path.to_str().unwrap(),
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new()
                 .with_autovacuum(true)
                 .with_attach(true),
             None,
@@ -2139,12 +2145,12 @@ impl SimulatorEnv {
                     .as_ref()
                     .expect("db to be Some")
                     .connect(ConnectOpts::new(SessionRole::Superuser))
-                    .expect("Failed to connect to Limbo database");
+                    .expect("Failed to connect to ZefirDB database");
                 if self.opts.cache_size != DEFAULT_CACHE_SIZE {
                     conn.execute(format!("PRAGMA cache_size = {}", self.opts.cache_size))
                         .expect("set pragma cache_size");
                 }
-                self.connections[connection_index] = SimConnection::LimboConnection(conn);
+                self.connections[connection_index] = SimConnection::ZefirConnection(conn);
             }
             SimulationType::Differential => {
                 self.connections[connection_index] = SimConnection::SQLiteConnection(
@@ -2165,7 +2171,7 @@ impl SimulatorEnv {
         for name in &self.attached_dbs {
             let aux_path = self.get_aux_db_path(name);
             match &self.connections[connection_index] {
-                SimConnection::LimboConnection(conn) => {
+                SimConnection::ZefirConnection(conn) => {
                     conn.execute(format!("ATTACH '{}' AS {name}", aux_path.display()))
                         .unwrap_or_else(|e| panic!("Failed to ATTACH {name}: {e}"));
                 }
@@ -2182,7 +2188,7 @@ impl SimulatorEnv {
     fn set_page_size(&self, connection_index: usize, database: &str) {
         let pragma = format!("PRAGMA {database}.page_size = {}", self.opts.page_size);
         match &self.connections[connection_index] {
-            SimConnection::LimboConnection(conn) => {
+            SimConnection::ZefirConnection(conn) => {
                 conn.execute(&pragma)
                     .unwrap_or_else(|e| panic!("{pragma} failed: {e}"));
             }
@@ -2240,7 +2246,7 @@ impl SimulatorEnv {
     /// Whether the underlying database connection is currently inside an explicit transaction
     pub(crate) fn conn_db_in_transaction(&self, conn_index: usize) -> bool {
         match self.connections.get(conn_index) {
-            Some(SimConnection::LimboConnection(conn)) => !conn.get_auto_commit(),
+            Some(SimConnection::ZefirConnection(conn)) => !conn.get_auto_commit(),
             Some(SimConnection::SQLiteConnection(conn)) => !conn.is_autocommit(),
             _ => false,
         }
@@ -2294,7 +2300,7 @@ impl SimulatorEnv {
 }
 
 pub(crate) enum SimConnection {
-    LimboConnection(Arc<turso_core::Connection>),
+    ZefirConnection(Arc<zefirdb_core::Connection>),
     SQLiteConnection(rusqlite::Connection),
     Disconnected,
 }
@@ -2302,7 +2308,7 @@ pub(crate) enum SimConnection {
 impl SimConnection {
     pub(crate) fn is_connected(&self) -> bool {
         match self {
-            SimConnection::LimboConnection(_) | SimConnection::SQLiteConnection(_) => true,
+            SimConnection::ZefirConnection(_) | SimConnection::SQLiteConnection(_) => true,
             SimConnection::Disconnected => false,
         }
     }
@@ -2311,7 +2317,7 @@ impl SimConnection {
         let conn = mem::replace(self, SimConnection::Disconnected);
 
         match conn {
-            SimConnection::LimboConnection(conn) => {
+            SimConnection::ZefirConnection(conn) => {
                 conn.close().unwrap();
             }
             SimConnection::SQLiteConnection(conn) => {
@@ -2325,8 +2331,8 @@ impl SimConnection {
 impl Display for SimConnection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SimConnection::LimboConnection(_) => {
-                write!(f, "LimboConnection")
+            SimConnection::ZefirConnection(_) => {
+                write!(f, "ZefirConnection")
             }
             SimConnection::SQLiteConnection(_) => {
                 write!(f, "SQLiteConnection")

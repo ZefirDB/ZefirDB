@@ -1,6 +1,6 @@
 import time
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 
 DB_PATH = "multiprocess.db"
@@ -9,7 +9,7 @@ BUSY_SLEEP_SECONDS = 0.01
 
 
 def connect():
-    return turso.connect(DB_PATH, experimental_features="multiprocess_wal", isolation_level=None)
+    return zefirdb.connect(DB_PATH, experimental_features="multiprocess_wal", isolation_level=None)
 
 
 def is_busy(exc):
@@ -21,7 +21,7 @@ def execute_with_busy_retry(cur, sql):
     for _ in range(BUSY_RETRIES):
         try:
             return cur.execute(sql)
-        except turso.OperationalError as exc:
+        except zefirdb.OperationalError as exc:
             if not is_busy(exc):
                 raise
             if cur.connection.in_transaction:

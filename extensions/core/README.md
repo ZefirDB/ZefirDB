@@ -1,6 +1,6 @@
-# Turso extension API
+# ZefirDB extension API
 
-The `turso_ext` crate simplifies the creation and registration of libraries meant to extend the functionality of `Turso`, that can be loaded
+The `zefirdb_ext` crate simplifies the creation and registration of libraries meant to extend the functionality of `ZefirDB`, that can be loaded
 like traditional `sqlite3` extensions, but are able to be written in much more ergonomic Rust.
 
 **Attention**
@@ -31,7 +31,7 @@ Then you just the compile the dynamic library and extract the necessary `.so/.dy
  - [ x ] **Scalar Functions**: Create scalar functions using the `scalar` macro.
  - [ x ] **Aggregate Functions**: Define aggregate functions with `AggregateDerive` macro and `AggFunc` trait.
  - [ x ]  **Virtual tables**: Create a module for a virtual table with the `VTabModuleDerive` macro and `VTabCursor` trait.
- - [ x ] **VFS Modules**: Extend Turso's OS interface by implementing `VfsExtension` and `VfsFile` traits.
+ - [ x ] **VFS Modules**: Extend ZefirDB's OS interface by implementing `VfsExtension` and `VfsFile` traits.
 ---
 
 ## Installation
@@ -49,10 +49,10 @@ creating an extension inside `core`, this step should be skipped.
 ```toml
 
 [features]
-static = ["turso_ext/static"]
+static = ["zefirdb_ext/static"]
 
 [dependencies]
-turso_ext = { path = "path/to/limbo/extensions/core", features = ["static", "vfs"] } # temporary until crate is published
+zefirdb_ext = { path = "path/to/zefirdb/extensions/core", features = ["static", "vfs"] } # temporary until crate is published
 
 # mimalloc is required if you intend on linking dynamically. It is imported for you by the register_extension
 # macro, so no configuration is needed. But it must be added to your Cargo.toml
@@ -92,7 +92,7 @@ file as the `register_extension` macro.
 
 ### Scalar Example:
 ```rust
-use turso_ext::{register_extension, Value, scalar};
+use zefirdb_ext::{register_extension, Value, scalar};
 
 /// Annotate each with the scalar macro, specifying the name you would like to call it with
 /// and optionally, an alias.. e.g. SELECT double(4); or SELECT twice(4);
@@ -119,7 +119,7 @@ fn double(&self, args: &[Value]) -> Value {
 
 ```rust
 
-use turso_ext::{register_extension, AggregateDerive, AggFunc, Value};
+use zefirdb_ext::{register_extension, AggregateDerive, AggFunc, Value};
 /// annotate your struct with the AggregateDerive macro, and it must implement the below AggFunc trait
 #[derive(AggregateDerive)]
 struct Percentile;
@@ -338,7 +338,7 @@ You can use the `Rc<Connection>` to query the same underlying connection that cr
 **NOTE**: Requires 'vfs' feature enabled.
 
 ```rust
-use turso_ext::{ExtResult, VfsDerive, VfsExtension, VfsFile, Callback};
+use zefirdb_ext::{ExtResult, VfsDerive, VfsExtension, VfsFile, Callback};
 
 /// Your struct must also impl Default
 #[derive(VfsDerive, Default)]
@@ -398,7 +398,7 @@ impl VfsFile for TestFile {
         Ok(())
     }
 
-    fn write(&mut self, buf: turso_ext::BufferRef, offset: i64, cb: Callback) -> ExtResult<()> {
+    fn write(&mut self, buf: zefirdb_ext::BufferRef, offset: i64, cb: Callback) -> ExtResult<()> {
         log::debug!(
             "writing to file with testing VFS: bytes: {} offset: {offset}",
             buf.len()
@@ -444,25 +444,24 @@ Edit the workspace `Cargo.toml` to include your extension as a workspace depende
 
 ```diff
 [workspace.dependencies]
-turso_core = { path = "core", version = "0.0.17" }
-limbo_crypto = { path = "extensions/crypto", version = "0.0.17" }
-turso_ext = { path = "extensions/core", version = "0.0.17" }
-limbo_macros = { path = "macros", version = "0.0.17" }
+zefirdb_ext = { path = "extensions/core", version = "0.0.17" }
+zefirdb_crypto = { path = "extensions/crypto", version = "0.0.17" }
+zefirdb_macros = { path = "macros", version = "0.0.17" }
 ...
-+limbo_csv = { path = "extensions/csv", version = "0.0.17" }
++zefirdb_csv = { path = "extensions/csv", version = "0.0.17" }
 
 ```
 
-And add your extension as a feature in `core/Cargo.toml`:
+And add your extension as a feature in `crates/zefirdb-core/Cargo.toml`:
 
 ```diff
 [features]
 default = ["fs", "json", "uuid", "time"]
 fs = []
 json = ["dep:jsonb", "dep:pest", "dep:pest_derive", "dep:serde", "dep:indexmap"]
-uuid = ["limbo_uuid/static"]
+uuid = ["zefirdb_uuid/static"]
 ...
-+csv = ["limbo_csv/static"]
++csv = ["zefirdb_csv/static"]
 ```
 
 ## Register Extension in Core
@@ -472,13 +471,13 @@ Lastly, you have to register your extension statically in the core crate:
 ```diff
 pub fn register_builtins(&self) -> Result<(), String> {
         #[allow(unused_variables)]
-        let ext_api = self.build_turso_ext();
+        let ext_api = self.build_zefirdb_ext();
         #[cfg(feature = "uuid")]
-        if unsafe { !limbo_uuid::register_extension_static(&ext_api).is_ok() } {
+        if unsafe { !zefirdb_uuid::register_extension_static(&ext_api).is_ok() } {
             return Err("Failed to register uuid extension".to_string());
         }
 +        #[cfg(feature = "csv")]
-+        if unsafe { !limbo_csv::register_extension_static(&ext_api).is_ok() } {
++        if unsafe { !zefirdb_csv::register_extension_static(&ext_api).is_ok() } {
 +            return Err("Failed to register csv extension".to_string());
 +        }
         Ok(())

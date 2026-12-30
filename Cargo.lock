@@ -268,26 +268,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69f7f8c3906b62b754cd5326047894316021dcfe5a194c8ea52bdd94934a3457"
 
 [[package]]
-name = "aristo"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcdeefa800110050103e2459a2f8dbdbd560ad046e30f1f87e24ce19c2cb8bde"
-dependencies = [
- "aristo-macros",
-]
-
-[[package]]
-name = "aristo-macros"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d64a66d21a80182b35b1741997a6d2456911f54b7eb1918aa4e2382fc205268d"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.100",
-]
-
-[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1072,7 +1052,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core_tester"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -1096,15 +1076,15 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "turso",
- "turso-dbhash",
- "turso_core",
- "turso_ext",
- "turso_macros",
- "turso_parser",
- "turso_sdk_kit",
- "turso_sqlite",
  "twox-hash",
+ "zefirdb",
+ "zefirdb-core",
+ "zefirdb-dbhash",
+ "zefirdb_ext",
+ "zefirdb_macros",
+ "zefirdb_parser",
+ "zefirdb_sdk_kit",
+ "zefirdb_sqlite",
  "zerocopy",
 ]
 
@@ -1546,7 +1526,7 @@ checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
 
 [[package]]
 name = "differential-fuzzer"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1564,9 +1544,9 @@ dependencies = [
  "sql_gen_prop",
  "tracing",
  "tracing-subscriber",
- "turso_core",
- "turso_parser",
- "turso_sqlite",
+ "zefirdb-core",
+ "zefirdb_parser",
+ "zefirdb_sqlite",
 ]
 
 [[package]]
@@ -1725,7 +1705,7 @@ dependencies = [
  "rand 0.9.4",
  "tokio",
  "tracing-subscriber",
- "turso",
+ "zefirdb",
 ]
 
 [[package]]
@@ -2977,109 +2957,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "limbo_completion"
-version = "0.9.0-pre.10"
-dependencies = [
- "mimalloc",
- "turso_ext",
-]
-
-[[package]]
-name = "limbo_crypto"
-version = "0.9.0-pre.10"
-dependencies = [
- "blake3",
- "data-encoding",
- "md5",
- "mimalloc",
- "ring",
- "turso_ext",
- "urlencoding",
-]
-
-[[package]]
-name = "limbo_csv"
-version = "0.9.0-pre.10"
-dependencies = [
- "csv",
- "mimalloc",
- "tempfile",
- "turso_ext",
-]
-
-[[package]]
-name = "limbo_fuzzy"
-version = "0.9.0-pre.10"
-dependencies = [
- "mimalloc",
- "turso_ext",
-]
-
-[[package]]
-name = "limbo_ipaddr"
-version = "0.9.0-pre.10"
-dependencies = [
- "ipnetwork",
- "mimalloc",
- "turso_ext",
-]
-
-[[package]]
-name = "limbo_regexp"
-version = "0.9.0-pre.10"
-dependencies = [
- "mimalloc",
- "regex",
- "turso_ext",
-]
-
-[[package]]
-name = "limbo_sim"
-version = "0.9.0-pre.10"
-dependencies = [
- "anyhow",
- "bitflags 2.13.2",
- "bitmaps",
- "chrono",
- "clap",
- "derive_builder",
- "dirs 6.0.0",
- "either",
- "garde",
- "hex",
- "indexmap 2.11.1",
- "itertools 0.14.0",
- "json5",
- "notify",
- "parking_lot",
- "rand 0.9.4",
- "rand_chacha 0.9.0",
- "regex",
- "regex-syntax",
- "rusqlite",
- "schemars 1.0.4",
- "serde",
- "serde_json",
- "similar",
- "similar-asserts",
- "sql_generation",
- "strum",
- "tempfile",
- "tracing",
- "tracing-subscriber",
- "turso_core",
- "turso_macros",
- "turso_sqlite",
-]
-
-[[package]]
-name = "limbo_sqlite_test_ext"
-version = "0.9.0-pre.10"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "linked-hash-map"
 version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3277,10 +3154,10 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "turso",
- "turso_core",
- "turso_parser",
- "turso_sqlite",
+ "zefirdb",
+ "zefirdb-core",
+ "zefirdb_parser",
+ "zefirdb_sqlite",
 ]
 
 [[package]]
@@ -3292,7 +3169,7 @@ dependencies = [
  "criterion",
  "memory-benchmark",
  "tokio",
- "turso_macros",
+ "zefirdb_macros",
 ]
 
 [[package]]
@@ -4073,14 +3950,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "py-turso"
-version = "0.9.0-pre.10"
+name = "py-zefirdb"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "pyo3",
  "pyo3-build-config",
- "turso_sdk_kit",
  "version_check",
+ "zefirdb_sdk_kit",
 ]
 
 [[package]]
@@ -4148,13 +4025,13 @@ dependencies = [
  "criterion",
  "rusqlite",
  "tokio",
- "turso",
- "turso_macros",
+ "zefirdb",
+ "zefirdb_macros",
 ]
 
 [[package]]
 name = "query-result-oracle"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 
 [[package]]
 name = "quick-error"
@@ -5082,7 +4959,7 @@ dependencies = [
 
 [[package]]
 name = "sql_gen"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "anarchist-readable-name-generator-lib",
  "proptest",
@@ -5103,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "sql_gen_prop"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "anarchist-readable-name-generator-lib",
  "proptest",
@@ -5114,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "sql_generation"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "anarchist-readable-name-generator-lib",
  "anyhow",
@@ -5128,7 +5005,7 @@ dependencies = [
  "serde",
  "strum",
  "tracing",
- "turso_core",
+ "zefirdb-core",
 ]
 
 [[package]]
@@ -5158,8 +5035,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.16",
  "tokio",
- "turso_ast",
- "turso_parser",
+ "zefirdb_ast",
+ "zefirdb_parser",
 ]
 
 [[package]]
@@ -5177,9 +5054,9 @@ dependencies = [
  "sqltest",
  "tempfile",
  "tokio",
- "turso",
- "turso_ast",
- "turso_parser",
+ "zefirdb",
+ "zefirdb_ast",
+ "zefirdb_parser",
 ]
 
 [[package]]
@@ -5517,7 +5394,7 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tatp"
-version = "0.9.0-pre.10"
+version = "0.1.0"
 dependencies = [
  "clap",
  "libc",
@@ -5525,7 +5402,7 @@ dependencies = [
  "rand_chacha 0.9.0",
  "rusqlite",
  "tokio",
- "turso",
+ "zefirdb",
 ]
 
 [[package]]
@@ -5928,389 +5805,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "turso"
-version = "0.9.0-pre.10"
-dependencies = [
- "anyhow",
- "mimalloc",
- "rand 0.9.4",
- "rand_chacha 0.9.0",
- "serde_json",
- "smallvec",
- "tempfile",
- "thiserror 2.0.16",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "turso_core",
- "turso_sdk_kit",
-]
-
-[[package]]
-name = "turso-dbhash"
-version = "0.9.0-pre.10"
-dependencies = [
- "clap",
- "hex",
- "sha1",
- "tempfile",
- "turso_core",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso-java"
-version = "0.9.0-pre.10"
-dependencies = [
- "jni",
- "thiserror 2.0.16",
- "turso_core",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso-join-benchmark"
-version = "0.9.0-pre.10"
-dependencies = [
- "anyhow",
- "clap",
- "serde_json",
- "turso_core",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso-txn-latency"
-version = "0.9.0-pre.10"
-dependencies = [
- "clap",
- "libc",
- "rusqlite",
- "tokio",
- "turso",
-]
-
-[[package]]
-name = "turso_ast"
-version = "0.9.0-pre.10"
-dependencies = [
- "bitflags 2.13.2",
- "compact_str",
- "miette",
- "serde",
- "strum",
- "strum_macros",
- "thiserror 2.0.16",
- "turso_macros",
-]
-
-[[package]]
-name = "turso_benches"
-version = "0.9.0-pre.10"
-dependencies = [
- "asserting",
- "codspeed-criterion-compat",
- "codspeed-divan-compat",
- "criterion",
- "mimalloc",
- "regex",
- "rusqlite",
- "rustc-hash 2.1.1",
- "tempfile",
- "turso_core",
- "turso_macros",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso_cli"
-version = "0.9.0-pre.10"
-dependencies = [
- "anyhow",
- "base64",
- "bytes",
- "cfg-if",
- "clap",
- "clap_complete",
- "comfy-table",
- "crc32c",
- "csv",
- "ctrlc",
- "dirs 5.0.1",
- "env_logger",
- "include_dir",
- "itertools 0.14.0",
- "libc",
- "limbo_completion",
- "miette",
- "mimalloc",
- "nu-ansi-term",
- "prost",
- "rand 0.8.6",
- "roaring",
- "rustyline",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "syntect",
- "tempfile",
- "termimad",
- "toml",
- "toml_edit 0.22.26",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "turso_core",
- "turso_parser",
- "turso_sqlite",
- "validator",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "turso_core"
-version = "0.9.0-pre.10"
-dependencies = [
- "aegis",
- "aes",
- "aes-gcm",
- "allocator-api2 0.4.0",
- "anodized",
- "antithesis_sdk",
- "arc-swap",
- "aristo",
- "asserting",
- "bitflags 2.13.2",
- "branches",
- "bumpalo",
- "bytemuck",
- "cfg_aliases",
- "cfg_block",
- "chrono",
- "compact_str",
- "crc32c",
- "crc32fast",
- "crossbeam-epoch",
- "crossbeam-utils",
- "either",
- "env_logger",
- "fallible-iterator",
- "fastbloom",
- "getrandom 0.2.15",
- "getrandom 0.3.2",
- "hex",
- "icu_collator",
- "icu_locale",
- "intrusive-collections",
- "io-uring",
- "libc",
- "libloading 0.8.6",
- "libm",
- "loom",
- "memchr",
- "memory-stats",
- "miette",
- "num-traits",
- "pack1",
- "parking_lot",
- "pastey",
- "polling",
- "quickcheck",
- "quickcheck_macros",
- "rand 0.9.4",
- "rand_chacha 0.9.0",
- "rapidhash",
- "regex",
- "regex-syntax",
- "roaring",
- "rstest",
- "rusqlite",
- "rustc-hash 2.1.1",
- "rustix 1.0.7",
- "ryu",
- "serde",
- "serde_json",
- "shuttle",
- "simdutf8",
- "simsimd",
- "smallvec",
- "sorted-vec",
- "stacker",
- "strum",
- "strum_macros",
- "tantivy",
- "tantivy-common",
- "tempfile",
- "test-log",
- "thiserror 2.0.16",
- "tracing",
- "tracing-subscriber",
- "turso_ast",
- "turso_ext",
- "turso_macros",
- "twox-hash",
- "uncased",
- "uuid",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "turso_ext"
-version = "0.9.0-pre.10"
-dependencies = [
- "chrono",
- "getrandom 0.4.2",
- "turso_macros",
-]
-
-[[package]]
-name = "turso_ext_tests"
-version = "0.9.0-pre.10"
-dependencies = [
- "env_logger",
- "lazy_static",
- "log",
- "mimalloc",
- "turso_ext",
-]
-
-[[package]]
-name = "turso_macros"
-version = "0.9.0-pre.10"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.100",
-]
-
-[[package]]
-name = "turso_node"
-version = "0.9.0-pre.10"
-dependencies = [
- "chrono",
- "napi",
- "napi-build",
- "napi-derive",
- "tracing",
- "tracing-subscriber",
- "turso_core",
- "turso_parser",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso_parser"
-version = "0.9.0-pre.10"
-dependencies = [
- "codspeed-criterion-compat",
- "criterion",
- "fallible-iterator",
- "memchr",
- "turso_ast",
- "turso_macros",
-]
-
-[[package]]
-name = "turso_sdk_kit"
-version = "0.9.0-pre.10"
-dependencies = [
- "bindgen",
- "env_logger",
- "find-msvc-tools",
- "parking_lot",
- "tempfile",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "turso_core",
- "turso_ext",
- "turso_sdk_kit_macros",
- "turso_sqlite",
-]
-
-[[package]]
-name = "turso_sdk_kit_macros"
-version = "0.9.0-pre.10"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.100",
-]
-
-[[package]]
-name = "turso_sqlite"
-version = "0.9.0-pre.10"
-dependencies = [
- "rusqlite",
- "tempfile",
- "turso_core",
- "turso_parser",
-]
-
-[[package]]
-name = "turso_sqlite3"
-version = "0.9.0-pre.10"
-dependencies = [
- "cc",
- "env_logger",
- "libc",
- "limbo_csv",
- "tempfile",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "turso_core",
- "turso_ext",
- "turso_parser",
- "turso_sqlite",
- "vcpkg",
-]
-
-[[package]]
-name = "turso_stress"
-version = "0.9.0-pre.10"
-dependencies = [
- "antithesis_sdk",
- "clap",
- "hex",
- "indicatif",
- "rand 0.9.4",
- "rusqlite",
- "serde_json",
- "shuttle",
- "sql_generation",
- "tempfile",
- "tokio",
- "tracing-appender",
- "tracing-subscriber",
- "turso",
- "turso_core",
- "turso_macros",
-]
-
-[[package]]
-name = "turso_whopper"
-version = "0.9.0-pre.10"
-dependencies = [
- "anyhow",
- "clap",
- "hex",
- "memmap2",
- "rand 0.9.4",
- "rand_chacha 0.9.0",
- "serde",
- "serde_json",
- "sql_generation",
- "tempfile",
- "tracing",
- "tracing-subscriber",
- "turso_core",
- "turso_sqlite",
- "twox-hash",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "twox-hash"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6327,7 +5821,7 @@ dependencies = [
  "libc",
  "rusqlite",
  "tokio",
- "turso",
+ "zefirdb",
 ]
 
 [[package]]
@@ -7187,6 +6681,491 @@ dependencies = [
  "quote",
  "syn 2.0.100",
  "synstructure",
+]
+
+[[package]]
+name = "zefirdb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "mimalloc",
+ "rand 0.9.4",
+ "rand_chacha 0.9.0",
+ "serde_json",
+ "smallvec",
+ "tempfile",
+ "thiserror 2.0.16",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zefirdb-core",
+ "zefirdb_sdk_kit",
+]
+
+[[package]]
+name = "zefirdb-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "bytes",
+ "cfg-if",
+ "clap",
+ "clap_complete",
+ "comfy-table",
+ "crc32c",
+ "csv",
+ "ctrlc",
+ "dirs 5.0.1",
+ "env_logger",
+ "include_dir",
+ "itertools 0.14.0",
+ "libc",
+ "miette",
+ "mimalloc",
+ "nu-ansi-term",
+ "prost",
+ "rand 0.8.6",
+ "roaring",
+ "rustyline",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "syntect",
+ "tempfile",
+ "termimad",
+ "toml",
+ "toml_edit 0.22.26",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "validator",
+ "windows-sys 0.61.2",
+ "zefirdb-core",
+ "zefirdb_completion",
+ "zefirdb_parser",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb-core"
+version = "0.1.0"
+dependencies = [
+ "aegis",
+ "aes",
+ "aes-gcm",
+ "allocator-api2 0.4.0",
+ "anodized",
+ "antithesis_sdk",
+ "arc-swap",
+ "asserting",
+ "bitflags 2.13.2",
+ "branches",
+ "bumpalo",
+ "bytemuck",
+ "cfg_aliases",
+ "cfg_block",
+ "chrono",
+ "compact_str",
+ "crc32c",
+ "crc32fast",
+ "crossbeam-epoch",
+ "crossbeam-utils",
+ "either",
+ "env_logger",
+ "fallible-iterator",
+ "fastbloom",
+ "getrandom 0.2.15",
+ "getrandom 0.3.2",
+ "hex",
+ "icu_collator",
+ "icu_locale",
+ "intrusive-collections",
+ "io-uring",
+ "libc",
+ "libloading 0.8.6",
+ "libm",
+ "loom",
+ "memchr",
+ "memory-stats",
+ "miette",
+ "num-traits",
+ "pack1",
+ "parking_lot",
+ "pastey",
+ "polling",
+ "quickcheck",
+ "quickcheck_macros",
+ "rand 0.9.4",
+ "rand_chacha 0.9.0",
+ "rapidhash",
+ "regex",
+ "regex-syntax",
+ "roaring",
+ "rstest",
+ "rusqlite",
+ "rustc-hash 2.1.1",
+ "rustix 1.0.7",
+ "ryu",
+ "serde",
+ "serde_json",
+ "shuttle",
+ "simdutf8",
+ "simsimd",
+ "smallvec",
+ "sorted-vec",
+ "stacker",
+ "strum",
+ "strum_macros",
+ "tantivy",
+ "tantivy-common",
+ "tempfile",
+ "test-log",
+ "thiserror 2.0.16",
+ "tracing",
+ "tracing-subscriber",
+ "twox-hash",
+ "uncased",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zefirdb_ast",
+ "zefirdb_ext",
+ "zefirdb_macros",
+]
+
+[[package]]
+name = "zefirdb-dbhash"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hex",
+ "sha1",
+ "tempfile",
+ "zefirdb-core",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb-java"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "thiserror 2.0.16",
+ "zefirdb-core",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb-join-benchmark"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "zefirdb-core",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb-txn-latency"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "libc",
+ "rusqlite",
+ "tokio",
+ "zefirdb",
+]
+
+[[package]]
+name = "zefirdb_ast"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "compact_str",
+ "miette",
+ "serde",
+ "strum",
+ "strum_macros",
+ "thiserror 2.0.16",
+ "zefirdb_macros",
+]
+
+[[package]]
+name = "zefirdb_benches"
+version = "0.1.0"
+dependencies = [
+ "asserting",
+ "codspeed-criterion-compat",
+ "codspeed-divan-compat",
+ "criterion",
+ "mimalloc",
+ "regex",
+ "rusqlite",
+ "rustc-hash 2.1.1",
+ "tempfile",
+ "zefirdb-core",
+ "zefirdb_macros",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb_completion"
+version = "0.1.0"
+dependencies = [
+ "mimalloc",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_crypto"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "data-encoding",
+ "md5",
+ "mimalloc",
+ "ring",
+ "urlencoding",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_csv"
+version = "0.1.0"
+dependencies = [
+ "csv",
+ "mimalloc",
+ "tempfile",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_ext"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "getrandom 0.4.2",
+ "zefirdb_macros",
+]
+
+[[package]]
+name = "zefirdb_ext_tests"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "lazy_static",
+ "log",
+ "mimalloc",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_fuzzy"
+version = "0.1.0"
+dependencies = [
+ "mimalloc",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_ipaddr"
+version = "0.1.0"
+dependencies = [
+ "ipnetwork",
+ "mimalloc",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.100",
+]
+
+[[package]]
+name = "zefirdb_node"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "napi",
+ "napi-build",
+ "napi-derive",
+ "tracing",
+ "tracing-subscriber",
+ "zefirdb-core",
+ "zefirdb_parser",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb_parser"
+version = "0.1.0"
+dependencies = [
+ "codspeed-criterion-compat",
+ "criterion",
+ "fallible-iterator",
+ "memchr",
+ "zefirdb_ast",
+ "zefirdb_macros",
+]
+
+[[package]]
+name = "zefirdb_regexp"
+version = "0.1.0"
+dependencies = [
+ "mimalloc",
+ "regex",
+ "zefirdb_ext",
+]
+
+[[package]]
+name = "zefirdb_sdk_kit"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+ "env_logger",
+ "find-msvc-tools",
+ "parking_lot",
+ "tempfile",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "zefirdb-core",
+ "zefirdb_ext",
+ "zefirdb_sdk_kit_macros",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb_sdk_kit_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.100",
+]
+
+[[package]]
+name = "zefirdb_sim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bitflags 2.13.2",
+ "bitmaps",
+ "chrono",
+ "clap",
+ "derive_builder",
+ "dirs 6.0.0",
+ "either",
+ "garde",
+ "hex",
+ "indexmap 2.11.1",
+ "itertools 0.14.0",
+ "json5",
+ "notify",
+ "parking_lot",
+ "rand 0.9.4",
+ "rand_chacha 0.9.0",
+ "regex",
+ "regex-syntax",
+ "rusqlite",
+ "schemars 1.0.4",
+ "serde",
+ "serde_json",
+ "similar",
+ "similar-asserts",
+ "sql_generation",
+ "strum",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "zefirdb-core",
+ "zefirdb_macros",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb_sqlite"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+ "zefirdb-core",
+ "zefirdb_parser",
+]
+
+[[package]]
+name = "zefirdb_sqlite3"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "env_logger",
+ "libc",
+ "tempfile",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "vcpkg",
+ "zefirdb-core",
+ "zefirdb_csv",
+ "zefirdb_ext",
+ "zefirdb_parser",
+ "zefirdb_sqlite",
+]
+
+[[package]]
+name = "zefirdb_sqlite_test_ext"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "zefirdb_stress"
+version = "0.1.0"
+dependencies = [
+ "antithesis_sdk",
+ "clap",
+ "hex",
+ "indicatif",
+ "rand 0.9.4",
+ "rusqlite",
+ "serde_json",
+ "shuttle",
+ "sql_generation",
+ "tempfile",
+ "tokio",
+ "tracing-appender",
+ "tracing-subscriber",
+ "zefirdb",
+ "zefirdb-core",
+ "zefirdb_macros",
+]
+
+[[package]]
+name = "zefirdb_whopper"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hex",
+ "memmap2",
+ "rand 0.9.4",
+ "rand_chacha 0.9.0",
+ "serde",
+ "serde_json",
+ "sql_generation",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "twox-hash",
+ "windows-sys 0.61.2",
+ "zefirdb-core",
+ "zefirdb_sqlite",
 ]
 
 [[package]]

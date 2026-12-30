@@ -17,7 +17,7 @@ command -v uv > /dev/null || {
 cd "$OUT"
 files=""
 for connections in $CONNECTIONS; do
-  files="$files $(ls sqlite-c$connections-r*.csv turso-c$connections-r*.csv | grep -v checkpoints)"
+  files="$files $(ls sqlite-c$connections-r*.csv zefirdb-c$connections-r*.csv | grep -v checkpoints)"
 done
 uv run "$HERE/plot/plot-latency-ecdf.py" $files \
     -o latency-ecdf.png -o latency-ecdf.pdf -o latency-ecdf.tikz

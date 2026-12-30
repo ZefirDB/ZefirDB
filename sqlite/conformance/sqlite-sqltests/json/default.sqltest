@@ -974,7 +974,7 @@ expect {
     1
 }
 
-# TODO: fix me - this passes on SQLite and needs to be fixed in Limbo.
+# TODO: fix me - this passes on SQLite and needs to be fixed in ZefirDB.
 # pow(2, 127) + 1 == 170141183460469231731687303715884105729
 #do_execsql_test json_extract_overflow_int128 {
 #  SELECT json_extract('[1, 2, 3]', '$[170141183460469231731687303715884105729]');
@@ -3035,7 +3035,7 @@ expect {
 }
 
 # Escape character tests in sqlite source depend on json_valid and in some syntax that is not implemented
-# yet in limbo.
+# yet in zefirdb.
 # See https://github.com/sqlite/sqlite/blob/255548562b125e6c148bb27d49aaa01b2fe61dba/test/json102.test#L690
 # So for now not all control characters escaped are tested
 # do_execsql_test json102-1501 {

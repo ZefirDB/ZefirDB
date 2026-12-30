@@ -7,11 +7,11 @@
 #[cfg(test)]
 mod tests {
     use crate::helpers;
-    use core_tester::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+    use core_tester::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
     use rand::Rng;
     use rusqlite::types::Value;
 
-    /// Collation sequences supported by SQLite/Limbo
+    /// Collation sequences supported by SQLite/ZefirDB
     const COLLATIONS: [&str; 3] = ["BINARY", "NOCASE", "RTRIM"];
 
     /// Sort orders
@@ -76,31 +76,31 @@ mod tests {
     /// Verify that two result sets contain the same rows (possibly in different order for equal elements)
     /// and both follow the correct ordering under the given collation.
     fn verify_results_equivalent(
-        turso_rows: &[Vec<Value>],
+        zefirdb_rows: &[Vec<Value>],
         sqlite_rows: &[Vec<Value>],
         collation: &str,
         descending: bool,
     ) -> Result<(), String> {
         // First check same number of rows
-        if turso_rows.len() != sqlite_rows.len() {
+        if zefirdb_rows.len() != sqlite_rows.len() {
             return Err(format!(
-                "Row count mismatch: Turso={}, SQLite={}",
-                turso_rows.len(),
+                "Row count mismatch: ZefirDB={}, SQLite={}",
+                zefirdb_rows.len(),
                 sqlite_rows.len()
             ));
         }
 
         // Verify both are correctly ordered
-        verify_ordering(turso_rows, collation, descending)?;
+        verify_ordering(zefirdb_rows, collation, descending)?;
         verify_ordering(sqlite_rows, collation, descending)?;
 
         // Verify same multiset of rows (same rows, possibly different order for equal elements)
-        let mut turso_sorted = turso_rows.to_vec();
+        let mut zefirdb_sorted = zefirdb_rows.to_vec();
         let mut sqlite_sorted = sqlite_rows.to_vec();
-        turso_sorted.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+        zefirdb_sorted.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
         sqlite_sorted.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
 
-        if turso_sorted != sqlite_sorted {
+        if zefirdb_sorted != sqlite_sorted {
             return Err("Row content mismatch: different rows returned".to_string());
         }
 
@@ -109,7 +109,7 @@ mod tests {
 
     /// Test ORDER BY with explicit COLLATE that differs from index collation.
     /// if the optimizer incorrectly uses an index whose collation doesn't match the ORDER BY collation, results will be wrong.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn orderby_collation_vs_index_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test_tracing("orderby_collation_vs_index_fuzz");
         let builder = helpers::builder_from_db(&db);
@@ -148,10 +148,10 @@ mod tests {
             let (table_ddl, index_ddl) =
                 &schema_variants[rng.random_range(0..schema_variants.len())];
 
-            // Create separate databases for limbo and sqlite
-            let limbo_db = builder.clone().with_init_sql(table_ddl).build();
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_conn.execute(index_ddl).unwrap();
+            // Create separate databases for zefirdb and sqlite
+            let zefirdb_db = builder.clone().with_init_sql(table_ddl).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_conn.execute(index_ddl).unwrap();
 
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             sqlite_conn.execute(table_ddl, ()).unwrap();
@@ -163,7 +163,7 @@ mod tests {
                 let val = STR_POOL[rng.random_range(0..STR_POOL.len())];
                 let insert = format!("INSERT INTO t VALUES ('{}', {})", val.replace("'", "''"), i);
                 sqlite_conn.execute(&insert, ()).unwrap();
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
             }
 
             // Generate ORDER BY with random collation (may or may not match index)
@@ -177,17 +177,20 @@ mod tests {
             );
 
             let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
-            let limbo_rows = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query);
 
-            if let Err(e) =
-                verify_results_equivalent(&limbo_rows, &sqlite_rows, orderby_collation, descending)
-            {
+            if let Err(e) = verify_results_equivalent(
+                &zefirdb_rows,
+                &sqlite_rows,
+                orderby_collation,
+                descending,
+            ) {
                 panic!(
                     "MISMATCH!\n{}\nQuery: {query}\nTable: {table_ddl}\nIndex: {index_ddl}\nSeed: {seed}\nIteration: {iter}\n\
-                    Turso ({} rows): {:?}\nSQLite ({} rows): {:?}",
+                    ZefirDB ({} rows): {:?}\nSQLite ({} rows): {:?}",
                     e,
-                    limbo_rows.len(),
-                    limbo_rows,
+                    zefirdb_rows.len(),
+                    zefirdb_rows,
                     sqlite_rows.len(),
                     sqlite_rows
                 );
@@ -199,10 +202,10 @@ mod tests {
             );
 
             let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query_with_tiebreaker);
-            let limbo_rows = limbo_exec_rows(&limbo_conn, &query_with_tiebreaker);
+            let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query_with_tiebreaker);
 
             similar_asserts::assert_eq!(
-                Turso: limbo_rows,
+                ZefirDB: zefirdb_rows,
                 Sqlite: sqlite_rows,
                 "MISMATCH!\nQuery: {query_with_tiebreaker}\nTable: {table_ddl}\nIndex: {index_ddl}\nSeed: {seed}\nIteration: {iter}",
             );
@@ -210,7 +213,7 @@ mod tests {
     }
 
     /// Test multi-column ORDER BY where some columns match index collation and some don't.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn orderby_multicolumn_collation_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test_tracing("orderby_multicolumn_collation_fuzz");
         let builder = helpers::builder_from_db(&db);
@@ -235,9 +238,9 @@ mod tests {
             );
 
             // Create separate databases
-            let limbo_db = builder.clone().with_init_sql(&table_ddl).build();
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_conn.execute(&index_ddl).unwrap();
+            let zefirdb_db = builder.clone().with_init_sql(&table_ddl).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_conn.execute(&index_ddl).unwrap();
 
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             sqlite_conn.execute(&table_ddl, ()).unwrap();
@@ -255,7 +258,7 @@ mod tests {
                     i
                 );
                 sqlite_conn.execute(&insert, ()).unwrap();
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
             }
 
             // Generate ORDER BY with random collations
@@ -281,14 +284,14 @@ mod tests {
 
             for query in queries.iter() {
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, query);
-                let limbo_rows = limbo_exec_rows(&limbo_conn, query);
+                let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, query);
 
                 similar_asserts::assert_eq!(
-                    Turso: limbo_rows,
+                    ZefirDB: zefirdb_rows,
                     Sqlite: sqlite_rows,
                     "MISMATCH!\nQuery: {query}\nTable: {table_ddl}\nIndex: {index_ddl}\nSeed: {seed}\nIteration: {iter}\n\
-                        Turso ({} rows)\nSQLite ({} rows)",
-                    limbo_rows.len(),
+                        ZefirDB ({} rows)\nSQLite ({} rows)",
+                    zefirdb_rows.len(),
                     sqlite_rows.len(),
                 );
             }
@@ -298,7 +301,7 @@ mod tests {
     /// Test ORDER BY with implicit column collation (no explicit COLLATE in ORDER BY).
     /// The column's declared collation should be used, and if it doesn't match the index,
     /// the index should not be used for ordering.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn orderby_implicit_collation_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test_tracing("orderby_implicit_collation_fuzz");
         let builder = helpers::builder_from_db(&db);
@@ -317,9 +320,9 @@ mod tests {
                 format!("CREATE INDEX idx ON t (c1 COLLATE {idx_collation} {idx_order})");
 
             // Create separate databases
-            let limbo_db = builder.clone().with_init_sql(&table_ddl).build();
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_conn.execute(&index_ddl).unwrap();
+            let zefirdb_db = builder.clone().with_init_sql(&table_ddl).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_conn.execute(&index_ddl).unwrap();
 
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             sqlite_conn.execute(&table_ddl, ()).unwrap();
@@ -331,7 +334,7 @@ mod tests {
                 let val = STR_POOL[rng.random_range(0..STR_POOL.len())];
                 let insert = format!("INSERT INTO t VALUES ('{}', {})", val.replace("'", "''"), i);
                 sqlite_conn.execute(&insert, ()).unwrap();
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
             }
 
             // ORDER BY without explicit COLLATE - should use column's collation
@@ -342,18 +345,18 @@ mod tests {
             let query = format!("SELECT c1, c2 FROM t ORDER BY c1 {orderby_order}");
 
             let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
-            let limbo_rows = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query);
 
             // Use column's collation for verification
             if let Err(e) =
-                verify_results_equivalent(&limbo_rows, &sqlite_rows, col_collation, descending)
+                verify_results_equivalent(&zefirdb_rows, &sqlite_rows, col_collation, descending)
             {
                 panic!(
                     "MISMATCH!\n{}\nQuery: {query}\nTable: {table_ddl}\nIndex: {index_ddl}\nCol collation: {col_collation}\nIdx collation: {idx_collation}\nSeed: {seed}\nIteration: {iter}\n\
-                    Turso ({} rows): {:?}\nSQLite ({} rows): {:?}",
+                    ZefirDB ({} rows): {:?}\nSQLite ({} rows): {:?}",
                     e,
-                    limbo_rows.len(),
-                    limbo_rows,
+                    zefirdb_rows.len(),
+                    zefirdb_rows,
                     sqlite_rows.len(),
                     sqlite_rows
                 );
@@ -363,7 +366,7 @@ mod tests {
 
     /// Test with multiple indexes having different collations - optimizer should pick
     /// the one that matches ORDER BY collation (if any).
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn orderby_multiple_indexes_collation_fuzz(db: TempDatabase) {
         let (mut rng, seed) =
             helpers::init_fuzz_test_tracing("orderby_multiple_indexes_collation_fuzz");
@@ -386,10 +389,10 @@ mod tests {
                 format!("CREATE INDEX idx2 ON t (c1 COLLATE {idx2_coll} {idx2_order})");
 
             // Create separate databases
-            let limbo_db = builder.clone().with_init_sql(table_ddl).build();
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_conn.execute(&index1_ddl).unwrap();
-            limbo_conn.execute(&index2_ddl).unwrap();
+            let zefirdb_db = builder.clone().with_init_sql(table_ddl).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_conn.execute(&index1_ddl).unwrap();
+            zefirdb_conn.execute(&index2_ddl).unwrap();
 
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             sqlite_conn.execute(table_ddl, ()).unwrap();
@@ -402,7 +405,7 @@ mod tests {
                 let val = STR_POOL[rng.random_range(0..STR_POOL.len())];
                 let insert = format!("INSERT INTO t VALUES ('{}', {})", val.replace("'", "''"), i);
                 sqlite_conn.execute(&insert, ()).unwrap();
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
             }
 
             // Test ORDER BY with each collation
@@ -413,14 +416,14 @@ mod tests {
                     );
 
                     let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
-                    let limbo_rows = limbo_exec_rows(&limbo_conn, &query);
+                    let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query);
 
                     similar_asserts::assert_eq!(
-                        Turso: limbo_rows,
+                        ZefirDB: zefirdb_rows,
                         Sqlite: sqlite_rows,
                         "MISMATCH!\nQuery: {query}\nIndex1: {index1_ddl}\nIndex2: {index2_ddl}\nSeed: {seed}\nIteration: {iter}\n\
-                            Turso ({} rows)\nSQLite ({} rows)",
-                        limbo_rows.len(),
+                            ZefirDB ({} rows)\nSQLite ({} rows)",
+                        zefirdb_rows.len(),
                         sqlite_rows.len(),
                     );
                 }
@@ -430,7 +433,7 @@ mod tests {
 
     /// Test ORDER BY with WHERE clause constraints - the optimizer might use an index
     /// for the WHERE clause but still need to sort for ORDER BY if collations don't match.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn orderby_with_where_collation_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test_tracing("orderby_with_where_collation_fuzz");
         let builder = helpers::builder_from_db(&db);
@@ -450,9 +453,9 @@ mod tests {
                 format!("CREATE INDEX idx ON t (c1 COLLATE {idx_collation} {idx_order})");
 
             // Create separate databases
-            let limbo_db = builder.clone().with_init_sql(&table_ddl).build();
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_conn.execute(&index_ddl).unwrap();
+            let zefirdb_db = builder.clone().with_init_sql(&table_ddl).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_conn.execute(&index_ddl).unwrap();
 
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             sqlite_conn.execute(&table_ddl, ()).unwrap();
@@ -470,7 +473,7 @@ mod tests {
                     i
                 );
                 sqlite_conn.execute(&insert, ()).unwrap();
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
             }
 
             // Generate queries with WHERE and ORDER BY using different collations
@@ -499,14 +502,14 @@ mod tests {
 
             for query in queries.iter() {
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, query);
-                let limbo_rows = limbo_exec_rows(&limbo_conn, query);
+                let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, query);
 
                 similar_asserts::assert_eq!(
-                    Turso: limbo_rows,
+                    ZefirDB: zefirdb_rows,
                     Sqlite: sqlite_rows,
                     "MISMATCH!\nQuery: {query}\nTable: {table_ddl}\nindex: {index_ddl}\nSeed: {seed}\nIteration: {iter}\n\
-                        Turso ({} rows)\nSQLite ({} rows)",
-                    limbo_rows.len(),
+                        ZefirDB ({} rows)\nSQLite ({} rows)",
+                    zefirdb_rows.len(),
                     sqlite_rows.len(),
                 );
             }

@@ -1,7 +1,7 @@
 @database :memory:
 
 # ALTER TABLE RENAME TO renames the table in column references like `t.b`
-# in the WHERE of a partial index, as SQLite does. Turso and SQLite quote
+# in the WHERE of a partial index, as SQLite does. ZefirDB and SQLite quote
 # the new name differently in the stored SQL, so the tests compare only
 # the part of the SQL after the table name.
 

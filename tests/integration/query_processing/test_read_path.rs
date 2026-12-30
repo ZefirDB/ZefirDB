@@ -1,17 +1,17 @@
 use crate::assertions::{AssertColumn, Cell};
-use crate::common::{limbo_exec_rows, sqlite_exec_rows, ExecRows, TempDatabase};
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows, ExecRows, TempDatabase};
 use asserting::prelude::*;
 use rusqlite::Connection as SqliteConnection;
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::vdbe::insn::{HaltAction, Insn};
-use turso_core::{ConnectOpts, LimboError, SessionRole, StepResult, Value};
-use turso_core::{Database, DatabaseOpts, MemoryIO, OpenFlags, IO};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::vdbe::insn::{HaltAction, Insn};
+use zefirdb_core::{ConnectOpts, SessionRole, StepResult, Value, ZefirError};
+use zefirdb_core::{Database, DatabaseOpts, MemoryIO, OpenFlags, IO};
+use zefirdb_sqlite::SqliteDialect;
 
-#[turso_macros::test(mvcc, init_sql = "create table test (i integer);")]
+#[zefirdb_macros::test(mvcc, init_sql = "create table test (i integer);")]
 fn test_statement_reset_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let mut stmt = conn.prepare("select ?")?;
 
@@ -19,7 +19,7 @@ fn test_statement_reset_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     stmt.run_with_row_callback(|row| {
         assert_eq!(
             *row.get::<&Value>(0).unwrap(),
-            turso_core::Value::from_i64(1)
+            zefirdb_core::Value::from_i64(1)
         );
         Ok(())
     })
@@ -32,7 +32,7 @@ fn test_statement_reset_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     stmt.run_with_row_callback(|row| {
         assert_eq!(
             *row.get::<&Value>(0).unwrap(),
-            turso_core::Value::from_i64(2)
+            zefirdb_core::Value::from_i64(2)
         );
         Ok(())
     })
@@ -41,9 +41,9 @@ fn test_statement_reset_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn recursive_cte_with_bound_termination_predicate(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut stmt = conn.prepare(
         "SELECT (
             WITH RECURSIVE seq(x) AS (
@@ -62,12 +62,12 @@ fn recursive_cte_with_bound_termination_predicate(tmp_db: TempDatabase) -> anyho
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn recursive_cte_explain_query_plan_shows_setup_and_recursive_step(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
-    let eqp_rows = limbo_exec_rows(
+    let conn = tmp_db.connect_zefirdb();
+    let eqp_rows = zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN
          WITH RECURSIVE t(a) AS (SELECT 1 UNION ALL SELECT a + 1 FROM t WHERE a < 3)
@@ -87,9 +87,9 @@ fn recursive_cte_explain_query_plan_shows_setup_and_recursive_step(
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "create table test (i integer);")]
+#[zefirdb_macros::test(mvcc, init_sql = "create table test (i integer);")]
 fn test_statement_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let mut stmt = conn.prepare("select ?, ?1, :named, ?3, ?4")?;
 
@@ -119,7 +119,7 @@ fn test_statement_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_open_existing_without_rowid_database(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let temp_dir = TempDir::new()?;
     let db_path = temp_dir.path().join("without_rowid.db");
@@ -146,10 +146,10 @@ fn test_open_existing_without_rowid_database(_tmp_db: TempDatabase) -> anyhow::R
     };
 
     let db = TempDatabase::new_with_existent(&db_path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
-    assert_eq!(limbo_exec_rows(&conn, query), sqlite_rows);
-    assert_eq!(limbo_exec_rows(&conn, schema_query), sqlite_schema);
+    assert_eq!(zefirdb_exec_rows(&conn, query), sqlite_rows);
+    assert_eq!(zefirdb_exec_rows(&conn, schema_query), sqlite_schema);
 
     assert_that!(conn.prepare("SELECT rowid FROM config"))
         .err()
@@ -159,7 +159,7 @@ fn test_open_existing_without_rowid_database(_tmp_db: TempDatabase) -> anyhow::R
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_without_rowid_table_with_secondary_index(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let temp_dir = TempDir::new()?;
     let db_path = temp_dir.path().join("without_rowid_index.db");
@@ -198,9 +198,9 @@ fn test_without_rowid_table_with_secondary_index(_tmp_db: TempDatabase) -> anyho
     };
 
     let db = TempDatabase::new_with_existent(&db_path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     for (query, sqlite_rows) in queries.iter().zip(sqlite_rows) {
-        assert_eq!(limbo_exec_rows(&conn, query), sqlite_rows, "{query}");
+        assert_eq!(zefirdb_exec_rows(&conn, query), sqlite_rows, "{query}");
     }
 
     assert_that!(conn.prepare("SELECT c0 FROM t3 INDEXED BY t3_i0 WHERE c1 = 4"))
@@ -211,7 +211,7 @@ fn test_without_rowid_table_with_secondary_index(_tmp_db: TempDatabase) -> anyho
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b integer, c integer, d integer);"
 )]
@@ -226,7 +226,7 @@ fn test_insert_parameter_remap(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // We bind ?1 = 111 and ?2 = 222 and expect (7,222,111,22).
     // ───────────────────────────────────────────────────────────────
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // prepare INSERT with re-ordered columns and constants
     let mut ins = conn.prepare("insert into test (d, c, a, b) values (22, ?, 7, ?);")?;
@@ -260,7 +260,7 @@ fn test_insert_parameter_remap(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b integer, c integer, d integer);"
 )]
@@ -276,7 +276,7 @@ fn test_insert_parameter_remap_all_params(tmp_db: TempDatabase) -> anyhow::Resul
     // The row should be (111, 444, 333, 999).
     // ───────────────────────────────────────────────────────────────
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (d, a, c, b) values (?, ?, ?, ?);")?;
 
     let values = [
@@ -314,7 +314,7 @@ fn test_insert_parameter_remap_all_params(tmp_db: TempDatabase) -> anyhow::Resul
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b integer, c integer, d integer);"
 )]
@@ -329,7 +329,7 @@ fn test_insert_parameter_multiple_remap_backwards(tmp_db: TempDatabase) -> anyho
     // The row should be (111, 222, 333, 444)
     // ───────────────────────────────────────────────────────────────
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (d,c,b,a) values (?, ?, ?, ?);")?;
 
     let values = [
@@ -367,7 +367,7 @@ fn test_insert_parameter_multiple_remap_backwards(tmp_db: TempDatabase) -> anyho
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b integer, c integer, d integer);"
 )]
@@ -382,7 +382,7 @@ fn test_insert_parameter_multiple_no_remap(tmp_db: TempDatabase) -> anyhow::Resu
     // The row should be (111, 222, 333, 444)
     // ───────────────────────────────────────────────────────────────
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (a,b,c,d) values (?, ?, ?, ?);")?;
 
     let values = [
@@ -419,7 +419,7 @@ fn test_insert_parameter_multiple_no_remap(tmp_db: TempDatabase) -> anyhow::Resu
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b integer, c integer, d integer);"
 )]
@@ -433,7 +433,7 @@ fn test_insert_parameter_multiple_row(tmp_db: TempDatabase) -> anyhow::Result<()
     // The row should be (111, 222, 333, 444), (555, 666, 777, 888)
     // ───────────────────────────────────────────────────────────────
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (b,a,d,c) values (?, ?, ?, ?), (?, ?, ?, ?);")?;
 
     let values = [
@@ -480,9 +480,9 @@ fn test_insert_parameter_multiple_row(tmp_db: TempDatabase) -> anyhow::Result<()
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "create table test (a integer, b text);")]
+#[zefirdb_macros::test(mvcc, init_sql = "create table test (a integer, b text);")]
 fn test_bind_parameters_update_query(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (a, b) values (3, 'test1');")?;
     ins.run_with_row_callback(|_| panic!("unexpected row"))?;
 
@@ -502,12 +502,12 @@ fn test_bind_parameters_update_query(tmp_db: TempDatabase) -> anyhow::Result<()>
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "create table test (a integer, b text, c integer, d integer);"
 )]
 fn test_bind_parameters_update_query_multiple_where(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (a, b, c, d) values (3, 'test1', 4, 5);")?;
     ins.run_with_row_callback(|_| panic!("unexpected row"))?;
 
@@ -529,12 +529,12 @@ fn test_bind_parameters_update_query_multiple_where(tmp_db: TempDatabase) -> any
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT);"
 )]
 fn test_bind_parameters_update_rowid_alias(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut ins = conn.prepare("insert into test (id, name) values (1, 'test');")?;
     ins.run_with_row_callback(|_| panic!("unexpected row"))?;
 
@@ -560,12 +560,12 @@ fn test_bind_parameters_update_rowid_alias(tmp_db: TempDatabase) -> anyhow::Resu
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT, age integer);"
 )]
 fn test_bind_parameters_update_rowid_alias_seek_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("insert into test (id, name, age) values (1, 'test', 4);")?;
     conn.execute("insert into test (id, name, age) values (2, 'test', 11);")?;
 
@@ -608,13 +608,13 @@ fn test_bind_parameters_update_rowid_alias_seek_rowid(tmp_db: TempDatabase) -> a
 }
 
 // TODO: mvcc fails with `BTree should have returned rowid after next`
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT, age integer);"
 )]
 fn test_bind_parameters_delete_rowid_alias_seek_out_of_order(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("insert into test (id, name, age) values (1, 'correct', 4);")?;
     conn.execute("insert into test (id, name, age) values (5, 'test', 11);")?;
 
@@ -639,17 +639,17 @@ fn test_bind_parameters_delete_rowid_alias_seek_out_of_order(
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT);"
 )]
 fn test_cte_alias(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
-    conn.execute("INSERT INTO test (id, name) VALUES (1, 'Limbo');")?;
+    let conn = tmp_db.connect_zefirdb();
+    conn.execute("INSERT INTO test (id, name) VALUES (1, 'ZefirDB');")?;
     conn.execute("INSERT INTO test (id, name) VALUES (2, 'Turso');")?;
 
     let mut stmt1 = conn.prepare(
-        "WITH a1 AS (SELECT id FROM test WHERE name = 'Limbo') SELECT a2.id FROM a1 AS a2",
+        "WITH a1 AS (SELECT id FROM test WHERE name = 'ZefirDB') SELECT a2.id FROM a1 AS a2",
     )?;
     stmt1.run_with_row_callback(|row| {
         assert_eq!(row.get::<&Value>(0).unwrap(), &Value::from_i64(1));
@@ -665,12 +665,12 @@ fn test_cte_alias(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT);"
 )]
 fn test_cte_with_union(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO test (id, name) VALUES (1, 'Alice');")?;
     conn.execute("INSERT INTO test (id, name) VALUES (2, 'Bob');")?;
 
@@ -716,9 +716,9 @@ fn test_cte_with_union(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "create table t (x, y);")]
+#[zefirdb_macros::test(mvcc, init_sql = "create table t (x, y);")]
 fn test_avg_agg(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("insert into t values (1, null), (2, null), (3, null), (null, null), (4, null)")?;
     let mut rows = Vec::new();
     let mut stmt = conn.prepare("select avg(x), avg(y) from t")?;
@@ -734,17 +734,17 @@ fn test_avg_agg(tmp_db: TempDatabase) -> anyhow::Result<()> {
     assert_eq!(
         rows,
         vec![vec![
-            turso_core::Value::from_f64((1.0 + 2.0 + 3.0 + 4.0) / (4.0)),
-            turso_core::Value::Null
+            zefirdb_core::Value::from_f64((1.0 + 2.0 + 3.0 + 4.0) / (4.0)),
+            zefirdb_core::Value::Null
         ]]
     );
 
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE test (i INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE test (i INTEGER);")]
 fn test_offset_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("INSERT INTO test VALUES (5), (4), (3), (2), (1)")?;
 
@@ -753,14 +753,14 @@ fn test_offset_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
             2,
             1,
             vec![
-                vec![turso_core::Value::from_i64(4)],
-                vec![turso_core::Value::from_i64(3)],
+                vec![zefirdb_core::Value::from_i64(4)],
+                vec![zefirdb_core::Value::from_i64(3)],
             ],
         ),
         (0, 0, vec![]),
-        (1, 0, vec![vec![turso_core::Value::from_i64(5)]]),
+        (1, 0, vec![vec![zefirdb_core::Value::from_i64(5)]]),
         (0, 1, vec![]),
-        (1, 1, vec![vec![turso_core::Value::from_i64(4)]]),
+        (1, 1, vec![vec![zefirdb_core::Value::from_i64(4)]]),
     ] {
         let mut stmt = conn.prepare("SELECT * FROM test LIMIT ? OFFSET ?")?;
         stmt.bind_at(1.try_into()?, Value::from_i64(limit))?;
@@ -778,9 +778,9 @@ fn test_offset_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_scalar_subquery_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     for (limit, expected) in [
         (Value::from_i64(0), Value::Null),
@@ -805,9 +805,9 @@ fn test_scalar_subquery_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_correlated_scalar_subquery_limit_offset_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
 
     let mut stmt = conn.prepare(
@@ -834,12 +834,12 @@ fn test_correlated_scalar_subquery_limit_offset_bind(tmp_db: TempDatabase) -> an
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE pf_job_queue (id INTEGER PRIMARY KEY, queue TEXT, available_at INTEGER, locked_until INTEGER, claim_receipt TEXT, job_attempts INTEGER, job_retry_limit INTEGER, _deleted INTEGER);"
 )]
 fn test_update_where_scalar_subquery_limit_bind(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "INSERT INTO pf_job_queue VALUES (1, 'q', 10, NULL, NULL, 0, 3, 0), (2, 'q', 5, NULL, NULL, 0, 3, 0)",
     )?;
@@ -880,12 +880,12 @@ fn test_update_where_scalar_subquery_limit_bind(tmp_db: TempDatabase) -> anyhow:
     Ok(())
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     mvcc,
     init_sql = "CREATE TABLE test (k INTEGER PRIMARY KEY, v INTEGER);"
 )]
 fn test_upsert_parameters_order(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("INSERT INTO test VALUES (1, 2), (3, 4)")?;
     let mut stmt =
@@ -908,12 +908,12 @@ fn test_upsert_parameters_order(tmp_db: TempDatabase) -> anyhow::Result<()> {
         rows,
         vec![
             vec![
-                turso_core::Value::from_i64(1),
-                turso_core::Value::from_i64(66)
+                zefirdb_core::Value::from_i64(1),
+                zefirdb_core::Value::from_i64(66)
             ],
             vec![
-                turso_core::Value::from_i64(3),
-                turso_core::Value::from_i64(66)
+                zefirdb_core::Value::from_i64(3),
+                zefirdb_core::Value::from_i64(66)
             ]
         ]
     );
@@ -925,10 +925,10 @@ fn test_upsert_parameters_order(tmp_db: TempDatabase) -> anyhow::Result<()> {
 // assertion `left == right` failed
 //   left: [[Integer(0)]]
 //  right: [[Integer(2)]]
-#[turso_macros::test(init_sql = "CREATE TABLE test (k INTEGER PRIMARY KEY, v INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE test (k INTEGER PRIMARY KEY, v INTEGER);")]
 fn test_multiple_connections_visibility(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
     conn1.execute("BEGIN")?;
     conn1.execute("INSERT INTO test VALUES (1, 2), (3, 4)")?;
     let mut stmt = conn2.prepare("SELECT COUNT(*) FROM test").unwrap();
@@ -942,9 +942,9 @@ fn test_multiple_connections_visibility(tmp_db: TempDatabase) -> anyhow::Result<
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE test (x);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE test (x);")]
 fn test_stmt_reset(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     let mut stmt1 = conn1.prepare("INSERT INTO test VALUES (?)").unwrap();
     for _ in 0..3 {
         stmt1.reset()?;
@@ -975,9 +975,9 @@ fn test_stmt_reset(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_prepare_rejects_empty_statements(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let empty_inputs = [
         ";",
         ";;;",
@@ -989,7 +989,7 @@ fn test_prepare_rejects_empty_statements(tmp_db: TempDatabase) {
     ];
 
     for sql in empty_inputs {
-        let Err(LimboError::InvalidArgument(msg)) = conn.prepare(sql) else {
+        let Err(ZefirError::InvalidArgument(msg)) = conn.prepare(sql) else {
             panic!("Expected an invalid argument error for input: {sql}");
         };
         assert_that!(msg).contains("contains no statements");
@@ -1001,16 +1001,16 @@ fn test_prepare_rejects_empty_statements(tmp_db: TempDatabase) {
             panic!("Expected parse error for input: {sql}");
         };
         match err {
-            LimboError::ParseError(_) | LimboError::LexerError(_) => {}
+            ZefirError::ParseError(_) | ZefirError::LexerError(_) => {}
             other => panic!("Unexpected error for input {sql}: {other}"),
         }
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// Test that we can join up to 64 tables, and trying to join more should fail with an error instead of panicing.
 fn test_max_joined_tables_limit(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create 65 tables
     for i in 0..65 {
@@ -1027,13 +1027,13 @@ fn test_max_joined_tables_limit(tmp_db: TempDatabase) {
 
     // Try to join 65 tables - should fail
     sql.push_str(" JOIN t64 ON t64.id = t0.id");
-    let Err(LimboError::ParseError(result)) = conn.prepare(&sql) else {
+    let Err(ZefirError::ParseError(result)) = conn.prepare(&sql) else {
         panic!("Expected an error but got no error");
     };
     assert_that!(result).contains("at most 64 tables in a join");
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 /// Test that we can create and select from a table with 1000 columns.
 fn test_many_columns(tmp_db: TempDatabase) {
     let mut create_sql = String::from("CREATE TABLE test (");
@@ -1045,7 +1045,7 @@ fn test_many_columns(tmp_db: TempDatabase) {
     }
     create_sql.push(')');
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(&create_sql).unwrap();
 
     // Insert a row with values 0-999
@@ -1083,16 +1083,16 @@ fn test_many_columns(tmp_db: TempDatabase) {
     assert_eq!(
         rows,
         vec![vec![
-            turso_core::Value::from_i64(0),
-            turso_core::Value::from_i64(100),
-            turso_core::Value::from_i64(200),
-            turso_core::Value::from_i64(300),
-            turso_core::Value::from_i64(400),
-            turso_core::Value::from_i64(500),
-            turso_core::Value::from_i64(600),
-            turso_core::Value::from_i64(700),
-            turso_core::Value::from_i64(800),
-            turso_core::Value::from_i64(900),
+            zefirdb_core::Value::from_i64(0),
+            zefirdb_core::Value::from_i64(100),
+            zefirdb_core::Value::from_i64(200),
+            zefirdb_core::Value::from_i64(300),
+            zefirdb_core::Value::from_i64(400),
+            zefirdb_core::Value::from_i64(500),
+            zefirdb_core::Value::from_i64(600),
+            zefirdb_core::Value::from_i64(700),
+            zefirdb_core::Value::from_i64(800),
+            zefirdb_core::Value::from_i64(900),
         ]]
     );
 }
@@ -1100,9 +1100,9 @@ fn test_many_columns(tmp_db: TempDatabase) {
 /// Regression test for https://github.com/tursodatabase/turso/issues/5232
 /// SELECT with more than SQLITE_MAX_COLUMN (2000) columns should return an error,
 /// not panic from u16 overflow.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_too_many_columns_in_select(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // 2001 columns should exceed the SQLITE_MAX_COLUMN limit of 2000
     let columns = std::iter::repeat_n("1", 2001).collect::<Vec<_>>().join(",");
@@ -1114,7 +1114,7 @@ fn test_too_many_columns_in_select(tmp_db: TempDatabase) {
     );
     let err = result.unwrap_err();
     assert!(
-        matches!(err, LimboError::ParseError(ref msg) if msg.contains("too many columns")),
+        matches!(err, ZefirError::ParseError(ref msg) if msg.contains("too many columns")),
         "Expected 'too many columns' error, got: {err}"
     );
 
@@ -1134,7 +1134,7 @@ fn test_too_many_columns_in_select(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE profiles (id INTEGER PRIMARY KEY, bio TEXT, user_id INTEGER NOT NULL)"
 )]
 fn test_bind_in_exists_subquery(tmp_db: TempDatabase) -> anyhow::Result<()> {
@@ -1161,12 +1161,12 @@ fn test_bind_in_exists_subquery(tmp_db: TempDatabase) -> anyhow::Result<()> {
         assert_eq!(sqlite_rows[0].2, 42);
     }
 
-    // Now verify turso matches sqlite with the same bound parameters.
+    // Now verify zefirdb matches sqlite with the same bound parameters.
     // Use has_slot() assertions to validate parameter registration — this is
     // the same check that bind_positional() performs in the Rust binding.
     // bind_at() alone silently succeeds even when parameters are unregistered,
     // which masked the bug this test is meant to catch.
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut stmt = conn.prepare(query)?;
     assert!(
         stmt.parameters().has_slot(1.try_into().unwrap()),
@@ -1178,12 +1178,12 @@ fn test_bind_in_exists_subquery(tmp_db: TempDatabase) -> anyhow::Result<()> {
     );
     stmt.bind_at(1.try_into()?, Value::from_i64(42))?;
     stmt.bind_at(2.try_into()?, Value::from_i64(1))?;
-    let mut turso_rows = Vec::new();
+    let mut zefirdb_rows = Vec::new();
     stmt.run_with_row_callback(|row| {
-        turso_rows.push(row.get::<&Value>(2).unwrap().clone());
+        zefirdb_rows.push(row.get::<&Value>(2).unwrap().clone());
         Ok(())
     })?;
-    assert_that!(turso_rows)
+    assert_that!(zefirdb_rows)
         .single_element()
         .is_equal_to(Cell::from(42));
     Ok(())
@@ -1191,7 +1191,7 @@ fn test_bind_in_exists_subquery(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// Column names for bound parameters must match SQLite:
 ///   bare `?` → "?", explicit `?NNN` → "?NNN", named → verbatim text.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_parameter_column_names(tmp_db: TempDatabase) {
     let cases: &[(&str, &[&str])] = &[
         ("SELECT ?, ?", &["?", "?"]),
@@ -1215,22 +1215,22 @@ fn test_parameter_column_names(tmp_db: TempDatabase) {
         assert_eq!(names, *expected, "SQLite column names mismatch for: {sql}");
     }
 
-    // Verify Turso matches
-    let conn = tmp_db.connect_limbo();
+    // Verify ZefirDB matches
+    let conn = tmp_db.connect_zefirdb();
     for (sql, expected) in cases {
         let stmt = conn.prepare(sql).unwrap();
         let names: Vec<String> = (0..stmt.num_columns())
             .map(|i| stmt.get_column_name(i).to_string())
             .collect();
         let expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
-        assert_eq!(names, expected, "Turso column names mismatch for: {sql}");
+        assert_eq!(names, expected, "ZefirDB column names mismatch for: {sql}");
     }
 }
 
 /// The planner replaces some result columns with a column of a subquery: the
 /// window rewrite and the unnesting of a correlated subquery do this. A
 /// result column keeps the name that SQLite gives it before such a rewrite.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t(a, c);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t(a, c);")]
 fn test_rewritten_result_column_names(tmp_db: TempDatabase) {
     let queries = [
         "SELECT a, (SELECT max(c) FROM t u WHERE u.a = t.a) FROM t",
@@ -1246,7 +1246,7 @@ fn test_rewritten_result_column_names(tmp_db: TempDatabase) {
     sqlite_conn
         .execute_batch("CREATE TABLE t(a, c); CREATE TABLE s(a, column1);")
         .unwrap();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE s(a, column1)").unwrap();
     conn.execute("INSERT INTO t VALUES (1, 10), (1, 20), (2, 30)")
         .unwrap();
@@ -1261,7 +1261,7 @@ fn test_rewritten_result_column_names(tmp_db: TempDatabase) {
         let names: Vec<String> = (0..stmt.num_columns())
             .map(|i| stmt.get_column_name(i).to_string())
             .collect();
-        assert_eq!(names, expected, "Turso column names mismatch for: {sql}");
+        assert_eq!(names, expected, "ZefirDB column names mismatch for: {sql}");
     };
     for sql in queries {
         assert_sqlite_names(sql);
@@ -1280,7 +1280,7 @@ fn test_rewritten_result_column_names(tmp_db: TempDatabase) {
 
 /// Parameters in expressions that produce no bytecode must still be counted,
 /// as SQLite counts every parameter in the SQL text.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (x INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (x INTEGER);")]
 fn test_parameters_count_includes_parameters_without_bytecode(tmp_db: TempDatabase) {
     let cases = [
         "SELECT x FROM t WHERE x = ?",
@@ -1312,7 +1312,7 @@ fn test_parameters_count_includes_parameters_without_bytecode(tmp_db: TempDataba
             "CREATE TABLE t (x INTEGER); CREATE TABLE u (x INTEGER PRIMARY KEY, y UNIQUE);",
         )
         .unwrap();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE u (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
     for sql in cases {
@@ -1340,8 +1340,8 @@ fn test_parameters_count_includes_parameters_without_bytecode(tmp_db: TempDataba
 fn test_column_range_reentry_after_io_yield() -> anyhow::Result<()> {
     use crate::queued_io::QueuedIo;
     use std::sync::Arc;
-    use turso_core::{Database, DatabaseOpts};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{Database, DatabaseOpts};
+    use zefirdb_sqlite::SqliteDialect;
 
     const ROWS: i64 = 4;
     // ~100KB of TEXT per row spans dozens of overflow pages, so reading one
@@ -1432,8 +1432,8 @@ fn test_column_range_reentry_after_io_yield() -> anyhow::Result<()> {
 fn test_columns_before_overflow_value_do_not_read_overflow_pages() -> anyhow::Result<()> {
     use crate::queued_io::{QueuedIo, QueuedIoOpKind};
     use std::sync::Arc;
-    use turso_core::{Database, DatabaseOpts};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{Database, DatabaseOpts};
+    use zefirdb_sqlite::SqliteDialect;
 
     const ROWS: i64 = 8;
     // A 100KB value fills about 25 overflow pages of 4096 bytes.
@@ -1544,11 +1544,11 @@ fn test_columns_before_overflow_value_do_not_read_overflow_pages() -> anyhow::Re
 /// The inner table of the join is scanned once per outer row. After the first
 /// outer row, an UPDATE on the same connection rewrites the large value, and
 /// the next scan reads the row again from the same place on the same page.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_overflow_value_read_again_after_row_is_rewritten(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, b TEXT, tail TEXT)")?;
     conn.execute(
         "INSERT INTO t VALUES (1, replace(hex(zeroblob(10000)), '0', 'a') || 'END1', 'tail')",
@@ -1559,7 +1559,7 @@ fn test_overflow_value_read_again_after_row_is_rewritten(
     let mut stmt = conn.prepare(
         "SELECT a.x, substr(t.b, 19995, 10), t.tail FROM a LEFT JOIN t ON instr(t.b, a.want) > 0",
     )?;
-    let next_row = |stmt: &mut turso_core::Statement| -> anyhow::Result<Vec<Value>> {
+    let next_row = |stmt: &mut zefirdb_core::Statement| -> anyhow::Result<Vec<Value>> {
         loop {
             match stmt.step()? {
                 StepResult::Row => {

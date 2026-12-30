@@ -3,10 +3,10 @@
 # marks in the source. A funnel is the one function that does a job, which
 # other code must call instead of doing the job by hand.
 #
-# A funnel is marked with #[turso_macros::funnel(id, bans, scope)]. Its rule
+# A funnel is marked with #[zefirdb_macros::funnel(id, bans, scope)]. Its rule
 # bans the `bans` patterns in the `scope` files, except in `mod tests` and in
 # the funnel functions. To allow one expression, wrap it in
-# turso_macros::funnel_bypass!(id = ..., reason = ..., <expr>): ast-grep does
+# zefirdb_macros::funnel_bypass!(id = ..., reason = ..., <expr>): ast-grep does
 # not parse macro arguments, so no rule sees it. scripts/lint/run.sh runs the
 # rules.
 #
@@ -46,11 +46,11 @@ rule:
       regex: '$1'
     - kind: macro_invocation
       regex: '$1'
-" core
+" crates/zefirdb-core
 }
 
-find_marks '^#\[(turso_macros::)?funnel\(' >"$work/funnels.json"
-find_marks '^(turso_macros::)?funnel_bypass!' >"$work/bypasses.json"
+find_marks '^#\[(zefirdb_macros::)?funnel\(' >"$work/funnels.json"
+find_marks '^(zefirdb_macros::)?funnel_bypass!' >"$work/bypasses.json"
 
 python3 -I - "$work" <<'EOF'
 import json, re, sys
@@ -136,13 +136,13 @@ for hit in load("bypasses.json"):
 
 for fid, (at, args) in sorted(defs.items()):
     # The macro accepts only [a-z0-9-] in an id, so the id needs no escape.
-    funnel_mark = r'^#\[(turso_macros::)?funnel\(\s*id\s*=\s*"' + fid + '"'
+    funnel_mark = r'^#\[(zefirdb_macros::)?funnel\(\s*id\s*=\s*"' + fid + '"'
     rule = {
         "id": f"funnel-{fid}",
         "language": "rust",
         "severity": "error",
         "message": f"Call the funnel {fid!r} ({at}) instead, or wrap this expression in "
-        f"turso_macros::funnel_bypass!(id = \"{fid}\", reason = \"...\", <expr>).",
+        f"zefirdb_macros::funnel_bypass!(id = \"{fid}\", reason = \"...\", <expr>).",
         "files": args["scope"],
     }
     if args.get("ignores"):

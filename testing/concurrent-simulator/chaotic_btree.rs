@@ -8,7 +8,7 @@
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::atomic::{AtomicI64, Ordering};
-use turso_core::LimboError;
+use zefirdb_core::ZefirError;
 
 use crate::chaotic_elle::{ChaoticWorkload, ChaoticWorkloadProfile};
 use crate::operations::{OpResult, Operation, TxMode};
@@ -63,13 +63,13 @@ impl ChaoticWorkload for BtreeRebalanceWorkload {
             return match result {
                 Some(Ok(_)) => None,
                 Some(Err(
-                    LimboError::OutOfMemory
-                    | LimboError::Busy
-                    | LimboError::BusySnapshot
-                    | LimboError::WriteWriteConflict
-                    | LimboError::CommitDependencyAborted
-                    | LimboError::SchemaUpdated
-                    | LimboError::SchemaConflict,
+                    ZefirError::OutOfMemory
+                    | ZefirError::Busy
+                    | ZefirError::BusySnapshot
+                    | ZefirError::WriteWriteConflict
+                    | ZefirError::CommitDependencyAborted
+                    | ZefirError::SchemaUpdated
+                    | ZefirError::SchemaConflict,
                 )) => Some(Operation::IntegrityCheck),
                 Some(Err(error)) => {
                     tracing::trace!(
@@ -82,7 +82,7 @@ impl ChaoticWorkload for BtreeRebalanceWorkload {
         }
 
         if let Some(Err(error)) = result {
-            if matches!(error, LimboError::OutOfMemory) {
+            if matches!(error, ZefirError::OutOfMemory) {
                 self.validating_after_allocation_failure = true;
                 return Some(Operation::IntegrityCheck);
             }
@@ -359,7 +359,7 @@ mod tests {
 
         assert!(matches!(workload.next(None), Some(Operation::Commit)));
         assert!(matches!(
-            workload.next(Some(Err(LimboError::OutOfMemory))),
+            workload.next(Some(Err(ZefirError::OutOfMemory))),
             Some(Operation::IntegrityCheck)
         ));
         assert!(workload.next(Some(Ok(Vec::new()))).is_none());
@@ -371,15 +371,15 @@ mod tests {
 
         assert!(matches!(workload.next(None), Some(Operation::Commit)));
         assert!(matches!(
-            workload.next(Some(Err(LimboError::OutOfMemory))),
+            workload.next(Some(Err(ZefirError::OutOfMemory))),
             Some(Operation::IntegrityCheck)
         ));
         assert!(matches!(
-            workload.next(Some(Err(LimboError::OutOfMemory))),
+            workload.next(Some(Err(ZefirError::OutOfMemory))),
             Some(Operation::IntegrityCheck)
         ));
         assert!(matches!(
-            workload.next(Some(Err(LimboError::Busy))),
+            workload.next(Some(Err(ZefirError::Busy))),
             Some(Operation::IntegrityCheck)
         ));
         assert!(workload.next(Some(Ok(Vec::new()))).is_none());

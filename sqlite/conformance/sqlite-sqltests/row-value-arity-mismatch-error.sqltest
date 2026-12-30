@@ -5,7 +5,7 @@
 # When a row-value expression appears where a scalar is required, or the
 # operands of a binary operator, BETWEEN, or IN have mismatched arities,
 # SQLite reports "row value misused" (or, for IN with a row-value LHS,
-# "IN(...) element has N term(s) - expected M"). Turso used to leak the
+# "IN(...) element has N term(s) - expected M"). ZefirDB used to leak the
 # internal arity counts into the error message instead, e.g.:
 #   all arguments to binary operator > must return the same number of values.
 #   Got: (1) > (2)

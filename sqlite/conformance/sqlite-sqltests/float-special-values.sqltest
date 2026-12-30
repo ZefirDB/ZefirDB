@@ -1,6 +1,6 @@
 @database :memory:
 
-# Infinity, negative infinity, negative zero and NaN. SQLite and Turso store
+# Infinity, negative infinity, negative zero and NaN. SQLite and ZefirDB store
 # the first three as they are and turn a NaN into NULL.
 
 test float-infinities-sort-around-every-number {

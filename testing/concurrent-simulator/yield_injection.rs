@@ -1,7 +1,7 @@
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
 
 /// Following specifies the max number of yields per instance. 20 here is arbitrary, smaller means
 /// less interleaving but having large number can slow down the execution.

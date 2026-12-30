@@ -4,8 +4,8 @@
 # Usage:
 #   scripts/stack/min-stack.sh [-b BINARY]... [-S] [-e SQL]... [SQL_FILE]...
 #
-#   -b BINARY  tursodb binary to measure; repeat to compare binaries
-#              (default: target/release/tursodb)
+#   -b BINARY  zefirdb binary to measure; repeat to compare binaries
+#              (default: target/release/zefirdb)
 #   -S         also measure the sqlite3 on PATH, as a reference
 #   -e SQL     SQL text to run; may be repeated
 #   SQL_FILE   SQL script to run; may be repeated
@@ -14,7 +14,7 @@
 #
 # Examples:
 #   scripts/stack/min-stack.sh -S upsert.sql
-#   scripts/stack/min-stack.sh -b /tmp/tursodb-main -b target/release/tursodb -e "SELECT 1;" *.sql
+#   scripts/stack/min-stack.sh -b /tmp/zefirdb-main -b target/release/zefirdb -e "SELECT 1;" *.sql
 #
 # Each binary runs the script on an in-memory database with the stack limited
 # by `ulimit -s`. The CLI runs statements on the main thread, so the limit
@@ -51,7 +51,7 @@ shift $((OPTIND - 1))
 files=("$@")
 
 if [ ${#binaries[@]} -eq 0 ]; then
-  binaries=(target/release/tursodb)
+  binaries=(target/release/zefirdb)
 fi
 for bin in "${binaries[@]}"; do
   if [ ! -x "$bin" ]; then
@@ -60,7 +60,7 @@ for bin in "${binaries[@]}"; do
   fi
 done
 kinds=()
-for _ in "${binaries[@]}"; do kinds+=(tursodb); done
+for _ in "${binaries[@]}"; do kinds+=(zefirdb); done
 if [ "$with_sqlite" -eq 1 ]; then
   if ! command -v sqlite3 > /dev/null; then
     echo "error: -S needs sqlite3 on PATH" >&2

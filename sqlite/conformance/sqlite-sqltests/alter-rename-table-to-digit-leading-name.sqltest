@@ -6,7 +6,7 @@
 # it rewrites the stored CREATE TABLE and CREATE INDEX text. A bare `1a` is not
 # a valid identifier, so writing it unquoted leaves schema rows that no longer
 # parse: the next ALTER in the same session fails with `bad number '1'`, and
-# the database file can no longer be opened by Turso or SQLite.
+# the database file can no longer be opened by ZefirDB or SQLite.
 
 setup renamed-to-digit-leading-name {
     CREATE TABLE t(a);

@@ -4,8 +4,8 @@
 //! generated schema and, after every statement, verifies the fundamental IVM
 //! invariant: the contents of a materialized view must equal a fresh
 //! evaluation of its defining query. SQLite has no materialized views, so the
-//! view DDL executes on Turso only and both sides of the comparison run on
-//! the same Turso connection — any divergence is an incremental-maintenance
+//! view DDL executes on ZefirDB only and both sides of the comparison run on
+//! the same ZefirDB connection — any divergence is an incremental-maintenance
 //! bug, never a semantics ambiguity. The defining query itself is still
 //! pinned to SQLite semantics transitively, because the base tables it reads
 //! are covered by the regular differential oracle.
@@ -141,7 +141,7 @@ pub(crate) enum IvmCreateOutcome {
         /// main table guarantees that every leaf of the generated view is
         /// driven at least once; unrelated tables are harmless extra probes.
         leaf_probes: Vec<String>,
-        /// Statements already executed (Turso-only, e.g. a plain `CREATE
+        /// Statements already executed (ZefirDB-only, e.g. a plain `CREATE
         /// VIEW` the materialized view above reads from) that must be
         /// logged before `sql` so a replay of test.sql can resolve it.
         extra_setup: Vec<String>,
@@ -168,7 +168,7 @@ pub struct IvmState {
     views: Vec<IvmView>,
     next_id: usize,
     /// Names of plain (non-materialized) views created as relation sources
-    /// for materialized views. Turso-only, never checked directly.
+    /// for materialized views. ZefirDB-only, never checked directly.
     plain_views: Vec<String>,
     next_plain_view_id: usize,
     /// Round-robin cursor into `COLLATION_MUTATIONS`.
@@ -205,7 +205,7 @@ impl IvmState {
         sql.to_string()
     }
 
-    /// Generate and execute one CREATE MATERIALIZED VIEW on Turso.
+    /// Generate and execute one CREATE MATERIALIZED VIEW on ZefirDB.
     ///
     /// Returns `None` when the schema has no usable tables. Rejections are
     /// reported with their capability expectation: unsupported compositions
@@ -213,11 +213,11 @@ impl IvmState {
     /// oracle failure in the runner.
     pub(crate) fn try_create_view(
         &mut self,
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         schema: &Schema,
         rng: &mut ChaCha8Rng,
     ) -> Option<IvmCreateOutcome> {
-        // Statements already executed (Turso-only) that a materialized-view
+        // Statements already executed (ZefirDB-only) that a materialized-view
         // definition below depends on and that must be logged before it.
         let mut extra_setup = Vec::new();
 
@@ -252,7 +252,7 @@ impl IvmState {
             // Create a brand-new plain view (possibly itself over another
             // plain view) and wrap it in the materialized view, instead of
             // reading tables directly.
-            match self.try_create_plain_view(turso_conn, schema, rng) {
+            match self.try_create_plain_view(zefirdb_conn, schema, rng) {
                 Some((pv_sql, pv_name)) => {
                     extra_setup.push(pv_sql);
                     GeneratedDefinition {
@@ -269,7 +269,7 @@ impl IvmState {
         self.next_id += 1;
         let sql = format!("CREATE MATERIALIZED VIEW \"{name}\" AS {}", definition.sql);
 
-        match DifferentialOracle::execute_turso(turso_conn, &sql) {
+        match DifferentialOracle::execute_zefirdb(zefirdb_conn, &sql) {
             QueryResult::Error(error) => Some(IvmCreateOutcome::Rejected {
                 sql,
                 error,
@@ -305,14 +305,14 @@ impl IvmState {
     }
 
     /// Create a plain (non-materialized) `CREATE VIEW` as a relation source
-    /// for a materialized view, executed on Turso only: nothing ever queries
+    /// for a materialized view, executed on ZefirDB only: nothing ever queries
     /// it against SQLite, only the materialized view wrapping it is checked.
     /// Sometimes built over an already-tracked plain view instead of a table
     /// (view over view). Returns `None` (not a rejection) when there is
     /// nothing to build it from, or the engine rejects the attempt.
     fn try_create_plain_view(
         &mut self,
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         schema: &Schema,
         rng: &mut ChaCha8Rng,
     ) -> Option<(String, String)> {
@@ -340,7 +340,7 @@ impl IvmState {
         let name = format!("ivm_pv{}", self.next_plain_view_id);
         self.next_plain_view_id += 1;
         let sql = format!("CREATE VIEW \"{name}\" AS {select}");
-        match DifferentialOracle::execute_turso(turso_conn, &sql) {
+        match DifferentialOracle::execute_zefirdb(zefirdb_conn, &sql) {
             QueryResult::Error(_) => None,
             _ => {
                 self.plain_views.push(name.clone());
@@ -376,11 +376,11 @@ impl IvmState {
     /// FAIL keeps the rows written before the conflict, so those rows must
     /// reach the views even though the statement fails; the plain INSERT
     /// aborts and must leave nothing behind. `r1 < r2` are the table's two
-    /// smallest rowids, read from Turso (both engines hold the same rows).
+    /// smallest rowids, read from ZefirDB (both engines hold the same rows).
     /// Returns `None` when no main-database table has two rows.
     pub(crate) fn fail_mode_transaction(
         &self,
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         schema: &Schema,
         rng: &mut ChaCha8Rng,
     ) -> Option<Vec<String>> {
@@ -395,7 +395,8 @@ impl IvmState {
         let table = tables[rng.random_range(0..tables.len())];
         let name = quoted(&table.name);
         let rowids_sql = format!("SELECT rowid FROM {name} ORDER BY rowid LIMIT 2");
-        let QueryResult::Rows(rows) = DifferentialOracle::execute_turso(turso_conn, &rowids_sql)
+        let QueryResult::Rows(rows) =
+            DifferentialOracle::execute_zefirdb(zefirdb_conn, &rowids_sql)
         else {
             return None;
         };
@@ -483,19 +484,19 @@ impl IvmState {
     /// Verify the IVM invariant for every tracked view: the materialized
     /// contents (as a user would read them) must equal a fresh evaluation of
     /// the defining query, as multisets. A view whose defining query fails
-    /// while it runs on both Turso and SQLite is not checked, because the
+    /// while it runs on both ZefirDB and SQLite is not checked, because the
     /// query has no result to compare with (for example, SUM overflows on the
     /// current rows).
     pub(crate) fn check_views(
         &self,
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
     ) -> OracleResult {
         let mut failures = Vec::new();
         for view in &self.views {
             let view_sql = format!("SELECT * FROM \"{}\"", view.name);
-            let view_result = DifferentialOracle::execute_turso(turso_conn, &view_sql);
-            let query_result = DifferentialOracle::execute_turso(turso_conn, &view.definition);
+            let view_result = DifferentialOracle::execute_zefirdb(zefirdb_conn, &view_sql);
+            let query_result = DifferentialOracle::execute_zefirdb(zefirdb_conn, &view.definition);
 
             let (view_rows, query_rows) = match (view_result, query_result) {
                 (QueryResult::Rows(v), QueryResult::Rows(q)) => (v, q),
@@ -550,7 +551,7 @@ impl IvmState {
             // NOCASE). In the columns where the view made that choice, accept
             // any value equal under the column's collation; compare every
             // other column exactly.
-            let chosen = match chosen_value_collations(turso_conn, &view.name) {
+            let chosen = match chosen_value_collations(zefirdb_conn, &view.name) {
                 Ok(chosen) => chosen,
                 Err(error) => {
                     failures.push(format!(
@@ -582,10 +583,10 @@ impl IvmState {
 /// the value it shows among several that compare equal, or `None` when the
 /// column's value is exact.
 fn chosen_value_collations(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     view_name: &str,
 ) -> Result<Vec<Option<ChosenValue>>, String> {
-    turso_conn
+    zefirdb_conn
         .materialized_view_chosen_value_collations(view_name)
         .map_err(|error| {
             format!("reading the chosen-value columns of {view_name} failed: {error}")
@@ -1591,7 +1592,7 @@ fn join(tables: &[&Table], rng: &mut ChaCha8Rng) -> Option<String> {
 }
 
 /// True when SQLite prepares `sql` but fails while running it. A query that
-/// SQLite cannot prepare, such as one that reads a Turso-only view, returns
+/// SQLite cannot prepare, such as one that reads a ZefirDB-only view, returns
 /// false: SQLite then says nothing about whether the query can succeed.
 fn sqlite_fails_while_running(sqlite_conn: &rusqlite::Connection, sql: &str) -> bool {
     if sqlite_conn.prepare(sql).is_err() {
@@ -1605,8 +1606,8 @@ mod tests {
     use super::*;
     use rand::SeedableRng;
     use sql_gen::SchemaBuilder;
-    use turso_core::{ConnectOpts, Database, SessionRole};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, Database, SessionRole};
+    use zefirdb_sqlite::SqliteDialect;
 
     fn test_schema() -> Schema {
         SchemaBuilder::new()
@@ -1628,13 +1629,13 @@ mod tests {
             .build()
     }
 
-    fn open_turso_with_views(name: &str) -> Arc<turso_core::Connection> {
+    fn open_zefirdb_with_views(name: &str) -> Arc<zefirdb_core::Connection> {
         let io = Arc::new(crate::memory::MemorySimIO::new(42));
         let db = Database::open_file_with_flags(
             io,
             name,
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new().with_views(true),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new().with_views(true),
             None,
             Arc::new(SqliteDialect),
         )
@@ -1671,7 +1672,7 @@ mod tests {
 
     #[test]
     fn check_views_passes_after_dml_and_catches_stale_definition() {
-        let conn = open_turso_with_views("ivm-check-test.db");
+        let conn = open_zefirdb_with_views("ivm-check-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         for sql in [
             "CREATE TABLE t(id INTEGER PRIMARY KEY, num INTEGER)",
@@ -1679,7 +1680,7 @@ mod tests {
             "CREATE MATERIALIZED VIEW v AS SELECT id, num FROM t WHERE num >= 20",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1694,7 +1695,7 @@ mod tests {
 
         // Maintenance must keep the view in sync through inserts and deletes.
         for sql in ["INSERT INTO t VALUES (4, 40)", "DELETE FROM t WHERE id = 2"] {
-            assert!(!DifferentialOracle::execute_turso(&conn, sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&conn, sql).is_error());
         }
         assert!(state.check_views(&conn, &sqlite).is_pass());
 
@@ -1706,7 +1707,7 @@ mod tests {
 
     #[test]
     fn check_views_skips_a_definition_that_fails_on_both_engines() {
-        let conn = open_turso_with_views("ivm-both-fail-test.db");
+        let conn = open_zefirdb_with_views("ivm-both-fail-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT k, COUNT(*), SUM(id), MAX(id) FROM t GROUP BY k";
         let create_view = format!("CREATE MATERIALIZED VIEW v AS {definition}");
@@ -1728,11 +1729,11 @@ mod tests {
                 continue;
             }
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
-        assert!(DifferentialOracle::execute_turso(&conn, definition).is_error());
+        assert!(DifferentialOracle::execute_zefirdb(&conn, definition).is_error());
         assert!(DifferentialOracle::execute_sqlite(&sqlite, definition).is_error());
 
         let mut state = IvmState::new();
@@ -1742,11 +1743,11 @@ mod tests {
         });
         assert!(state.check_views(&conn, &sqlite).is_pass());
 
-        // A definition that fails on Turso but runs on SQLite is a failure.
+        // A definition that fails on ZefirDB but runs on SQLite is a failure.
         state.views[0].definition = "SELECT x FROM only_in_sqlite".into();
         assert!(state.check_views(&conn, &sqlite).is_fail());
 
-        // A definition that SQLite cannot prepare says nothing about Turso's
+        // A definition that SQLite cannot prepare says nothing about ZefirDB's
         // error, so it is a failure too.
         state.views[0].definition = "SELECT x FROM missing_everywhere".into();
         assert!(state.check_views(&conn, &sqlite).is_fail());
@@ -1754,7 +1755,7 @@ mod tests {
 
     #[test]
     fn check_views_reports_every_exact_mismatch() {
-        let conn = open_turso_with_views("ivm-exact-mismatch-test.db");
+        let conn = open_zefirdb_with_views("ivm-exact-mismatch-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         for sql in [
             "CREATE TABLE t(x INTEGER)",
@@ -1765,7 +1766,7 @@ mod tests {
             "CREATE MATERIALIZED VIEW v_arity AS SELECT x FROM t WHERE 0",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1811,7 +1812,7 @@ mod tests {
 
     #[test]
     fn compositional_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-composition-test.db");
+        let conn = open_zefirdb_with_views("ivm-composition-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT COUNT(*) FROM a JOIN b ON a.k = b.k \
                           UNION ALL SELECT COUNT(*) FROM c";
@@ -1825,7 +1826,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_composed AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1846,7 +1847,7 @@ mod tests {
             "DELETE FROM c WHERE id = 1",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -1858,7 +1859,7 @@ mod tests {
 
     #[test]
     fn join_to_set_op_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-join-setop-test.db");
+        let conn = open_zefirdb_with_views("ivm-join-setop-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT a.k FROM a JOIN b ON a.k = b.k UNION SELECT k FROM c";
         for sql in [
@@ -1871,7 +1872,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_join_setop AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1892,7 +1893,7 @@ mod tests {
             "DELETE FROM a WHERE id = 1",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -1904,7 +1905,7 @@ mod tests {
 
     #[test]
     fn set_op_to_aggregate_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-setop-aggregate-test.db");
+        let conn = open_zefirdb_with_views("ivm-setop-aggregate-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT value, COUNT(*), SUM(value) FROM (\
                           SELECT k AS value FROM a \
@@ -1918,7 +1919,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_setop_aggregate AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1939,7 +1940,7 @@ mod tests {
             "UPDATE b SET k = 50 WHERE id = 2",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -1951,7 +1952,7 @@ mod tests {
 
     #[test]
     fn mixed_set_op_to_aggregate_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-mixed-setop-aggregate-test.db");
+        let conn = open_zefirdb_with_views("ivm-mixed-setop-aggregate-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT value, COUNT(*) FROM (\
                           SELECT k AS value FROM a \
@@ -1968,7 +1969,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_mixed_setop_aggregate AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -1989,7 +1990,7 @@ mod tests {
             "DELETE FROM c WHERE id = 1",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -2001,7 +2002,7 @@ mod tests {
 
     #[test]
     fn aggregate_to_set_op_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-aggregate-setop-test.db");
+        let conn = open_zefirdb_with_views("ivm-aggregate-setop-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT k, COUNT(*) AS n FROM a GROUP BY k \
                           UNION \
@@ -2014,7 +2015,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_aggregate_setop AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -2035,7 +2036,7 @@ mod tests {
             "UPDATE b SET k = 50 WHERE id = 2",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -2047,7 +2048,7 @@ mod tests {
 
     #[test]
     fn arranged_input_to_join_oracle_mutates_every_leaf() {
-        let conn = open_turso_with_views("ivm-arranged-join-input-test.db");
+        let conn = open_zefirdb_with_views("ivm-arranged-join-input-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let definition = "SELECT d.k, d.n, r.label FROM (\
                           SELECT k, COUNT(*) AS n FROM a GROUP BY k) AS d \
@@ -2060,7 +2061,7 @@ mod tests {
             &format!("CREATE MATERIALIZED VIEW v_arranged_join AS {definition}"),
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
         }
@@ -2081,7 +2082,7 @@ mod tests {
             "INSERT INTO r VALUES (10, 'ten-again')",
         ] {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             assert!(
@@ -2099,12 +2100,12 @@ mod tests {
     /// checker would then compare a legal choice exactly and fail.
     #[test]
     fn composed_views_over_collated_columns_pass_every_collation_mutation() {
-        let conn = open_turso_with_views("ivm-composed-collation-test.db");
+        let conn = open_zefirdb_with_views("ivm-composed-collation-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         let (create, insert) = collation_probe_bootstrap_sql();
         for sql in create.iter().chain(&insert) {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "setup failed: {sql}"
             );
             sqlite.execute_batch(sql).unwrap();
@@ -2123,7 +2124,7 @@ mod tests {
             }
             let name = format!("v_composed_{seed}");
             let create_view = format!("CREATE MATERIALIZED VIEW {name} AS {}", relation.sql);
-            if DifferentialOracle::execute_turso(&conn, &create_view).is_error() {
+            if DifferentialOracle::execute_zefirdb(&conn, &create_view).is_error() {
                 continue;
             }
             state.views.push(IvmView {
@@ -2141,7 +2142,7 @@ mod tests {
         check("creating the views");
         for sql in COLLATION_MUTATIONS {
             assert!(
-                !DifferentialOracle::execute_turso(&conn, sql).is_error(),
+                !DifferentialOracle::execute_zefirdb(&conn, sql).is_error(),
                 "mutation failed: {sql}"
             );
             check(sql);

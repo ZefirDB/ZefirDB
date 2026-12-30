@@ -4,20 +4,20 @@
 //! must not accumulate per-database state in process-global structures.
 
 use std::sync::{Arc, Weak};
-use turso_core::{ConnectOpts, Database, OpenFlags, SessionRole, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, OpenFlags, SessionRole, StepResult};
+use zefirdb_sqlite::SqliteDialect;
 
 /// Run a small MVCC workload on a fresh database at `path`, then drop all
 /// handles and return weak references to the `Database` and its `MvStore`.
 fn open_run_drop_mvcc(
-    io: &Arc<dyn turso_core::IO + Send>,
+    io: &Arc<dyn zefirdb_core::IO + Send>,
     path: &std::path::Path,
 ) -> (Weak<Database>, Weak<impl Sized>) {
     let db = Database::open_file_with_flags(
         io.clone(),
         path.to_str().unwrap(),
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )
@@ -74,7 +74,7 @@ fn open_run_drop_mvcc(
 #[test]
 fn test_mvcc_database_dropped_releases_memory() {
     let tmp_dir = tempfile::TempDir::new().unwrap();
-    let io: Arc<dyn turso_core::IO + Send> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO + Send> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
 
     for cycle in 0..5 {
         let path = tmp_dir.path().join(format!("leak-{cycle}.db"));

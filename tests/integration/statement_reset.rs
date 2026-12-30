@@ -1,17 +1,17 @@
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::assertions::{AssertColumn, Cell};
-use crate::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
 use crate::queued_io::QueuedIo;
 use asserting::prelude::*;
 use rusqlite::StatementStatus;
-use turso_core::StatementStatusCounter;
-use turso_core::{vdbe::StepResult, SessionRole};
-use turso_core::{ConnectOpts, Database, LimboError};
+use zefirdb_core::StatementStatusCounter;
+use zefirdb_core::{vdbe::StepResult, SessionRole};
+use zefirdb_core::{ConnectOpts, Database, ZefirError};
 
 /// Helper: step a statement through IO until it returns Row or Done.
-fn step_blocking(stmt: &mut turso_core::Statement) -> turso_core::Result<StepResult> {
+fn step_blocking(stmt: &mut zefirdb_core::Statement) -> zefirdb_core::Result<StepResult> {
     loop {
         match stmt.step()? {
             StepResult::IO => stmt._io().step()?,
@@ -27,20 +27,20 @@ enum ResetHook {
     BusyHandlerAfterPrepare,
 }
 
-fn set_busy_handler_if_needed(conn: &Arc<turso_core::Connection>, hook: ResetHook) {
+fn set_busy_handler_if_needed(conn: &Arc<zefirdb_core::Connection>, hook: ResetHook) {
     if matches!(hook, ResetHook::BusyHandlerAfterPrepare) {
         conn.set_busy_handler(Some(Box::new(|_| 0)));
     }
 }
 
-fn clear_busy_handler_if_needed(conn: &Arc<turso_core::Connection>, hook: ResetHook) {
+fn clear_busy_handler_if_needed(conn: &Arc<zefirdb_core::Connection>, hook: ResetHook) {
     if matches!(hook, ResetHook::BusyHandlerAfterPrepare) {
         conn.set_busy_handler(None);
     }
 }
 
 fn exec_with_reset(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     sql: &str,
     hook: ResetHook,
 ) -> anyhow::Result<()> {
@@ -54,7 +54,7 @@ fn exec_with_reset(
 }
 
 fn query_rows_with_reset(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     sql: &str,
     hook: ResetHook,
 ) -> anyhow::Result<Vec<Vec<rusqlite::types::Value>>> {
@@ -66,17 +66,17 @@ fn query_rows_with_reset(
         let row = row
             .get_values()
             .map(|value| match value {
-                turso_core::Value::Null => rusqlite::types::Value::Null,
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(value)) => {
+                zefirdb_core::Value::Null => rusqlite::types::Value::Null,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(value)) => {
                     rusqlite::types::Value::Integer(*value)
                 }
-                turso_core::Value::Numeric(turso_core::Numeric::Float(value)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(value)) => {
                     rusqlite::types::Value::Real(f64::from(*value))
                 }
-                turso_core::Value::Text(value) => {
+                zefirdb_core::Value::Text(value) => {
                     rusqlite::types::Value::Text(value.as_str().to_string())
                 }
-                turso_core::Value::Blob(value) => rusqlite::types::Value::Blob(value.to_vec()),
+                zefirdb_core::Value::Blob(value) => rusqlite::types::Value::Blob(value.to_vec()),
             })
             .collect();
         rows.push(row);
@@ -88,25 +88,25 @@ fn query_rows_with_reset(
     Ok(rows)
 }
 
-fn collect_limbo_prepared_rows(
-    stmt: &mut turso_core::Statement,
+fn collect_zefirdb_prepared_rows(
+    stmt: &mut zefirdb_core::Statement,
 ) -> anyhow::Result<Vec<Vec<rusqlite::types::Value>>> {
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {
         let row = row
             .get_values()
             .map(|value| match value {
-                turso_core::Value::Null => rusqlite::types::Value::Null,
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(value)) => {
+                zefirdb_core::Value::Null => rusqlite::types::Value::Null,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(value)) => {
                     rusqlite::types::Value::Integer(*value)
                 }
-                turso_core::Value::Numeric(turso_core::Numeric::Float(value)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(value)) => {
                     rusqlite::types::Value::Real(f64::from(*value))
                 }
-                turso_core::Value::Text(value) => {
+                zefirdb_core::Value::Text(value) => {
                     rusqlite::types::Value::Text(value.as_str().to_string())
                 }
-                turso_core::Value::Blob(value) => rusqlite::types::Value::Blob(value.to_vec()),
+                zefirdb_core::Value::Blob(value) => rusqlite::types::Value::Blob(value.to_vec()),
             })
             .collect();
         rows.push(row);
@@ -139,7 +139,7 @@ fn assert_temp_table_transaction_matches_rusqlite(
     tmp_db: TempDatabase,
     hook: ResetHook,
 ) -> anyhow::Result<()> {
-    let turso = tmp_db.connect_limbo();
+    let zefirdb = tmp_db.connect_zefirdb();
     let sqlite = rusqlite::Connection::open_in_memory()?;
 
     for sql in [
@@ -147,46 +147,46 @@ fn assert_temp_table_transaction_matches_rusqlite(
         "BEGIN",
         "INSERT INTO temp_reset_probe VALUES (1, 'x')",
     ] {
-        exec_with_reset(&turso, sql, hook)?;
+        exec_with_reset(&zefirdb, sql, hook)?;
         sqlite.execute_batch(sql)?;
     }
 
     let query = "SELECT id, value FROM temp_reset_probe ORDER BY id";
     assert_eq!(
-        query_rows_with_reset(&turso, query, hook)?,
+        query_rows_with_reset(&zefirdb, query, hook)?,
         sqlite_exec_rows(&sqlite, query)
     );
 
-    exec_with_reset(&turso, "COMMIT", hook)?;
+    exec_with_reset(&zefirdb, "COMMIT", hook)?;
     sqlite.execute_batch("COMMIT")?;
 
     assert_eq!(
-        query_rows_with_reset(&turso, query, hook)?,
+        query_rows_with_reset(&zefirdb, query, hook)?,
         sqlite_exec_rows(&sqlite, query)
     );
 
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn temp_table_transaction_survives_statement_reset(tmp_db: TempDatabase) -> anyhow::Result<()> {
     assert_temp_table_transaction_matches_rusqlite(tmp_db, ResetHook::None)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn busy_handler_change_after_prepare_does_not_reprepare_temp_transaction(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     assert_temp_table_transaction_matches_rusqlite(tmp_db, ResetHook::BusyHandlerAfterPrepare)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn attached_transaction_survives_reprepare_after_schema_change(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let turso = tmp_db.connect_limbo();
-    let turso_aux_path = tmp_db.path.with_file_name("attached-reprepare-aux.db");
-    turso.execute(format!("ATTACH '{}' AS aux", turso_aux_path.display()))?;
+    let zefirdb = tmp_db.connect_zefirdb();
+    let zefirdb_aux_path = tmp_db.path.with_file_name("attached-reprepare-aux.db");
+    zefirdb.execute(format!("ATTACH '{}' AS aux", zefirdb_aux_path.display()))?;
 
     let sqlite_dir = tempfile::TempDir::new()?;
     let sqlite_main_path = sqlite_dir.path().join("main.db");
@@ -202,40 +202,40 @@ fn attached_transaction_survives_reprepare_after_schema_change(
         "BEGIN",
         "INSERT INTO aux.reprepare_probe VALUES (1, 'x')",
     ] {
-        turso.execute(sql)?;
+        zefirdb.execute(sql)?;
         sqlite.execute(sql, [])?;
     }
 
     let query = "SELECT id, value FROM aux.reprepare_probe ORDER BY id";
-    let mut turso_stmt = turso.prepare(query)?;
+    let mut zefirdb_stmt = zefirdb.prepare(query)?;
     let mut sqlite_stmt = sqlite.prepare(query)?;
 
     let schema_change = "CREATE TABLE aux.reprepare_probe_schema_change(marker INTEGER)";
-    turso.execute(schema_change)?;
+    zefirdb.execute(schema_change)?;
     sqlite.execute(schema_change, [])?;
 
-    let turso_rows = collect_limbo_prepared_rows(&mut turso_stmt)?;
+    let zefirdb_rows = collect_zefirdb_prepared_rows(&mut zefirdb_stmt)?;
     let sqlite_rows = collect_sqlite_prepared_rows(&mut sqlite_stmt)?;
 
     assert!(
-        turso_stmt.stmt_status(StatementStatusCounter::Reprepare) > 0,
-        "expected Turso statement to reprepare after attached schema change"
+        zefirdb_stmt.stmt_status(StatementStatusCounter::Reprepare) > 0,
+        "expected ZefirDB statement to reprepare after attached schema change"
     );
     assert!(
         sqlite_stmt.get_status(StatementStatus::RePrepare) > 0,
         "expected SQLite statement to reprepare after attached schema change"
     );
-    assert_eq!(turso_rows, sqlite_rows);
+    assert_eq!(zefirdb_rows, sqlite_rows);
 
-    turso_stmt.reset()?;
+    zefirdb_stmt.reset()?;
     drop(sqlite_stmt);
 
-    turso.execute("COMMIT")?;
+    zefirdb.execute("COMMIT")?;
     sqlite.execute("COMMIT", [])?;
-    let turso_rows = limbo_exec_rows(&turso, query);
+    let zefirdb_rows = zefirdb_exec_rows(&zefirdb, query);
     let sqlite_rows = sqlite_exec_rows(&sqlite, query);
-    dbg!(&turso_rows, &sqlite_rows);
-    assert_eq!(turso_rows, sqlite_rows);
+    dbg!(&zefirdb_rows, &sqlite_rows);
+    assert_eq!(zefirdb_rows, sqlite_rows);
 
     Ok(())
 }
@@ -243,9 +243,9 @@ fn attached_transaction_survives_reprepare_after_schema_change(
 /// INSERT ... RETURNING: read one row then drop the statement.
 /// The DML should be committed because all DML completes before any
 /// RETURNING rows are yielded (ephemeral table buffering).
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
 fn returning_drop_after_partial_read_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     {
         let mut stmt =
@@ -260,7 +260,7 @@ fn returning_drop_after_partial_read_commits(tmp_db: TempDatabase) -> anyhow::Re
     }
 
     // All 3 rows should be committed.
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM t ORDER BY id");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM t ORDER BY id");
     assert_eq!(
         rows.len(),
         3,
@@ -272,9 +272,9 @@ fn returning_drop_after_partial_read_commits(tmp_db: TempDatabase) -> anyhow::Re
 
 /// UPDATE ... RETURNING: read one row then drop.
 /// Same principle — all updates complete before scan-back.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER);")]
 fn returning_update_drop_after_partial_read_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1, 10), (2, 20), (3, 30)")?;
 
     {
@@ -285,7 +285,7 @@ fn returning_update_drop_after_partial_read_commits(tmp_db: TempDatabase) -> any
     }
 
     // All 3 rows should be updated.
-    assert_that!(limbo_exec_rows(&conn, "SELECT v FROM t ORDER BY id"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT v FROM t ORDER BY id"))
         .named("updated rows")
         .column(0)
         .contains_exactly([Cell::from(11), Cell::from(21), Cell::from(31)]);
@@ -293,9 +293,9 @@ fn returning_update_drop_after_partial_read_commits(tmp_db: TempDatabase) -> any
 }
 
 /// DELETE ... RETURNING: read one row then drop.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
 fn returning_delete_drop_after_partial_read_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1, 'a'), (2, 'b'), (3, 'c')")?;
 
     {
@@ -306,7 +306,7 @@ fn returning_delete_drop_after_partial_read_commits(tmp_db: TempDatabase) -> any
     }
 
     // All rows should be deleted.
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM t");
     let count = match &rows[0][0] {
         rusqlite::types::Value::Integer(i) => *i,
         other => panic!("expected integer, got {other:?}"),
@@ -315,11 +315,11 @@ fn returning_delete_drop_after_partial_read_commits(tmp_db: TempDatabase) -> any
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn unrelated_runtime_error_does_not_rollback_open_returning_statement(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE pending (id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("CREATE TABLE overflow (x INTEGER)")?;
     conn.execute("INSERT INTO overflow VALUES (9223372036854775807), (1)")?;
@@ -336,20 +336,23 @@ fn unrelated_runtime_error_does_not_rollback_open_returning_statement(
         let err = conn
             .execute("SELECT sum(x) FROM overflow")
             .expect_err("sum overflow should fail");
-        assert!(matches!(err, LimboError::IntegerOverflow), "{err:?}");
+        assert!(matches!(err, ZefirError::IntegerOverflow), "{err:?}");
     }
 
-    assert_that!(limbo_exec_rows(&conn, "SELECT id FROM pending ORDER BY id"))
-        .column(0)
-        .contains_exactly([Cell::from(1), Cell::from(2)]);
+    assert_that!(zefirdb_exec_rows(
+        &conn,
+        "SELECT id FROM pending ORDER BY id"
+    ))
+    .column(0)
+    .contains_exactly([Cell::from(1), Cell::from(2)]);
     Ok(())
 }
 
 /// Plain INSERT (no RETURNING): runs to completion via step(), then drop.
 /// This is the normal case — Halt commits the transaction.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
 fn plain_insert_step_to_done_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     {
         let mut stmt = conn.prepare("INSERT INTO t VALUES (1, 'a'), (2, 'b')")?;
@@ -360,7 +363,7 @@ fn plain_insert_step_to_done_commits(tmp_db: TempDatabase) -> anyhow::Result<()>
         );
     }
 
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM t");
     let count = match &rows[0][0] {
         rusqlite::types::Value::Integer(i) => *i,
         other => panic!("expected integer, got {other:?}"),
@@ -402,9 +405,9 @@ fn dropping_explicit_commit_waiting_on_io_rolls_back_transaction() -> anyhow::Re
 
 /// INSERT ... RETURNING: read ALL rows to completion.
 /// Normal completion — Halt commits.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")]
 fn returning_read_all_rows_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     {
         let mut stmt =
@@ -420,7 +423,7 @@ fn returning_read_all_rows_commits(tmp_db: TempDatabase) -> anyhow::Result<()> {
         assert_eq!(row_count, 3);
     }
 
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM t");
     let count = match &rows[0][0] {
         rusqlite::types::Value::Integer(i) => *i,
         other => panic!("expected integer, got {other:?}"),

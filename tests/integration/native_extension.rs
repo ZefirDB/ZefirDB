@@ -1,20 +1,20 @@
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use turso_core::alloc::TryClone;
-use turso_core::dialect::{Dialect, ScalarFuncContext};
-use turso_core::function::ExternalFunc;
-use turso_core::namespace::NamespaceId;
-use turso_core::native_ext::*;
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::{Arc, Mutex};
-use turso_core::types::{AggContext, ExternalAggState, IOCompletions, IOResultOr};
-use turso_core::{
-    CollationSeq, Completion, ConnectOpts, Connection, Database, IOResult, LimboError, MemoryIO,
-    Numeric, OpenOptions, Register, Result, Statement, StepResult, Value,
+use zefirdb_core::alloc::TryClone;
+use zefirdb_core::dialect::{Dialect, ScalarFuncContext};
+use zefirdb_core::function::ExternalFunc;
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::native_ext::*;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::{Arc, Mutex};
+use zefirdb_core::types::{AggContext, ExternalAggState, IOCompletions, IOResultOr};
+use zefirdb_core::{
+    CollationSeq, Completion, ConnectOpts, Connection, Database, IOResult, MemoryIO, Numeric,
+    OpenOptions, Register, Result, Statement, StepResult, Value, ZefirError,
 };
-use turso_ext::{ConstraintOp, ResultCode, VTabCursor, VTabModule, VTable};
-use turso_sqlite::SqliteDialect;
+use zefirdb_ext::{ConstraintOp, ResultCode, VTabCursor, VTabModule, VTable};
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn native_nan_results_are_null_before_sql_consumes_them() {
@@ -83,7 +83,7 @@ impl ScalarCall for RawNan {
     type Output = Value;
     fn step(&mut self, _context: &ScalarFuncContext<'_>, _args: &[Register]) -> IOResultOr<Value> {
         Ok(IOResult::Done(Value::Numeric(Numeric::Float(
-            turso_core::Double::new(f64::NAN),
+            zefirdb_core::Double::new(f64::NAN),
         ))))
     }
 }
@@ -112,7 +112,7 @@ fn native_scalar_accepts_only_declared_argument_counts() {
     ] {
         assert!(matches!(
             ExternalFunc::new_native_scalar("invalid".into(), arity, false, NullToNine),
-            Err(LimboError::InvalidArgument(_))
+            Err(ZefirError::InvalidArgument(_))
         ));
     }
     let conn = connection(
@@ -208,7 +208,7 @@ fn native_scalar_borrows_the_same_registers_across_io() {
         },
     )
     .unwrap();
-    let mut state = turso_core::native_ext::ExtensionState::None;
+    let mut state = zefirdb_core::native_ext::ExtensionState::None;
     let io = MemoryIO::new();
     let statement_times = Cell::new(None);
     let context = ScalarFuncContext {
@@ -225,7 +225,7 @@ fn native_scalar_borrows_the_same_registers_across_io() {
     assert_eq!(value, Value::from_i64(73));
     assert!(matches!(
         state,
-        turso_core::native_ext::ExtensionState::None
+        zefirdb_core::native_ext::ExtensionState::None
     ));
 }
 
@@ -337,14 +337,14 @@ fn native_scalar_connection_context_survives_io_and_helper_queries() {
     let first = plain
         .db
         .connect_with_context(
-            turso_core::ConnectOpts::new(SessionRole::Superuser),
+            zefirdb_core::ConnectOpts::new(SessionRole::Superuser),
             context.clone(),
         )
         .unwrap();
     let second = plain
         .db
         .connect_with_context(
-            turso_core::ConnectOpts::new(SessionRole::Superuser),
+            zefirdb_core::ConnectOpts::new(SessionRole::Superuser),
             Arc::new(AtomicI64::new(19)),
         )
         .unwrap();
@@ -375,7 +375,7 @@ fn native_scalar_connection_context_survives_io_and_helper_queries() {
         .unwrap()
         .run_collect_rows()
         .unwrap_err();
-    assert!(matches!(error, LimboError::ExtensionError(_)));
+    assert!(matches!(error, ZefirError::ExtensionError(_)));
 }
 
 #[derive(Debug)]
@@ -407,7 +407,7 @@ impl ScalarCall for ConnectionContextCall {
     fn step(&mut self, context: &ScalarFuncContext<'_>, args: &[Register]) -> IOResultOr<Value> {
         if integer(args[0].get_value()) == 0 {
             let counter = context.connection.context::<AtomicI64>().ok_or_else(|| {
-                LimboError::ExtensionError("connection context is required".into())
+                ZefirError::ExtensionError("connection context is required".into())
             })?;
             return Ok(IOResult::Done(Value::from_i64(
                 counter.load(Ordering::SeqCst),
@@ -423,7 +423,7 @@ impl ScalarCall for ConnectionContextCall {
         if let Some(io) = self.gate.wait() {
             return Ok(IOResult::IO(io));
         }
-        turso_core::return_if_io!(self
+        zefirdb_core::return_if_io!(self
             .statement
             .as_mut()
             .unwrap()
@@ -567,10 +567,10 @@ fn native_scalar_helper_queries_release_nested_trigger_state_on_cancellation() {
                             .lock()
                             .pop()
                             .unwrap()
-                            .error(turso_core::CompletionError::Aborted);
+                            .error(zefirdb_core::CompletionError::Aborted);
                         assert!(matches!(
                             statement.step().unwrap_err(),
-                            LimboError::CompletionError(turso_core::CompletionError::Aborted)
+                            ZefirError::CompletionError(zefirdb_core::CompletionError::Aborted)
                         ));
                     }
                     "interrupt" => {
@@ -588,7 +588,7 @@ fn native_scalar_helper_queries_release_nested_trigger_state_on_cancellation() {
                         assert!(
                             matches!(
                                 result,
-                                Ok(StepResult::Interrupt) | Err(LimboError::Interrupt)
+                                Ok(StepResult::Interrupt) | Err(ZefirError::Interrupt)
                             ),
                             "{result:?}"
                         );
@@ -673,11 +673,11 @@ fn io_error_in_a_read_statement_rolls_back_the_transaction() {
             .lock()
             .pop()
             .unwrap()
-            .error(turso_core::CompletionError::Aborted);
+            .error(zefirdb_core::CompletionError::Aborted);
         assert!(
             matches!(
                 stmt.step().unwrap_err(),
-                LimboError::CompletionError(turso_core::CompletionError::Aborted)
+                ZefirError::CompletionError(zefirdb_core::CompletionError::Aborted)
             ),
             "{mode}"
         );
@@ -902,7 +902,7 @@ fn extension_constructors_validate_argument_counts() {
                     vec![argc]
                 );
             } else {
-                assert!(matches!(result, Err(LimboError::InvalidArgument(_))));
+                assert!(matches!(result, Err(ZefirError::InvalidArgument(_))));
             }
         }
     }
@@ -911,7 +911,7 @@ fn extension_constructors_validate_argument_counts() {
 #[test]
 fn rejected_c_functions_leave_context_ownership_with_the_caller() {
     let conn = connection(OpenOptions::new(Arc::new(SqliteDialect)));
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let name = std::ffi::CString::new("rejected").unwrap();
     let function_count = conn.syms.read().functions.len();
     for aggregate in [false, true] {
@@ -975,7 +975,7 @@ fn rejected_c_functions_leave_context_ownership_with_the_caller() {
                         None,
                     )
                 };
-                assert!(matches!(result, Err(LimboError::InvalidArgument(_))));
+                assert!(matches!(result, Err(ZefirError::InvalidArgument(_))));
             }
             assert_eq!(drops.load(Ordering::SeqCst), 0);
             unsafe { drop_context(context) };
@@ -1113,10 +1113,10 @@ fn failed_completion_releases_the_pending_scalar() {
         .lock()
         .pop()
         .unwrap()
-        .error(turso_core::CompletionError::Aborted);
+        .error(zefirdb_core::CompletionError::Aborted);
     assert!(matches!(
         stmt.step().unwrap_err(),
-        LimboError::CompletionError(turso_core::CompletionError::Aborted)
+        ZefirError::CompletionError(zefirdb_core::CompletionError::Aborted)
     ));
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
 }
@@ -1168,10 +1168,10 @@ fn abort_releases_nested_trigger_calls_and_restores_trigger_state() {
                 .lock()
                 .pop()
                 .unwrap()
-                .error(turso_core::CompletionError::Aborted);
+                .error(zefirdb_core::CompletionError::Aborted);
             assert!(matches!(
                 stmt.step().unwrap_err(),
-                LimboError::CompletionError(turso_core::CompletionError::Aborted)
+                ZefirError::CompletionError(zefirdb_core::CompletionError::Aborted)
             ));
         } else {
             stmt.reset().unwrap();
@@ -1292,7 +1292,7 @@ fn live_aggregate_accumulators_cannot_be_copied() {
         step_aggregate(&mut original, &factory, &args).unwrap(),
         IOResult::IO(_)
     ));
-    let builtin = Register::Aggregate(AggContext::Builtin(turso_core::alloc::vec![
+    let builtin = Register::Aggregate(AggContext::Builtin(zefirdb_core::alloc::vec![
         Value::from_i64(17),
         Value::build_text("aggregate payload"),
     ]));
@@ -1360,10 +1360,10 @@ fn pending_aggregates_release_state_on_reset_and_failed_completion() {
         .lock()
         .pop()
         .unwrap()
-        .error(turso_core::CompletionError::Aborted);
+        .error(zefirdb_core::CompletionError::Aborted);
     assert!(matches!(
         stmt.step().unwrap_err(),
-        LimboError::CompletionError(turso_core::CompletionError::Aborted)
+        ZefirError::CompletionError(zefirdb_core::CompletionError::Aborted)
     ));
     assert_eq!(Arc::strong_count(&queue), 2);
 }
@@ -1399,7 +1399,7 @@ fn native_module_creation_borrows_original_argument_buffers() {
             );
             assert_eq!(calls.load(Ordering::SeqCst), 1);
         } else {
-            let table = turso_core::vtab::VirtualTable::table(
+            let table = zefirdb_core::vtab::VirtualTable::table(
                 &SqliteDialect,
                 Some("arguments"),
                 "argument_module",
@@ -1451,7 +1451,7 @@ fn native_module_creation_and_reload_receive_sql_arguments_as_core_values() {
                 "create virtual table reloaded using argument_module{args}"
             )),
             &conn.syms.read(),
-            &mut turso_core::schema::UnbuiltViewsAndIndexes::default(),
+            &mut zefirdb_core::schema::UnbuiltViewsAndIndexes::default(),
             &|_| None,
             &SqliteDialect,
         )
@@ -1461,7 +1461,7 @@ fn native_module_creation_and_reload_receive_sql_arguments_as_core_values() {
             .get_table(NamespaceId::ROOT, "reloaded")
             .unwrap()
             .as_ref(),
-        turso_core::schema::Table::Virtual(_)
+        zefirdb_core::schema::Table::Virtual(_)
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 5);
 }
@@ -1469,7 +1469,7 @@ fn native_module_creation_and_reload_receive_sql_arguments_as_core_values() {
 #[test]
 fn c_module_creation_converts_core_arguments_at_the_callback() {
     let conn = connection(OpenOptions::new(Arc::new(SqliteDialect)));
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let code = unsafe { CArgumentsModule::register_CArgumentsModule(&api) };
     unsafe { conn._free_extension_ctx(api) };
     assert_eq!(code, ResultCode::OK);
@@ -1488,10 +1488,10 @@ fn c_module_creation_converts_core_arguments_at_the_callback() {
                 if valid {
                     assert_eq!(result.unwrap(), "CREATE TABLE x(value INTEGER)");
                 } else {
-                    assert!(matches!(result, Err(LimboError::ExtensionError(_))));
+                    assert!(matches!(result, Err(ZefirError::ExtensionError(_))));
                 }
             } else {
-                let result = turso_core::vtab::VirtualTable::table(
+                let result = zefirdb_core::vtab::VirtualTable::table(
                     &SqliteDialect,
                     Some("arguments"),
                     "c_arguments_module",
@@ -1501,7 +1501,7 @@ fn c_module_creation_converts_core_arguments_at_the_callback() {
                 if valid {
                     let table = result.unwrap();
                     let mut cursor = table
-                        .open(conn.clone(), || -> turso_core::dialect::StatementTimes {
+                        .open(conn.clone(), || -> zefirdb_core::dialect::StatementTimes {
                             unreachable!("a module of an extension does not read the times")
                         })
                         .unwrap();
@@ -1516,7 +1516,7 @@ fn c_module_creation_converts_core_arguments_at_the_callback() {
                     drop(cursor);
                     table.destroy().unwrap();
                 } else {
-                    assert!(matches!(result, Err(LimboError::ExtensionError(_))));
+                    assert!(matches!(result, Err(ZefirError::ExtensionError(_))));
                 }
             }
         }
@@ -1644,7 +1644,7 @@ fn native_table_function_views_survive_checkpoint_and_reopen() {
                 &path,
                 OpenOptions::new(Arc::new(SqliteDialect))
                     .db_opts(
-                        turso_core::DatabaseOpts::new()
+                        zefirdb_core::DatabaseOpts::new()
                             .with_views(true)
                             .with_experimental_mvcc_passive_checkpoint(true),
                     )
@@ -1744,7 +1744,7 @@ fn native_modules_require_trigger_permission_for_both_table_kinds() {
                 .current_schema()
                 .get_table(NamespaceId::ROOT, name)
                 .unwrap();
-            let turso_core::schema::Table::Virtual(table) = table.as_ref() else {
+            let zefirdb_core::schema::Table::Virtual(table) = table.as_ref() else {
                 panic!("expected virtual table {name}");
             };
             assert_eq!(table.innocuous, expected, "{name}");
@@ -1765,7 +1765,7 @@ fn view_and_trigger_of_attached_database_do_not_see_a_virtual_table_of_main() {
     };
     let conn = connection(
         OpenOptions::new(Arc::new(SqliteDialect))
-            .db_opts(turso_core::DatabaseOpts::new().with_attach(true))
+            .db_opts(zefirdb_core::DatabaseOpts::new().with_attach(true))
             .native_module("rows", VTabKind::VirtualTable, InnocuousModule(module)),
     );
     conn.execute("CREATE VIRTUAL TABLE vt USING rows").unwrap();
@@ -2054,11 +2054,11 @@ fn pending_native_write_blocks_another_writer_and_commit() {
     assert!(matches!(first.step().unwrap(), StepResult::IO));
     assert!(matches!(
         second.step().unwrap_err(),
-        LimboError::StatementsInProgress(_)
+        ZefirError::StatementsInProgress(_)
     ));
     assert!(matches!(
         conn.execute("COMMIT").unwrap_err(),
-        LimboError::StatementsInProgress(_)
+        ZefirError::StatementsInProgress(_)
     ));
     assert!(matches!(first.step().unwrap(), StepResult::IO));
     assert!(rows.lock().is_empty());
@@ -2130,7 +2130,7 @@ fn c_table_inserts_with_native_arguments_block_other_writes_and_transaction_end(
             .unwrap(),
         ),
     );
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let code = unsafe { CStoreModule::register_CStoreModule(&api) };
     unsafe {
         conn._free_extension_ctx(api);
@@ -2147,12 +2147,12 @@ fn c_table_inserts_with_native_arguments_block_other_writes_and_transaction_end(
     for sql in ["COMMIT", "ROLLBACK"] {
         assert!(matches!(
             conn.execute(sql).unwrap_err(),
-            LimboError::StatementsInProgress(_)
+            ZefirError::StatementsInProgress(_)
         ));
     }
     assert!(matches!(
         second.step().unwrap_err(),
-        LimboError::StatementsInProgress(_)
+        ZefirError::StatementsInProgress(_)
     ));
     assert!(collect(&mut first, &queue).is_empty());
     second.reset().unwrap();
@@ -2220,7 +2220,7 @@ fn c_extensions_still_execute_with_native_registration() {
             .unwrap(),
         vec![vec![Value::from_i64(14)]]
     );
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let name = std::ffi::CString::new("c_double").unwrap();
     let code = unsafe {
         (api.register_scalar_function)(api.ctx, name.as_ptr(), 1, true, 0, c_double, None, None)
@@ -2282,7 +2282,7 @@ fn c_and_native_tables_share_cursor_dispatch() {
             writable: false,
         },
     ));
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let code = unsafe { CStoreModule::register_CStoreModule(&api) };
     unsafe { conn._free_extension_ctx(api) };
     assert_eq!(code, ResultCode::OK);
@@ -2435,7 +2435,7 @@ impl ScalarCall for DelayedCall {
         }
         let left = integer(args[0].get_value());
         if left < 0 {
-            return Err(LimboError::ExtensionError("negative first argument".into()).into());
+            return Err(ZefirError::ExtensionError("negative first argument".into()).into());
         }
         Ok(IOResult::Done(Value::from_i64(
             left * 10 + integer(args[1].get_value()),
@@ -2486,7 +2486,7 @@ impl ScalarCall for NestedSumCall {
         if let Some(io) = self.gate.wait() {
             return Ok(IOResult::IO(io));
         }
-        turso_core::return_if_io!(self
+        zefirdb_core::return_if_io!(self
             .statement
             .as_mut()
             .unwrap()
@@ -2496,7 +2496,7 @@ impl ScalarCall for NestedSumCall {
             }));
         let offset = integer(args[0].get_value());
         if offset < 0 {
-            return Err(LimboError::InvalidArgument("negative offset".into()).into());
+            return Err(ZefirError::InvalidArgument("negative offset".into()).into());
         }
         Ok(IOResult::Done(Value::from_i64(self.total + offset)))
     }
@@ -2790,7 +2790,7 @@ impl TableUpdate for RowsUpdate {
         }
         let value = integer(&self.args[2]);
         if value < 0 {
-            return Err(LimboError::ExtensionError("negative value".into()).into());
+            return Err(ZefirError::ExtensionError("negative value".into()).into());
         }
         let mut rows = self.rows.lock();
         if self.args[0] != Value::Null {
@@ -2917,7 +2917,7 @@ fn integer(value: &Value) -> i64 {
     *value
 }
 
-#[derive(turso_ext::VTabModuleDerive)]
+#[derive(zefirdb_ext::VTabModuleDerive)]
 struct CArgumentsModule;
 
 impl VTabModule for CArgumentsModule {
@@ -2925,9 +2925,11 @@ impl VTabModule for CArgumentsModule {
     const VTAB_KIND: VTabKind = VTabKind::VirtualTable;
     const NAME: &'static str = "c_arguments_module";
 
-    fn create(args: &[turso_ext::Value]) -> std::result::Result<(String, Self::Table), ResultCode> {
+    fn create(
+        args: &[zefirdb_ext::Value],
+    ) -> std::result::Result<(String, Self::Table), ResultCode> {
         if args.len() != 5
-            || args[0].value_type() != turso_ext::ValueType::Null
+            || args[0].value_type() != zefirdb_ext::ValueType::Null
             || args[1].to_integer() != Some(-7)
             || args[2].to_float() != Some(2.5)
             || args[3].to_text() != Some("λ, native\0argument")
@@ -2945,7 +2947,7 @@ impl VTabModule for CArgumentsModule {
     }
 }
 
-#[derive(turso_ext::VTabModuleDerive)]
+#[derive(zefirdb_ext::VTabModuleDerive)]
 struct CStoreModule;
 
 impl VTabModule for CStoreModule {
@@ -2955,7 +2957,7 @@ impl VTabModule for CStoreModule {
     const READONLY: bool = false;
 
     fn create(
-        _args: &[turso_ext::Value],
+        _args: &[zefirdb_ext::Value],
     ) -> std::result::Result<(String, Self::Table), ResultCode> {
         Ok((
             "CREATE TABLE x(value INTEGER)".into(),
@@ -2978,7 +2980,7 @@ impl VTable for CStoreTable {
 
     fn open(
         &self,
-        _conn: Option<std::sync::Arc<turso_ext::Connection>>,
+        _conn: Option<std::sync::Arc<zefirdb_ext::Connection>>,
     ) -> std::result::Result<Self::Cursor, String> {
         Ok(CStoreCursor {
             rows: self.rows.clone(),
@@ -3002,7 +3004,7 @@ impl VTable for CStoreTable {
         Ok(())
     }
 
-    fn insert(&mut self, args: &[turso_ext::Value]) -> std::result::Result<i64, String> {
+    fn insert(&mut self, args: &[zefirdb_ext::Value]) -> std::result::Result<i64, String> {
         if self.before.is_none() {
             return Err("insert without an active transaction".into());
         }
@@ -3019,7 +3021,7 @@ struct CStoreCursor {
 impl VTabCursor for CStoreCursor {
     type Error = String;
 
-    fn filter(&mut self, _args: &[turso_ext::Value], _idx: Option<(&str, i32)>) -> ResultCode {
+    fn filter(&mut self, _args: &[zefirdb_ext::Value], _idx: Option<(&str, i32)>) -> ResultCode {
         self.index = 0;
         if self.eof() {
             ResultCode::EOF
@@ -3032,9 +3034,9 @@ impl VTabCursor for CStoreCursor {
         self.index as i64 + 1
     }
 
-    fn column(&self, idx: u32) -> std::result::Result<turso_ext::Value, String> {
+    fn column(&self, idx: u32) -> std::result::Result<zefirdb_ext::Value, String> {
         assert_eq!(idx, 0);
-        Ok(turso_ext::Value::from_integer(self.rows[self.index]))
+        Ok(zefirdb_ext::Value::from_integer(self.rows[self.index]))
     }
 
     fn eof(&self) -> bool {
@@ -3051,36 +3053,36 @@ impl VTabCursor for CStoreCursor {
     }
 }
 
-unsafe extern "C" fn unused_aggregate_init(_context: usize) -> *mut turso_ext::AggCtx {
+unsafe extern "C" fn unused_aggregate_init(_context: usize) -> *mut zefirdb_ext::AggCtx {
     unreachable!("the test never creates an aggregate accumulator")
 }
 
 unsafe extern "C" fn unused_aggregate_step(
     _context: usize,
-    _ctx: *mut turso_ext::AggCtx,
+    _ctx: *mut zefirdb_ext::AggCtx,
     _argc: i32,
-    _argv: *const turso_ext::Value,
-) -> turso_ext::Value {
+    _argv: *const zefirdb_ext::Value,
+) -> zefirdb_ext::Value {
     unreachable!("the test never steps an aggregate")
 }
 
 unsafe extern "C" fn unused_aggregate_finalize(
     _context: usize,
-    _ctx: *mut turso_ext::AggCtx,
-) -> turso_ext::Value {
+    _ctx: *mut zefirdb_ext::AggCtx,
+) -> zefirdb_ext::Value {
     unreachable!("the test never finalizes an aggregate")
 }
 
 unsafe extern "C" fn c_double(
     _context: usize,
     argc: i32,
-    argv: *const turso_ext::Value,
-    _context_destructor: Option<turso_ext::ContextDestructor>,
-    _value_destructor: Option<turso_ext::ValueDestructor>,
-) -> turso_ext::Value {
+    argv: *const zefirdb_ext::Value,
+    _context_destructor: Option<zefirdb_ext::ContextDestructor>,
+    _value_destructor: Option<zefirdb_ext::ValueDestructor>,
+) -> zefirdb_ext::Value {
     assert_eq!(argc, 1);
     let value = unsafe { &*argv }.to_integer().unwrap();
-    turso_ext::Value::from_integer(value * 2)
+    zefirdb_ext::Value::from_integer(value * 2)
 }
 
 /// Every built-in extension scalar function that declares a return type, with

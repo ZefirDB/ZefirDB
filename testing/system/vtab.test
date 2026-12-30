@@ -4,8 +4,8 @@ set testdir [file dirname $argv0]
 source $testdir/tester.tcl
 
 set version_output [exec $::sqlite_exec --version]
-set is_turso [string match "*Turso*" $version_output]
-if {!$is_turso} {
+set is_zefirdb [string match "*ZefirDB*" $version_output]
+if {!$is_zefirdb} {
     set load_supported 1
     if {[catch {exec $::sqlite_exec :memory: ".help"} help_output]} {
         set load_supported 0

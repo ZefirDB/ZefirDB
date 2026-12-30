@@ -14,10 +14,10 @@
 
 use std::sync::Arc;
 
-use turso_core::{
-    ConnectOpts, Connection, Database, LimboError, MemoryYieldIO, SessionRole, StepResult, IO,
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, MemoryYieldIO, SessionRole, StepResult, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 fn open_conn(io: Arc<MemoryYieldIO>, path: &str) -> Arc<Connection> {
     Database::open_file(io, path, Arc::new(SqliteDialect))
@@ -46,10 +46,10 @@ fn ids(conn: &Arc<Connection>, sql: &str) -> Vec<i64> {
         .collect()
 }
 
-fn expect_unfinished_write_commit_error(result: turso_core::Result<()>, context: &str) {
+fn expect_unfinished_write_commit_error(result: zefirdb_core::Result<()>, context: &str) {
     let err = result.expect_err(context);
     assert!(
-        matches!(&err, LimboError::TxError(message) if message.contains("unfinished write statement was abandoned")),
+        matches!(&err, ZefirError::TxError(message) if message.contains("unfinished write statement was abandoned")),
         "{context}: expected unfinished-write TxError, got {err:?}"
     );
 }

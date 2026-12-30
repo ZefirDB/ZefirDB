@@ -37,12 +37,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use turso_core::{
+use zefirdb_core::{
     io::FileSyncType, Buffer, Clock, Completion, CompletionError, ConnectOpts, Connection,
-    Database, DatabaseOpts, EncryptionKey, EncryptionOpts, File, LimboError, OpenFlags,
-    OpenOptions, PlatformIO, SessionRole, IO,
+    Database, DatabaseOpts, EncryptionKey, EncryptionOpts, File, OpenFlags, OpenOptions,
+    PlatformIO, SessionRole, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// A single not-yet-durable file mutation.
 enum UnsyncedOp {
@@ -257,7 +257,7 @@ impl Default for UnreliableIo {
 impl UnreliableIo {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(turso_core::MemoryIO::new()),
+            inner: Arc::new(zefirdb_core::MemoryIO::new()),
             state: Arc::new(UnreliableIoState {
                 files: Mutex::new(HashMap::new()),
                 armed_path: Mutex::new(None),
@@ -379,7 +379,7 @@ impl UnreliableIo {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl Clock for UnreliableIo {}
 
 impl IO for UnreliableIo {
@@ -388,7 +388,7 @@ impl IO for UnreliableIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         let inner = self.inner.open_file(path, flags, direct)?;
         let shadow = self
             .state
@@ -406,27 +406,27 @@ impl IO for UnreliableIo {
         }))
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.state.files.lock().unwrap().remove(path);
         self.inner.remove_file(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         if let Some((c, err)) = self.state.deferred_sync_failure.lock().unwrap().take() {
             c.error(err);
         }
         self.inner.step()
     }
 
-    fn cancel(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.cancel(completions)
     }
 
-    fn drain_completions(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn drain_completions(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.drain_completions(completions)
     }
 
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
 
@@ -447,15 +447,15 @@ struct UnreliableFile {
 }
 
 impl File for UnreliableFile {
-    fn lock_file(&self, exclusive: bool) -> turso_core::Result<()> {
+    fn lock_file(&self, exclusive: bool) -> zefirdb_core::Result<()> {
         self.inner.lock_file(exclusive)
     }
 
-    fn unlock_file(&self) -> turso_core::Result<()> {
+    fn unlock_file(&self) -> zefirdb_core::Result<()> {
         self.inner.unlock_file()
     }
 
-    fn pread(&self, pos: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn pread(&self, pos: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         if self
             .state
             .failing_read
@@ -464,7 +464,7 @@ impl File for UnreliableFile {
             .take_if(|path| *path == self.path)
             .is_some()
         {
-            return Err(LimboError::CompletionError(CompletionError::IOError(
+            return Err(ZefirError::CompletionError(CompletionError::IOError(
                 std::io::ErrorKind::Other,
                 "injected read error",
             )));
@@ -477,7 +477,7 @@ impl File for UnreliableFile {
         pos: u64,
         buffer: Arc<Buffer>,
         c: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         self.shadow
             .lock()
             .unwrap()
@@ -494,7 +494,7 @@ impl File for UnreliableFile {
         pos: u64,
         buffers: Vec<Arc<Buffer>>,
         c: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         {
             let mut shadow = self.shadow.lock().unwrap();
             let mut off = pos as usize;
@@ -509,7 +509,7 @@ impl File for UnreliableFile {
         self.inner.pwritev(pos, buffers, c)
     }
 
-    fn sync(&self, c: Completion, sync_type: FileSyncType) -> turso_core::Result<Completion> {
+    fn sync(&self, c: Completion, sync_type: FileSyncType) -> zefirdb_core::Result<Completion> {
         {
             let mut failing = self.state.failing_sync.lock().unwrap();
             if let Some((_, failure)) = failing.take_if(|(path, _)| *path == self.path) {
@@ -529,9 +529,9 @@ impl File for UnreliableFile {
                             Some((c.clone(), CompletionError::Aborted));
                         Ok(c)
                     }
-                    SyncFailure::Returned => Err(LimboError::CompletionError(err)),
+                    SyncFailure::Returned => Err(ZefirError::CompletionError(err)),
                     SyncFailure::ReturnedByVfs => {
-                        Err(LimboError::ExtensionError("sync failed".to_string()))
+                        Err(ZefirError::ExtensionError("sync failed".to_string()))
                     }
                 };
             }
@@ -554,7 +554,7 @@ impl File for UnreliableFile {
         self.inner.sync(c, sync_type)
     }
 
-    fn truncate(&self, len: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn truncate(&self, len: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         self.shadow
             .lock()
             .unwrap()
@@ -563,7 +563,7 @@ impl File for UnreliableFile {
         self.inner.truncate(len, c)
     }
 
-    fn size(&self) -> turso_core::Result<u64> {
+    fn size(&self) -> zefirdb_core::Result<u64> {
         self.inner.size()
     }
 }

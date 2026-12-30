@@ -113,7 +113,7 @@ test.serial("Database.exec() after close()", async (t) => {
 //     rows; pass { raw: true } to receive arrays.
 //   - rowsAffected is the per-statement change count (0 for SELECT).
 //   - lastInsertRowid is present only on entries whose statement inserted
-//     a row (Turso drivers).
+//     a row (ZefirDB drivers).
 // ==========================================================================
 
 // Assert the ResultSet invariants shared by every batch entry, regardless
@@ -147,12 +147,12 @@ test.serial("Database.batch() [returns one ResultSet per statement, in order]", 
   t.is(results.length, 3, "one ResultSet per input statement");
   results.forEach((rs) => assertResultSetShape(t, rs));
 
-  // INSERT: no result rows, one row affected. Turso drivers report the
+  // INSERT: no result rows, one row affected. ZefirDB drivers report the
   // inserted rowid per statement.
   t.deepEqual(results[0].columns, []);
   t.deepEqual(results[0].rows, []);
   t.is(results[0].rowsAffected, 1);
-  if (process.env.PROVIDER === "turso") {
+  if (process.env.PROVIDER === "zefirdb") {
     t.is(typeof results[0].lastInsertRowid, "number", "INSERT entry reports its rowid");
   }
 
@@ -1015,7 +1015,7 @@ test.serial("Statement.all() [column names that are JavaScript object properties
 //
 // Coverage for the area around tursodatabase/turso#7556. Integers outside the
 // JS safe-integer range (notably i64::MAX = 9223372036854775807, the value
-// Turso's internal sequence metadata stores) must round-trip losslessly when
+// ZefirDB's internal sequence metadata stores) must round-trip losslessly when
 // safe integers are enabled. The default number mode is intentionally lossy
 // above 2^53, matching better-sqlite3.
 // ==========================================================================
@@ -1432,10 +1432,10 @@ const connect = async (path, options = {}) => {
     path = genDatabaseFilename();
   }
   const provider = process.env.PROVIDER;
-  if (provider === "turso") {
-    const turso = await import("@tursodatabase/database");
-    const db = await turso.connect(path, options);
-    return [db, path, turso.SqliteError];
+  if (provider === "zefirdb") {
+    const zefirdb = await import("zefirdb");
+    const db = await zefirdb.connect(path, options);
+    return [db, path, zefirdb.SqliteError];
   }
   if (provider === "libsql") {
     const libsql = await import("libsql/promise");

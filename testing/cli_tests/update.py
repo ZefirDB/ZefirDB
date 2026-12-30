@@ -2,7 +2,7 @@
 import os
 
 from cli_tests import console
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 from pydantic import BaseModel
 
 sqlite_flags = os.getenv("SQLITE_FLAGS", "-q").split(" ")
@@ -17,7 +17,7 @@ class UpdateTest(BaseModel):
     db_path: str = "testing/system/update.db"
 
     def init_db(self):
-        with TestTursoShell(
+        with TestZefirShell(
             init_commands="",
             exec_name="sqlite3",
             flags=f"{self.db_path}",
@@ -48,20 +48,20 @@ class UpdateTest(BaseModel):
                 "\n".join(expected),
             )
 
-    def run(self, limbo: TestTursoShell):
-        limbo.execute_dot(f".open {self.db_path}")
+    def run(self, zefirdb: TestZefirShell):
+        zefirdb.execute_dot(f".open {self.db_path}")
         # TODO blobs are hard. Forget about blob updates for now
         # one_blob = ("0" * ((self.blob_size * 2) - 1)) + "1"
         # TODO For now update just on one row. To expand the tests in the future
         # use self.updates and do more than 1 update
         t2_update_val = "123"
         stmt = f"UPDATE test SET t2 = {t2_update_val} WHERE key = {0};"
-        limbo.run_test(self.name, stmt, "")
+        zefirdb.run_test(self.name, stmt, "")
 
     def test_compat(self):
         console.info("Testing in SQLite\n")
 
-        with TestTursoShell(
+        with TestZefirShell(
             init_commands="",
             exec_name="sqlite3",
             flags=f"{self.db_path}",
@@ -112,8 +112,8 @@ def main():
     try:
         test.init_db()
         # Use with syntax to automatically close shell on error
-        with TestTursoShell("") as limbo:
-            test.run(limbo)
+        with TestZefirShell("") as zefirdb:
+            test.run(zefirdb)
 
         test.test_compat()
 

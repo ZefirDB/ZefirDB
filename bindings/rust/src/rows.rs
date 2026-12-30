@@ -85,7 +85,7 @@ const ROW_INLINE_VALUES: usize = 4;
 pub struct Row {
     /// Most rows have few columns, so a row keeps up to [ROW_INLINE_VALUES]
     /// values inline and needs no allocation for them.
-    pub(crate) values: smallvec::SmallVec<[turso_sdk_kit::rsapi::Value; ROW_INLINE_VALUES]>,
+    pub(crate) values: smallvec::SmallVec<[zefirdb_sdk_kit::rsapi::Value; ROW_INLINE_VALUES]>,
 }
 
 impl Row {
@@ -97,23 +97,23 @@ impl Row {
             ))
         })?;
         match val {
-            turso_sdk_kit::rsapi::Value::Numeric(turso_sdk_kit::rsapi::Numeric::Integer(i)) => {
+            zefirdb_sdk_kit::rsapi::Value::Numeric(zefirdb_sdk_kit::rsapi::Numeric::Integer(i)) => {
                 Ok(Value::Integer(*i))
             }
-            turso_sdk_kit::rsapi::Value::Numeric(turso_sdk_kit::rsapi::Numeric::Float(f)) => {
+            zefirdb_sdk_kit::rsapi::Value::Numeric(zefirdb_sdk_kit::rsapi::Numeric::Float(f)) => {
                 Ok(Value::Real(f64::from(*f)))
             }
-            turso_sdk_kit::rsapi::Value::Null => Ok(Value::Null),
-            turso_sdk_kit::rsapi::Value::Text(text) => {
+            zefirdb_sdk_kit::rsapi::Value::Null => Ok(Value::Null),
+            zefirdb_sdk_kit::rsapi::Value::Text(text) => {
                 Ok(Value::Text(text.value.clone().into_owned()))
             }
-            turso_sdk_kit::rsapi::Value::Blob(items) => Ok(Value::Blob(items.to_vec())),
+            zefirdb_sdk_kit::rsapi::Value::Blob(items) => Ok(Value::Blob(items.to_vec())),
         }
     }
 
     pub fn get<T>(&self, idx: usize) -> Result<T>
     where
-        T: turso_sdk_kit::rsapi::FromValue,
+        T: zefirdb_sdk_kit::rsapi::FromValue,
     {
         let val = self.values.get(idx).ok_or_else(|| {
             Error::Misuse(format!(

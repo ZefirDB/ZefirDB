@@ -16,7 +16,7 @@
 
 # If we did not compile with malloc testing enabled, then do nothing.
 #
-# Turso: the fault injection below drives the memdebug allocator of the
+# ZefirDB: the fault injection below drives the memdebug allocator of the
 # testfixture binary, which does not exist here, so the drivers stay the
 # no-ops that tester.tcl defines.
 ifcapable memdebug {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clone, patch, and build SQLRight for Turso fuzzing.
+# Clone, patch, and build SQLRight for ZefirDB fuzzing.
 # Usage: ./setup.sh [--force]
 set -e
 
@@ -36,7 +36,7 @@ if [ "$FORCE" = false ] && [ -x "$BUILD_DIR/afl-fuzz" ] && [ -d "$BUILD_DIR/init
     exit 0
 fi
 
-echo "=== SQLRight Setup for Turso ==="
+echo "=== SQLRight Setup for ZefirDB ==="
 
 # Check prerequisites
 for cmd in g++ bison flex make git; do
@@ -68,7 +68,7 @@ else
 fi
 
 cd "$BUILD_DIR/sqlright"
-git checkout "$SQLRIGHT_COMMIT" 2>/dev/null || git checkout -b turso "$SQLRIGHT_COMMIT"
+git checkout "$SQLRIGHT_COMMIT" 2>/dev/null || git checkout -b zefirdb "$SQLRIGHT_COMMIT"
 
 # Apply patches (reset first so re-running is safe)
 echo "Applying patches..."
@@ -95,5 +95,5 @@ echo "  init_lib:  $BUILD_DIR/init_lib/ ($(ls "$BUILD_DIR/init_lib/" | wc -l) fi
 echo "  pragma:    $BUILD_DIR/pragma"
 echo ""
 echo "Next steps:"
-echo "  1. Build instrumented tursodb:  cargo afl build --bin tursodb"
+echo "  1. Build instrumented zefirdb:  cargo afl build --bin zefirdb"
 echo "  2. Run fuzzer:                  $SCRIPT_DIR/run.sh"

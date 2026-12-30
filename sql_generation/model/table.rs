@@ -1,9 +1,9 @@
 use std::{fmt::Display, hash::Hash, ops::Deref};
 
 use serde::{Deserialize, Serialize};
-use turso_core::alloc::{TursoIteratorExt, TursoSliceExt, ALLOC_ERR_MSG};
-use turso_core::ast::{self, ColumnConstraint, SortOrder};
-use turso_core::{numeric::Numeric, types, LimboError};
+use zefirdb_core::alloc::{ZefirIteratorExt, ZefirSliceExt, ALLOC_ERR_MSG};
+use zefirdb_core::ast::{self, ColumnConstraint, SortOrder};
+use zefirdb_core::{numeric::Numeric, types, ZefirError};
 
 use crate::model::query::predicate::Predicate;
 
@@ -198,7 +198,7 @@ pub struct JoinTable {
 }
 
 #[derive(Clone, Debug, PartialEq, PartialOrd, Eq, Ord, Serialize, Deserialize)]
-pub struct SimValue(pub turso_core::Value);
+pub struct SimValue(pub zefirdb_core::Value);
 
 fn to_sqlite_blob(bytes: &[u8]) -> String {
     format!(
@@ -267,7 +267,7 @@ impl SimValue {
     /// TODO: forget collations for now
     /// TODO: have the [ast::Operator::Equals], [ast::Operator::NotEquals], [ast::Operator::Greater],
     /// [ast::Operator::GreaterEquals], [ast::Operator::Less], [ast::Operator::LessEquals] function to be extracted
-    /// into its functions in turso_core so that it can be used here. For now we just do the `not_null` check to avoid refactoring code in core
+    /// into its functions in zefirdb_core so that it can be used here. For now we just do the `not_null` check to avoid refactoring code in core
     pub(super) fn binary_compare(&self, other: &Self, operator: ast::Operator) -> SimValue {
         match operator {
             ast::Operator::Add => self.0.exec_add(&other.0).into(),
@@ -327,7 +327,7 @@ impl SimValue {
         &self,
         other: &Self,
         operator: ast::LikeOperator,
-    ) -> Result<bool, LimboError> {
+    ) -> Result<bool, ZefirError> {
         match operator {
             ast::LikeOperator::Glob => todo!(),
             ast::LikeOperator::Like => {
@@ -517,26 +517,26 @@ impl From<bool> for SimValue {
     }
 }
 
-impl From<SimValue> for turso_core::types::Value {
+impl From<SimValue> for zefirdb_core::types::Value {
     fn from(value: SimValue) -> Self {
         value.0
     }
 }
 
-impl From<&SimValue> for turso_core::types::Value {
+impl From<&SimValue> for zefirdb_core::types::Value {
     fn from(value: &SimValue) -> Self {
         value.0.clone()
     }
 }
 
-impl From<turso_core::types::Value> for SimValue {
-    fn from(value: turso_core::types::Value) -> Self {
+impl From<zefirdb_core::types::Value> for SimValue {
+    fn from(value: zefirdb_core::types::Value) -> Self {
         Self(value)
     }
 }
 
-impl From<&turso_core::types::Value> for SimValue {
-    fn from(value: &turso_core::types::Value) -> Self {
+impl From<&zefirdb_core::types::Value> for SimValue {
+    fn from(value: &zefirdb_core::types::Value) -> Self {
         Self(value.clone())
     }
 }

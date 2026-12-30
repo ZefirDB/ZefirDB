@@ -29,7 +29,7 @@ class PlotTests(unittest.TestCase):
     def rows(self):
         return [
             dict(
-                engine="turso",
+                engine="zefirdb",
                 mode="wal",
                 state="warm",
                 documents="103",
@@ -52,7 +52,7 @@ class PlotTests(unittest.TestCase):
     def test_throughput_is_completed_queries_per_second(self):
         rows = self.rows() + [dict(row, run="2", queries="8", seconds="0.016") for row in self.rows()]
         _, samples = self.read(rows)
-        self.assertEqual(samples[("turso", "wal")]["rare"], [500.0, 500.0])
+        self.assertEqual(samples[("zefirdb", "wal")]["rare"], [500.0, 500.0])
 
     def test_search_uses_individual_query_percentiles_not_wall_time_average(self):
         rows = [
@@ -60,9 +60,9 @@ class PlotTests(unittest.TestCase):
             for row in self.rows()
         ]
         _, samples = self.read(rows)
-        self.assertEqual(samples[("turso", "wal")]["rare"], [1.0])
+        self.assertEqual(samples[("zefirdb", "wal")]["rare"], [1.0])
         _, samples = self.read(rows, percentile="p95")
-        self.assertEqual(samples[("turso", "wal")]["rare"], [5.0])
+        self.assertEqual(samples[("zefirdb", "wal")]["rare"], [5.0])
         with self.assertRaises(ValueError):
             self.read(rows + self.rows())
 
@@ -70,8 +70,8 @@ class PlotTests(unittest.TestCase):
         four = [dict(row, connections="4", seconds="0.004") for row in self.rows()]
         _, points = self.read(four, self.rows())
         self.assertEqual(list(points), [1, 4])
-        self.assertEqual(points[4][("turso", "wal")]["rare"], [1000.0])
-        self.assertEqual(points[1][("turso", "wal")]["rare"], [500.0])
+        self.assertEqual(points[4][("zefirdb", "wal")]["rare"], [1000.0])
+        self.assertEqual(points[1][("zefirdb", "wal")]["rare"], [500.0])
         for change in ({"min_seconds": "0.002"}, {"connections": "1"}, {"engine": "sqlite"}):
             with self.assertRaises(ValueError):
                 self.read(self.rows(), [dict(row, **change) for row in four])
@@ -84,8 +84,8 @@ class PlotTests(unittest.TestCase):
         four = [dict(row, connections="4", p50_ms="2", p95_ms="8", p99_ms="11") for row in one]
         configuration, points = self.read(one, four, percentile="p99")
         self.assertEqual(configuration["percentile"], "p99")
-        self.assertEqual(points[1][("turso", "wal")]["rare"], [6.0])
-        self.assertEqual(points[4][("turso", "wal")]["rare"], [11.0])
+        self.assertEqual(points[1][("zefirdb", "wal")]["rare"], [6.0])
+        self.assertEqual(points[4][("zefirdb", "wal")]["rare"], [11.0])
         with self.assertRaises(ValueError):
             self.read(one, [dict(row, requested_queries="8", queries="8") for row in four])
 
@@ -99,8 +99,8 @@ class PlotTests(unittest.TestCase):
                 )
         _, samples = self.read(rows)
         self.assertEqual(samples[("sqlite", "wal")]["rare"], [1000.0, 200.0])
-        self.assertEqual(samples[("turso", "wal")]["rare"], [500.0, 100.0])
-        self.assertEqual(samples[("turso", "mvcc")]["rare"], [4 / 0.012, 4 / 0.060])
+        self.assertEqual(samples[("zefirdb", "wal")]["rare"], [500.0, 100.0])
+        self.assertEqual(samples[("zefirdb", "mvcc")]["rare"], [4 / 0.012, 4 / 0.060])
         with self.assertRaises(ValueError):
             self.read(rows[:-6])
 
@@ -112,7 +112,7 @@ class PlotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "profiled timings"):
             self.read([dict(row, profiled="true") for row in self.rows()])
         _, samples = self.read([dict(row, profiled="false") for row in self.rows()])
-        self.assertEqual(samples[("turso", "wal")]["rare"], [500.0])
+        self.assertEqual(samples[("zefirdb", "wal")]["rare"], [500.0])
 
     def test_rejects_incomplete_duplicate_and_mixed_runs(self):
         rows = self.rows()
@@ -133,14 +133,14 @@ class PlotTests(unittest.TestCase):
 
     def test_speedup_uses_ratio_of_medians_and_correct_direction(self):
         points = {
-            1: {("sqlite", "wal"): {"rare": [4, 8]}, ("turso", "wal"): {"rare": [2, 6]}},
-            4: {("sqlite", "wal"): {"rare": [3]}, ("turso", "wal"): {"rare": [9]}},
+            1: {("sqlite", "wal"): {"rare": [4, 8]}, ("zefirdb", "wal"): {"rare": [2, 6]}},
+            4: {("sqlite", "wal"): {"rare": [3]}, ("zefirdb", "wal"): {"rare": [9]}},
         }
-        medians, lows, highs = plot_fts.sweep_values(points, ("turso", "wal"), "rare", "search", True)
+        medians, lows, highs = plot_fts.sweep_values(points, ("zefirdb", "wal"), "rare", "search", True)
         self.assertEqual(list(medians), [1.5, 1 / 3])
         self.assertEqual(list(lows), [1, 1 / 3])
         self.assertEqual(list(highs), [3, 1 / 3])
-        medians, _, _ = plot_fts.sweep_values(points, ("turso", "wal"), "rare", "throughput", True)
+        medians, _, _ = plot_fts.sweep_values(points, ("zefirdb", "wal"), "rare", "throughput", True)
         self.assertEqual(list(medians), [2 / 3, 3])
         for values in plot_fts.sweep_values(points, ("sqlite", "wal"), "rare", "search", True):
             self.assertEqual(list(values), [1, 1])
@@ -158,8 +158,8 @@ class PlotTests(unittest.TestCase):
             del row["seconds"]
         four = [dict(row, connections="4", queries="16", peak_heap_bytes="5242880") for row in one]
         _, points = self.read(one, four)
-        self.assertEqual(points[1][("turso", "wal")]["rare"], [1.5])
-        self.assertEqual(points[4][("turso", "wal")]["rare"], [5])
+        self.assertEqual(points[1][("zefirdb", "wal")]["rare"], [1.5])
+        self.assertEqual(points[4][("zefirdb", "wal")]["rare"], [5])
         with self.assertRaises(ValueError):
             self.read([dict(row, engine="sqlite") for row in one])
         with self.assertRaises(ValueError):

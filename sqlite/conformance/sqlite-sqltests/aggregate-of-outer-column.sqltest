@@ -5,7 +5,7 @@
 # in. That enclosing query becomes an aggregate query and collapses to one row
 # per group. This mirrors SQLite name resolution (resolve.c resolveExprStep
 # walks outward to the context that owns a referenced column and marks it
-# NC_HasAgg). Turso used to bind the aggregate to the subquery, counting only
+# NC_HasAgg). ZefirDB used to bind the aggregate to the subquery, counting only
 # the single correlated row.
 #
 # The tests select only the aggregate itself or GROUP BY columns: a bare

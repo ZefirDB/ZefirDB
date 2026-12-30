@@ -3,7 +3,7 @@ use blake3::Hasher;
 use data_encoding::{BASE32, BASE64, HEXLOWER};
 use ring::digest::{self, digest};
 use std::{borrow::Cow, error::Error as StdError};
-use turso_ext::{Value, ValueType};
+use zefirdb_ext::{Value, ValueType};
 
 pub(crate) fn sha256(data: &Value) -> Result<Vec<u8>, Error> {
     match data.value_type() {

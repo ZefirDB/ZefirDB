@@ -1,11 +1,11 @@
 ---
 name: differential-fuzzer
-description: How to run the differential fuzzer, which compares Turso against SQLite on generated SQL, and how to reproduce and minimize its failures
+description: How to run the differential fuzzer, which compares ZefirDB against SQLite on generated SQL, and how to reproduce and minimize its failures
 ---
 
 # Differential Fuzzer
 
-The differential fuzzer compares Turso results against SQLite for generated SQL statements to find correctness bugs.
+The differential fuzzer compares ZefirDB results against SQLite for generated SQL statements to find correctness bugs.
 
 ## Location
 
@@ -57,7 +57,7 @@ All output goes to `simulator-output/` directory:
 |------|-------------|
 | `test.sql` | All executed SQL statements. Failed statements prefixed with `-- FAILED:`, errors with `-- ERROR:` |
 | `schema.json` | Database schema at end of run (or at failure) |
-| `test.db` | Turso database file (only with `--keep-files`) |
+| `test.db` | ZefirDB database file (only with `--keep-files`) |
 | `test-sqlite.db` | SQLite database file (only with `--keep-files`) |
 
 ## Reproducing Errors
@@ -76,7 +76,7 @@ All output goes to `simulator-output/` directory:
    writes these files to `simulator-output/`:
    - `minimized.sql` - a shrunken state script plus the shrunken failing
      statement, produced automatically. Start here.
-   - `turso-state.sql` / `sqlite-state.sql` - each engine's full state as a
+   - `zefirdb-state.sql` / `sqlite-state.sql` - each engine's full state as a
      replayable script, when you need more than the minimized version kept.
    - `test.sql` - every executed statement (the failing one is marked
      `-- FAILED:`). The minimizer falls back to replaying this history when
@@ -84,14 +84,14 @@ All output goes to `simulator-output/` directory:
    - `schema.json` - table structure at failure time.
 
 4. **Probe the reproduction with `differential_probe`.** It runs a
-   statement-per-line script on Turso and SQLite side by side, prints both
+   statement-per-line script on ZefirDB and SQLite side by side, prints both
    outcomes for every statement, marks divergences, and compares the final
    table contents. Exit code 1 means something diverged.
    ```bash
    cargo run -q -p differential-fuzzer --bin differential_probe -- \
        simulator-output/minimized.sql
    ```
-   Use it instead of piping SQL into the two shells: the tursodb shell cannot
+   Use it instead of piping SQL into the two shells: the zefirdb shell cannot
    `ATTACH ':memory:' AS aux`, so fuzzer reproductions with an `aux` schema
    only run correctly through the probe. Reading from stdin also works:
    `echo "SELECT ~X'96';" | cargo run -q -p differential-fuzzer --bin differential_probe`.
@@ -111,8 +111,8 @@ A LIMIT without ORDER BY that returns different rows in the two engines is a war
 ## Known Gaps
 
 Known differences between the engines are listed in
-`sql_gen/src/known_gap.rs` (`KnownGap`). Most are Turso or tursopg bugs, and
-some are SQLite behaviors that Turso does not copy. Each entry names its
+`sql_gen/src/known_gap.rs` (`KnownGap`). Most are ZefirDB or zefirdbpg bugs, and
+some are SQLite behaviors that ZefirDB does not copy. Each entry names its
 issue when there is one. By default the generator avoids each one and the
 comparison accepts its difference, and the run stats count how often each
 avoidance changed a statement (`Avoided ...`) or accepted a difference

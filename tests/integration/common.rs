@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering as StdOrdering};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
-use turso_core::io::{FileId, FileSyncType};
-use turso_core::{
+use zefirdb_core::io::{FileId, FileSyncType};
+use zefirdb_core::{
     Buffer, Clock, Completion, ConnectOpts, Connection, Database, Dialect, File, FromValueRow,
     MemoryIO, OpenFlags, Row, SessionRole, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// Temp directories holding test databases, deleted when the test process exits.
 ///
@@ -35,14 +35,14 @@ pub struct TempDatabase {
     pub path: PathBuf,
     pub io: Arc<dyn IO + Send>,
     pub db: Arc<Database>,
-    pub db_opts: turso_core::DatabaseOpts,
+    pub db_opts: zefirdb_core::DatabaseOpts,
     #[allow(dead_code)]
-    pub db_flags: turso_core::OpenFlags,
+    pub db_flags: zefirdb_core::OpenFlags,
     #[allow(dead_code)]
     pub init_sql: Option<String>,
     #[allow(dead_code)]
     pub enable_mvcc: bool,
-    pub encryption: Option<turso_core::EncryptionOpts>,
+    pub encryption: Option<zefirdb_core::EncryptionOpts>,
 }
 unsafe impl Send for TempDatabase {}
 
@@ -50,22 +50,22 @@ unsafe impl Send for TempDatabase {}
 pub struct TempDatabaseBuilder {
     db_name: Option<String>,
     db_path: Option<PathBuf>,
-    opts: Option<turso_core::DatabaseOpts>,
-    flags: Option<turso_core::OpenFlags>,
+    opts: Option<zefirdb_core::DatabaseOpts>,
+    flags: Option<zefirdb_core::OpenFlags>,
     init_sql: Option<String>,
     enable_mvcc: bool,
     io_uring: bool,
     enable_views: bool,
     dialect: Option<Arc<dyn Dialect>>,
-    encryption: Option<turso_core::EncryptionOpts>,
-    page_size: Option<turso_core::storage::sqlite3_ondisk::PageSize>,
+    encryption: Option<zefirdb_core::EncryptionOpts>,
+    page_size: Option<zefirdb_core::storage::sqlite3_ondisk::PageSize>,
 }
 
 struct TestIo {
     io: Arc<dyn IO>,
 }
 
-#[turso_macros::delegate(to = *self.io)]
+#[zefirdb_macros::delegate(to = *self.io)]
 impl Clock for TestIo {}
 
 impl IO for TestIo {
@@ -75,22 +75,25 @@ impl IO for TestIo {
     fn open_file(
         &self,
         path: &str,
-        flags: turso_core::OpenFlags,
+        flags: zefirdb_core::OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn turso_core::File>> {
+    ) -> zefirdb_core::Result<Arc<dyn zefirdb_core::File>> {
         self.io.open_file(path, flags, direct)
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.io.remove_file(path)
     }
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
         self.io.file_id(path)
     }
-    fn cancel(&self, c: &[turso_core::Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, c: &[zefirdb_core::Completion]) -> zefirdb_core::Result<()> {
         self.io.cancel(c)
     }
-    fn drain_completions(&self, completions: &[turso_core::Completion]) -> turso_core::Result<()> {
+    fn drain_completions(
+        &self,
+        completions: &[zefirdb_core::Completion],
+    ) -> zefirdb_core::Result<()> {
         self.io.drain_completions(completions)
     }
     fn fill_bytes(&self, dest: &mut [u8]) {
@@ -99,20 +102,20 @@ impl IO for TestIo {
     fn generate_random_number(&self) -> i64 {
         self.io.generate_random_number()
     }
-    fn get_memory_io(&self) -> Arc<turso_core::MemoryIO> {
+    fn get_memory_io(&self) -> Arc<zefirdb_core::MemoryIO> {
         self.io.get_memory_io()
     }
     fn register_fixed_buffer(
         &self,
         ptr: std::ptr::NonNull<u8>,
         len: usize,
-    ) -> turso_core::Result<u32> {
+    ) -> zefirdb_core::Result<u32> {
         self.io.register_fixed_buffer(ptr, len)
     }
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.io.step()
     }
-    fn wait_for_completion(&self, c: turso_core::Completion) -> turso_core::Result<()> {
+    fn wait_for_completion(&self, c: zefirdb_core::Completion) -> zefirdb_core::Result<()> {
         self.io.wait_for_completion(c)
     }
     fn yield_now(&self) {
@@ -165,12 +168,12 @@ impl TempDatabaseBuilder {
         self
     }
 
-    pub fn with_opts(mut self, opts: turso_core::DatabaseOpts) -> Self {
+    pub fn with_opts(mut self, opts: zefirdb_core::DatabaseOpts) -> Self {
         self.opts = Some(opts);
         self
     }
 
-    pub fn with_flags(mut self, flags: turso_core::OpenFlags) -> Self {
+    pub fn with_flags(mut self, flags: zefirdb_core::OpenFlags) -> Self {
         self.flags = Some(flags);
         self
     }
@@ -202,7 +205,7 @@ impl TempDatabaseBuilder {
     }
 
     pub fn with_encryption(mut self, cipher: &str, hexkey: &str) -> Self {
-        self.encryption = Some(turso_core::EncryptionOpts {
+        self.encryption = Some(zefirdb_core::EncryptionOpts {
             cipher: cipher.into(),
             hexkey: hexkey.into(),
         });
@@ -210,14 +213,14 @@ impl TempDatabaseBuilder {
     }
 
     pub fn with_page_size(mut self, size: u32) -> Self {
-        self.page_size = Some(turso_core::storage::sqlite3_ondisk::PageSize::new(size).unwrap());
+        self.page_size = Some(zefirdb_core::storage::sqlite3_ondisk::PageSize::new(size).unwrap());
         self
     }
 
     pub fn build(self) -> TempDatabase {
         let mut opts = self
             .opts
-            .unwrap_or_else(|| turso_core::DatabaseOpts::new().with_encryption(true));
+            .unwrap_or_else(|| zefirdb_core::DatabaseOpts::new().with_encryption(true));
         opts = opts.with_vacuum(true).with_without_rowid(true);
 
         if self.enable_views {
@@ -249,7 +252,7 @@ impl TempDatabaseBuilder {
 
         let io = if !self.io_uring {
             Arc::new(TestIo {
-                io: Arc::new(turso_core::PlatformIO::new().unwrap()),
+                io: Arc::new(zefirdb_core::PlatformIO::new().unwrap()),
             })
         } else {
             #[cfg(not(all(target_os = "linux", feature = "io_uring")))]
@@ -259,12 +262,12 @@ impl TempDatabaseBuilder {
             #[cfg(all(target_os = "linux", feature = "io_uring"))]
             {
                 Arc::new(TestIo {
-                    io: Arc::new(turso_core::UringIO::new().unwrap()),
+                    io: Arc::new(zefirdb_core::UringIO::new().unwrap()),
                 })
             }
         };
         let dialect = self.dialect.unwrap_or_else(|| Arc::new(SqliteDialect));
-        let mut options = turso_core::OpenOptions::new(dialect)
+        let mut options = zefirdb_core::OpenOptions::new(dialect)
             .flags(flags)
             .db_opts(opts)
             .encryption(self.encryption.clone());
@@ -274,13 +277,13 @@ impl TempDatabaseBuilder {
         let db = Database::open(io.clone(), db_path.to_str().unwrap(), options).unwrap();
         let connect_opts = || {
             ConnectOpts::new(SessionRole::Superuser).with_encryption_key(
-                self.encryption
-                    .as_ref()
-                    .map(|opts| turso_core::EncryptionKey::from_hex_string(&opts.hexkey).unwrap()),
+                self.encryption.as_ref().map(|opts| {
+                    zefirdb_core::EncryptionKey::from_hex_string(&opts.hexkey).unwrap()
+                }),
             )
         };
 
-        // Enable MVCC via turso connection if requested
+        // Enable MVCC via zefirdb connection if requested
         if self.enable_mvcc {
             let conn = db.connect(connect_opts()).unwrap();
             conn.pragma_update("journal_mode", "'mvcc'")
@@ -317,7 +320,7 @@ impl TempDatabase {
     /// Creates a new database with MVCC mode enabled.
     pub fn new_with_mvcc(db_name: &str) -> Self {
         let db = Self::new(db_name);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.pragma_update("journal_mode", "'mvcc'")
             .expect("enable mvcc");
         db
@@ -327,14 +330,14 @@ impl TempDatabase {
         Self::builder().with_db_path(db_path).build()
     }
 
-    pub fn new_with_existent_with_opts(db_path: &Path, opts: turso_core::DatabaseOpts) -> Self {
+    pub fn new_with_existent_with_opts(db_path: &Path, opts: zefirdb_core::DatabaseOpts) -> Self {
         Self::builder()
             .with_db_path(db_path)
             .with_opts(opts)
             .build()
     }
 
-    pub fn new_with_existent_with_flags(db_path: &Path, flags: turso_core::OpenFlags) -> Self {
+    pub fn new_with_existent_with_flags(db_path: &Path, flags: zefirdb_core::OpenFlags) -> Self {
         Self::builder()
             .with_db_path(db_path)
             .with_flags(flags)
@@ -345,25 +348,25 @@ impl TempDatabase {
         Self::builder().with_init_sql(table_sql).build()
     }
 
-    pub fn connect_limbo(&self) -> Arc<turso_core::Connection> {
-        log::debug!("conneting to limbo");
+    pub fn connect_zefirdb(&self) -> Arc<zefirdb_core::Connection> {
+        log::debug!("conneting to zefirdb");
 
         let conn = self
             .db
             .connect(
                 ConnectOpts::new(SessionRole::Superuser).with_encryption_key(
                     self.encryption.as_ref().map(|opts| {
-                        turso_core::EncryptionKey::from_hex_string(&opts.hexkey).unwrap()
+                        zefirdb_core::EncryptionKey::from_hex_string(&opts.hexkey).unwrap()
                     }),
                 ),
             )
             .unwrap();
-        log::debug!("connected to limbo");
+        log::debug!("connected to zefirdb");
         conn
     }
 
-    pub fn limbo_database(&self) -> Arc<turso_core::Database> {
-        log::debug!("conneting to limbo");
+    pub fn zefirdb_database(&self) -> Arc<zefirdb_core::Database> {
+        log::debug!("conneting to zefirdb");
         Database::open_file(
             self.io.clone(),
             self.path.to_str().unwrap(),
@@ -378,9 +381,9 @@ impl TempDatabase {
         let pending_byte_sqlite = unsafe {
             rusqlite::ffi::sqlite3_test_control(rusqlite::ffi::SQLITE_TESTCTRL_PENDING_BYTE, 0)
         } as u32;
-        let pending_byte_turso = { Database::get_pending_byte() };
-        assert_eq!(pending_byte_turso, pending_byte_sqlite);
-        pending_byte_turso
+        let pending_byte_zefirdb = { Database::get_pending_byte() };
+        assert_eq!(pending_byte_zefirdb, pending_byte_sqlite);
+        pending_byte_zefirdb
     }
 
     #[allow(dead_code)]
@@ -465,8 +468,8 @@ pub fn sqlite_exec_rows(
     results
 }
 
-pub fn limbo_exec_rows(
-    conn: &Arc<turso_core::Connection>,
+pub fn zefirdb_exec_rows(
+    conn: &Arc<zefirdb_core::Connection>,
     query: &str,
 ) -> Vec<Vec<rusqlite::types::Value>> {
     let mut stmt = conn.prepare(query).unwrap();
@@ -476,15 +479,17 @@ pub fn limbo_exec_rows(
         let row = row
             .get_values()
             .map(|x| match x {
-                turso_core::Value::Null => rusqlite::types::Value::Null,
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(x)) => {
+                zefirdb_core::Value::Null => rusqlite::types::Value::Null,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(x)) => {
                     rusqlite::types::Value::Integer(*x)
                 }
-                turso_core::Value::Numeric(turso_core::Numeric::Float(x)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(x)) => {
                     rusqlite::types::Value::Real(f64::from(*x))
                 }
-                turso_core::Value::Text(x) => rusqlite::types::Value::Text(x.as_str().to_string()),
-                turso_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
+                zefirdb_core::Value::Text(x) => {
+                    rusqlite::types::Value::Text(x.as_str().to_string())
+                }
+                zefirdb_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
             })
             .collect();
         rows.push(row);
@@ -494,14 +499,14 @@ pub fn limbo_exec_rows(
     rows
 }
 
-/// Like `limbo_exec_rows`, but returns a Result instead of panicking on errors.
+/// Like `zefirdb_exec_rows`, but returns a Result instead of panicking on errors.
 /// Useful for fuzz tests that may generate invalid SQL.
 #[allow(dead_code)]
-pub fn try_limbo_exec_rows(
+pub fn try_zefirdb_exec_rows(
     _db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     query: &str,
-) -> Result<Vec<Vec<rusqlite::types::Value>>, turso_core::LimboError> {
+) -> Result<Vec<Vec<rusqlite::types::Value>>, zefirdb_core::ZefirError> {
     let mut stmt = conn.prepare(query)?;
     let mut rows = Vec::new();
 
@@ -509,15 +514,17 @@ pub fn try_limbo_exec_rows(
         let row = row
             .get_values()
             .map(|x| match x {
-                turso_core::Value::Null => rusqlite::types::Value::Null,
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(x)) => {
+                zefirdb_core::Value::Null => rusqlite::types::Value::Null,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(x)) => {
                     rusqlite::types::Value::Integer(*x)
                 }
-                turso_core::Value::Numeric(turso_core::Numeric::Float(x)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(x)) => {
                     rusqlite::types::Value::Real(f64::from(*x))
                 }
-                turso_core::Value::Text(x) => rusqlite::types::Value::Text(x.as_str().to_string()),
-                turso_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
+                zefirdb_core::Value::Text(x) => {
+                    rusqlite::types::Value::Text(x.as_str().to_string())
+                }
+                zefirdb_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
             })
             .collect();
         rows.push(row);
@@ -528,9 +535,9 @@ pub fn try_limbo_exec_rows(
 }
 
 #[allow(dead_code)]
-pub fn limbo_stmt_get_column_names(
+pub fn zefirdb_stmt_get_column_names(
     _db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     query: &str,
 ) -> Vec<String> {
     let stmt = conn.prepare(query).unwrap();
@@ -542,26 +549,28 @@ pub fn limbo_stmt_get_column_names(
     names
 }
 
-pub fn limbo_exec_rows_fallible(
+pub fn zefirdb_exec_rows_fallible(
     _db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     query: &str,
-) -> Result<Vec<Vec<rusqlite::types::Value>>, turso_core::LimboError> {
+) -> Result<Vec<Vec<rusqlite::types::Value>>, zefirdb_core::ZefirError> {
     let mut stmt = conn.prepare(query)?;
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {
         let row = row
             .get_values()
             .map(|x| match x {
-                turso_core::Value::Null => rusqlite::types::Value::Null,
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(x)) => {
+                zefirdb_core::Value::Null => rusqlite::types::Value::Null,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(x)) => {
                     rusqlite::types::Value::Integer(*x)
                 }
-                turso_core::Value::Numeric(turso_core::Numeric::Float(x)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Float(x)) => {
                     rusqlite::types::Value::Real(f64::from(*x))
                 }
-                turso_core::Value::Text(x) => rusqlite::types::Value::Text(x.as_str().to_string()),
-                turso_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
+                zefirdb_core::Value::Text(x) => {
+                    rusqlite::types::Value::Text(x.as_str().to_string())
+                }
+                zefirdb_core::Value::Blob(x) => rusqlite::types::Value::Blob(x.to_vec()),
             })
             .collect();
         rows.push(row);
@@ -628,7 +637,7 @@ pub fn run_query_core(
 ) -> anyhow::Result<()> {
     if let Some(ref mut rows) = conn.query(query)? {
         #[allow(clippy::type_complexity)]
-        let handler: Box<dyn FnMut(&Row) -> turso_core::Result<()>> =
+        let handler: Box<dyn FnMut(&Row) -> zefirdb_core::Result<()>> =
             if let Some(on_row) = on_row.as_mut() {
                 Box::new(|row| {
                     on_row(row);
@@ -663,9 +672,9 @@ pub fn rusqlite_integrity_check(db_path: &Path) -> anyhow::Result<()> {
 }
 
 /// Compute dbhash of the test database.
-pub fn compute_dbhash(tmp_db: &TempDatabase) -> turso_dbhash::DbHashResult {
+pub fn compute_dbhash(tmp_db: &TempDatabase) -> zefirdb_dbhash::DbHashResult {
     let path = tmp_db.path.to_str().unwrap();
-    turso_dbhash::hash_database(path, &turso_dbhash::DbHashOptions::default())
+    zefirdb_dbhash::hash_database(path, &zefirdb_dbhash::DbHashOptions::default())
         .expect("dbhash failed")
 }
 
@@ -673,20 +682,20 @@ pub fn compute_dbhash(tmp_db: &TempDatabase) -> turso_dbhash::DbHashResult {
 #[allow(dead_code)]
 pub fn compute_dbhash_with_options(
     tmp_db: &TempDatabase,
-    options: &turso_dbhash::DbHashOptions,
-) -> turso_dbhash::DbHashResult {
+    options: &zefirdb_dbhash::DbHashOptions,
+) -> zefirdb_dbhash::DbHashResult {
     let path = tmp_db.path.to_str().unwrap();
-    turso_dbhash::hash_database(path, options).expect("dbhash failed")
+    zefirdb_dbhash::hash_database(path, options).expect("dbhash failed")
 }
 
 /// Compute dbhash while opening the database with explicit feature flags.
 pub fn compute_dbhash_with_database_opts(
     tmp_db: &TempDatabase,
-    database_opts: turso_core::DatabaseOpts,
-) -> turso_dbhash::DbHashResult {
+    database_opts: zefirdb_core::DatabaseOpts,
+) -> zefirdb_dbhash::DbHashResult {
     compute_dbhash_with_options_and_database_opts(
         tmp_db,
-        &turso_dbhash::DbHashOptions::default(),
+        &zefirdb_dbhash::DbHashOptions::default(),
         database_opts,
     )
 }
@@ -694,11 +703,11 @@ pub fn compute_dbhash_with_database_opts(
 /// Compute dbhash with custom hash options and explicit database feature flags.
 pub fn compute_dbhash_with_options_and_database_opts(
     tmp_db: &TempDatabase,
-    options: &turso_dbhash::DbHashOptions,
-    database_opts: turso_core::DatabaseOpts,
-) -> turso_dbhash::DbHashResult {
+    options: &zefirdb_dbhash::DbHashOptions,
+    database_opts: zefirdb_core::DatabaseOpts,
+) -> zefirdb_dbhash::DbHashResult {
     let path = tmp_db.path.to_str().unwrap();
-    turso_dbhash::hash_database_with_database_opts(path, options, database_opts)
+    zefirdb_dbhash::hash_database_with_database_opts(path, options, database_opts)
         .expect("dbhash failed")
 }
 
@@ -787,7 +796,7 @@ impl SyncCountingIo {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl Clock for SyncCountingIo {}
 
 impl IO for SyncCountingIo {
@@ -796,7 +805,7 @@ impl IO for SyncCountingIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         let inner = self.inner.open_file(path, flags, direct)?;
         Ok(Arc::new(SyncCountingFile {
             inner,
@@ -807,23 +816,23 @@ impl IO for SyncCountingIo {
         }))
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.inner.step()
     }
 
-    fn drain_completions(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn drain_completions(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.drain_completions(completions)
     }
 
-    fn cancel(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.cancel(completions)
     }
 
-    fn file_id(&self, path: &str) -> turso_core::Result<FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<FileId> {
         self.inner.file_id(path)
     }
 }
@@ -837,15 +846,15 @@ struct SyncCountingFile {
 }
 
 impl File for SyncCountingFile {
-    fn lock_file(&self, exclusive: bool) -> turso_core::Result<()> {
+    fn lock_file(&self, exclusive: bool) -> zefirdb_core::Result<()> {
         self.inner.lock_file(exclusive)
     }
 
-    fn unlock_file(&self) -> turso_core::Result<()> {
+    fn unlock_file(&self) -> zefirdb_core::Result<()> {
         self.inner.unlock_file()
     }
 
-    fn pread(&self, pos: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn pread(&self, pos: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         self.inner.pread(pos, c)
     }
 
@@ -854,11 +863,11 @@ impl File for SyncCountingFile {
         pos: u64,
         buffer: Arc<Buffer>,
         c: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         self.inner.pwrite(pos, buffer, c)
     }
 
-    fn sync(&self, c: Completion, sync_type: FileSyncType) -> turso_core::Result<Completion> {
+    fn sync(&self, c: Completion, sync_type: FileSyncType) -> zefirdb_core::Result<Completion> {
         if self.count_as_db_sync {
             self.db_syncs.fetch_add(1, StdOrdering::SeqCst);
         }
@@ -868,11 +877,11 @@ impl File for SyncCountingFile {
         self.inner.sync(c, sync_type)
     }
 
-    fn size(&self) -> turso_core::Result<u64> {
+    fn size(&self) -> zefirdb_core::Result<u64> {
         self.inner.size()
     }
 
-    fn truncate(&self, len: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn truncate(&self, len: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         self.inner.truncate(len, c)
     }
 }
@@ -881,8 +890,8 @@ impl File for SyncCountingFile {
 mod tests {
     use std::{sync::Arc, vec};
     use tempfile::TempDir;
-    use turso_core::{ConnectOpts, Database, SessionRole, StepResult, IO};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, Database, SessionRole, StepResult, IO};
+    use zefirdb_sqlite::SqliteDialect;
 
     use crate::common::{do_flush, ExecRows};
 
@@ -894,7 +903,7 @@ mod tests {
         let tmp_db = TempDatabase::new_with_rusqlite(
             "create table test (foo integer, bar integer, baz integer);",
         );
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         let stmt = conn.prepare("select * from test;")?;
 
@@ -927,13 +936,15 @@ mod tests {
     }
 
     #[test]
-    fn test_limbo_open_read_only() -> anyhow::Result<()> {
+    fn test_zefirdb_open_read_only() -> anyhow::Result<()> {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_read_only");
         {
-            let db =
-                TempDatabase::new_with_existent_with_flags(&path, turso_core::OpenFlags::default());
-            let conn = db.connect_limbo();
+            let db = TempDatabase::new_with_existent_with_flags(
+                &path,
+                zefirdb_core::OpenFlags::default(),
+            );
+            let conn = db.connect_zefirdb();
             conn.execute("CREATE table t (a)").unwrap();
             conn.execute("INSERT INTO t values (1)").unwrap();
             conn.close().unwrap()
@@ -942,14 +953,14 @@ mod tests {
         {
             let db = TempDatabase::new_with_existent_with_flags(
                 &path,
-                turso_core::OpenFlags::default() | turso_core::OpenFlags::ReadOnly,
+                zefirdb_core::OpenFlags::default() | zefirdb_core::OpenFlags::ReadOnly,
             );
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             let ret: Vec<(i64,)> = conn.exec_rows("SELECT * from t");
             assert_eq!(ret, vec![(1,)]);
 
             let err = conn.execute("INSERT INTO t values (1)").unwrap_err();
-            assert!(matches!(err, turso_core::LimboError::ReadOnly), "{err:?}");
+            assert!(matches!(err, zefirdb_core::ZefirError::ReadOnly), "{err:?}");
         }
         Ok(())
     }
@@ -959,7 +970,7 @@ mod tests {
         use rand::Rng;
 
         let db = TempDatabase::new_empty();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE TABLE t (x INTEGER UNIQUE)").unwrap();
 
@@ -997,7 +1008,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_read_only");
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE TABLE t (x BLOB UNIQUE)").unwrap();
 
@@ -1023,7 +1034,7 @@ mod tests {
         let db = TempDatabase::new_with_existent(&path);
 
         // Create two separate connections
-        let conn1 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
 
         // Create test table
         conn1.execute("CREATE TABLE t (x INTEGER)").unwrap();
@@ -1034,7 +1045,7 @@ mod tests {
         do_flush(&conn1, &db)?;
 
         // Second connection should not see uncommitted changes
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         let ret: Vec<(i64,)> = conn2.exec_rows("SELECT x FROM t");
         assert!(
             ret.is_empty(),
@@ -1052,7 +1063,7 @@ mod tests {
         let db = TempDatabase::new_with_existent(&path);
 
         // Create two separate connections
-        let conn1 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
 
         // Create test table
         conn1.execute("CREATE TABLE t (x INTEGER)").unwrap();
@@ -1063,7 +1074,7 @@ mod tests {
         assert!(ret.is_empty(), "Expected 0 rows but got {ret:?}");
 
         // Commit a value from the second connection
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         conn2.execute("BEGIN").unwrap();
         conn2.execute("INSERT INTO t VALUES (42)").unwrap();
         conn2.execute("COMMIT").unwrap();
@@ -1086,7 +1097,7 @@ mod tests {
         let path = temp_dir.path().join("temp_transaction_isolation");
         let db = TempDatabase::new_with_existent(&path);
 
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         // Create test table
         conn.execute("CREATE TABLE t (x INTEGER)").unwrap();
@@ -1104,7 +1115,7 @@ mod tests {
 
         // Reopen the database
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         // Should only see the last committed value
         let ret: Vec<(i64,)> = conn.exec_rows("SELECT x FROM t");
@@ -1120,7 +1131,7 @@ mod tests {
         let path = temp_dir.path().join("temp_transaction_isolation");
         let db = TempDatabase::new_with_existent(&path);
 
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         // Create test table
         conn.execute("CREATE TABLE t (x INTEGER)").unwrap();
@@ -1134,7 +1145,7 @@ mod tests {
 
         // Reopen the database without committing
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         // Should see no rows since transaction was never committed
         let ret: Vec<(i64,)> = conn.exec_rows("SELECT x FROM t");
@@ -1156,7 +1167,7 @@ mod tests {
 
         // Open database
         #[allow(clippy::arc_with_non_send_sync)]
-        let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let db = Database::open_file(io, &db_path, Arc::new(SqliteDialect))?;
 
         const NUM_CONNECTIONS: usize = 5;
@@ -1217,10 +1228,10 @@ mod tests {
         Ok(())
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     /// https://github.com/tursodatabase/turso/issues/4146
     fn test_bit_out_of_bounds_minimal(tmp_db: TempDatabase) {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         conn.execute("CREATE TABLE shimmering_l_361 (funny_aldred_362 TEXT, amiable_fides_363 INTEGER, stellar_ronan_364 REAL, agreeable_fdca_365 BLOB, remarkable_squat_366 REAL, dynamic_hoyt_367 INTEGER, educated_vega_368 TEXT, blithesome_turgenev_369 REAL, plucky_sheppard_370 TEXT, knowledgeable_bacca_371 INTEGER, hilarious_urcuchillay_372 INTEGER, amiable_bluestein_373 BLOB, perfect_leval_374 REAL, outstanding_yarros_375 REAL, philosophical_montgomery_376 REAL, plucky_french_377 REAL, engrossing_joyce_378 BLOB, persistent_maxwell_379 REAL, proficient_balaji_380 TEXT, ample_igualada_381 BLOB, agreeable_maryamdeluz_382 TEXT, glittering_hakiel_383 REAL, generous_odin_384 REAL, wondrous_paasen_385 INTEGER, determined_dawley_386 BLOB, spectacular_borders_387 REAL, giving_hapgood_388 REAL, proficient_murtaugh_389 REAL, lovely_kinna_390 BLOB, captivating_seymour_391 REAL, proficient_hoyt_392 INTEGER, glimmering_leighton_393 BLOB, optimistic_noche_394 REAL, open_minded_tcherkesoff_395 BLOB, patient_sills_396 BLOB, shining_gerson_397 REAL, romantic_ling_398 REAL, imaginative_barrio_399 REAL, powerful_suekama_400 INTEGER, gorgeous_perkins_401 REAL, propitious_driscoll_402 REAL, approachable_zhihui_403 BLOB, ample_chanial_404 REAL, excellent_burgos_405 TEXT, nice_calabrese_406 TEXT, glistening_res_407 TEXT, mirthful_greenrevolutionary_408 BLOB, magnificent_khola_409 REAL, spellbinding_pouget_410 INTEGER, patient_cascade_411 INTEGER, passionate_again_412 BLOB, productive_teacher_413 INTEGER, rousing_woodbine_414 TEXT, stunning_baverel_415 TEXT, sincere_tompsett_416 TEXT, bountiful_avrich_417 INTEGER, nice_gouldhawke_418 INTEGER, perfect_greenhead_419 BLOB, willing_brown_420 REAL, determined_g_421 TEXT, fortuitous_walia_422 REAL, zestful_fruge_423 TEXT, lovely_thorn_424 BLOB, glittering_rebelnet_425 INTEGER, vibrant_karamustafa_426 REAL, optimistic_jacquier_427 TEXT, qualified_lowens_428 BLOB, splendid_muller_429 INTEGER, honest_levy_430 REAL, warmhearted_gordon_431 INTEGER, gorgeous_jacquier_432 BLOB, technological_ludens_433 BLOB, imaginative_thropy_434 REAL, flexible_cairns_435 REAL, remarkable_mcclelland_436 TEXT, remarkable_brian_437 INTEGER, honest_kanavalchyk_438 REAL, passionate_qruz_439 REAL, sleek_monaghan_440 REAL, adaptable_ray_441 TEXT, mirthful_castoriadis_442 REAL, unique_tonak_443 INTEGER, gregarious_shantz_444 BLOB, excellent_lesoleil_445 REAL, marvelous_roca_446 BLOB, glistening_dent_447 INTEGER, splendid_abra_448 INTEGER, fearless_jasiewicz_449 BLOB, imaginative_gardell_450 REAL, persistent_dockes_451 BLOB, imaginative_a_452 INTEGER, kind_konok_453 REAL, awesome_orsetti_454 REAL, zestful_escalante_455 INTEGER, knowledgeable_giollamoir_456 INTEGER, elegant_mckernan_457 REAL, knowledgeable_lesoleil_458 TEXT, wondrous_agacino_459 INTEGER, glowing_mob_460 REAL, lustrous_obrien_461 REAL, bountiful_tzu_462 REAL, sincere_pointblank_463 TEXT, imaginative_wright_464 BLOB, productive_kumper_465 BLOB, organized_hs_466 BLOB, moving_omowali_467 TEXT, relaxed_mason_468 INTEGER);").unwrap();
 
@@ -1244,7 +1255,7 @@ mod tests {
         let _ = env_logger::try_init();
         let tmp_db =
             TempDatabase::new_with_rusqlite("CREATE TABLE t(id INTEGER PRIMARY KEY, val TEXT);");
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         // Off by default — DELETE/UPDATE without WHERE allowed
         conn.execute("INSERT INTO t VALUES (1, 'a')")?;
@@ -1297,7 +1308,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_drop_seq_with_tables");
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         // Create a table and a sequence — the table's presence in
         // sqlite_schema was what triggered the old bug.
@@ -1309,7 +1320,7 @@ mod tests {
 
         // Writes after DROP SEQUENCE must be committed and visible
         conn.execute("INSERT INTO t VALUES (42)")?;
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         let rows: Vec<(i64,)> = conn2.exec_rows("SELECT x FROM t");
         assert_eq!(rows, vec![(42,)]);
 
@@ -1325,7 +1336,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_currval_isolation");
         let db = TempDatabase::new_with_existent(&path);
-        let conn1 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
         conn1.execute("CREATE SEQUENCE iso_seq")?;
 
         // conn1 calls nextval → 1, currval → 1
@@ -1335,7 +1346,7 @@ mod tests {
         assert_eq!(rows, vec![(1,)]);
 
         // conn2 calls nextval → 2 (advances global counter)
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         let rows: Vec<(i64,)> = conn2.exec_rows("SELECT nextval('iso_seq')");
         assert_eq!(rows, vec![(2,)]);
 
@@ -1354,7 +1365,7 @@ mod tests {
         assert_eq!(rows, vec![(2,)]);
 
         // currval without prior nextval on a fresh connection must error
-        let conn3 = db.connect_limbo();
+        let conn3 = db.connect_zefirdb();
         let err = conn3.execute("SELECT currval('iso_seq')");
         assert!(err.is_err());
 
@@ -1371,7 +1382,7 @@ mod tests {
         // Phase 1: create sequences and advance them
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute("CREATE SEQUENCE test_seq START WITH 1 INCREMENT BY 1")?;
             conn.execute("CREATE SEQUENCE counter START WITH 100 INCREMENT BY 10")?;
 
@@ -1395,7 +1406,7 @@ mod tests {
         // Phase 2: reopen and verify sequences continue from persisted state
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             // test_seq should continue from 3 → next is 4
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('test_seq')");
@@ -1424,7 +1435,7 @@ mod tests {
             assert_eq!(rows, vec![(51,)]);
 
             // currval before nextval on a fresh connection errors
-            let conn2 = db.connect_limbo();
+            let conn2 = db.connect_zefirdb();
             let err = conn2.execute("SELECT currval('test_seq')");
             assert!(err.is_err());
 
@@ -1447,7 +1458,7 @@ mod tests {
         // Phase 1: create sequence, call nextval, then DROP everything (no close).
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute("CREATE SEQUENCE crash_seq START 1 INCREMENT 1")?;
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('crash_seq')");
@@ -1463,7 +1474,7 @@ mod tests {
         // Phase 2: reopen — nextval must continue from 2, not restart at 1.
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('crash_seq')");
             assert_eq!(rows, vec![(3,)]);
@@ -1482,7 +1493,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_setval_rollback");
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE SEQUENCE seq START 1 INCREMENT 1")?;
 
@@ -1511,13 +1522,13 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_sequence_cross_conn");
         let db = TempDatabase::new_with_existent(&path);
-        let conn1 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
 
         // Conn1 creates sequence
         conn1.execute("CREATE SEQUENCE cross_seq")?;
 
         // Conn2 must see it
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         let rows: Vec<(i64,)> = conn2.exec_rows("SELECT nextval('cross_seq')");
         assert_eq!(rows, vec![(1,)]);
 
@@ -1540,11 +1551,11 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_sequence_shared_counter");
         let db = TempDatabase::new_with_existent(&path);
-        let conn1 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
 
         conn1.execute("CREATE SEQUENCE shared_seq START 1 INCREMENT 1")?;
 
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         // Force conn2 to pick up the sequence via a schema refresh.
         conn2.execute("SELECT 1")?;
 
@@ -1576,7 +1587,7 @@ mod tests {
     #[test]
     fn test_mvcc_autoincrement_after_rowid_update() -> anyhow::Result<()> {
         let db = TempDatabase::new_with_mvcc("mvcc_autoinc_update");
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY AUTOINCREMENT)")?;
         conn.execute("INSERT INTO t DEFAULT VALUES")?;
@@ -1606,8 +1617,8 @@ mod tests {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn1 = db.connect_limbo();
-        let conn2 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
+        let conn2 = db.connect_zefirdb();
 
         conn1.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
         conn2.execute("SELECT 1")?;
@@ -1647,8 +1658,8 @@ mod tests {
                 .with_db_path(&path)
                 .with_mvcc(true)
                 .build();
-            let conn1 = db.connect_limbo();
-            let conn2 = db.connect_limbo();
+            let conn1 = db.connect_zefirdb();
+            let conn2 = db.connect_zefirdb();
 
             conn1.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
             conn2.execute("SELECT 1")?; // pick up schema
@@ -1673,7 +1684,7 @@ mod tests {
                 .with_db_path(&path)
                 .with_mvcc(true)
                 .build();
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('s')");
             assert_eq!(
                 rows,
@@ -1703,7 +1714,7 @@ mod tests {
                 .with_db_path(&path)
                 .with_mvcc(true)
                 .build();
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('s')");
@@ -1720,7 +1731,7 @@ mod tests {
                 .with_db_path(&path)
                 .with_mvcc(true)
                 .build();
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('s')");
             assert_eq!(
@@ -1746,7 +1757,7 @@ mod tests {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('s')");
@@ -1760,7 +1771,7 @@ mod tests {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('s')");
             assert_eq!(
@@ -1804,7 +1815,7 @@ mod tests {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
 
@@ -1832,13 +1843,13 @@ mod tests {
     /// error — the engine's standard way of telling a concurrent writer
     /// to retry. Used by the setval/nextval concurrency test to allow
     /// either side of the race to abort cleanly.
-    fn is_conflict_err<T>(r: &Result<T, turso_core::LimboError>) -> bool {
+    fn is_conflict_err<T>(r: &Result<T, zefirdb_core::ZefirError>) -> bool {
         matches!(
             r,
-            Err(turso_core::LimboError::WriteWriteConflict
-                | turso_core::LimboError::Busy
-                | turso_core::LimboError::BusySnapshot
-                | turso_core::LimboError::CommitDependencyAborted)
+            Err(zefirdb_core::ZefirError::WriteWriteConflict
+                | zefirdb_core::ZefirError::Busy
+                | zefirdb_core::ZefirError::BusySnapshot
+                | zefirdb_core::ZefirError::CommitDependencyAborted)
         )
     }
 
@@ -1869,8 +1880,8 @@ mod tests {
             .with_mvcc(true)
             .build();
 
-        let conn1 = db.connect_limbo();
-        let conn2 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
+        let conn2 = db.connect_zefirdb();
 
         conn1.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
         conn2.execute("SELECT 1")?;
@@ -1957,7 +1968,7 @@ mod tests {
     ///
     /// Gated off when the `checksum` feature is enabled — the test uses
     /// `rusqlite` to write rows directly into the backing table, which
-    /// bypasses Turso's per-page checksum update. The next Turso open
+    /// bypasses ZefirDB's per-page checksum update. The next ZefirDB open
     /// fails with `ChecksumMismatch` on the rewritten page; the
     /// recovery contract this test exercises is independent of the
     /// checksum feature, so we skip rather than rewrite the injection.
@@ -1969,7 +1980,7 @@ mod tests {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute(
                 "CREATE SEQUENCE desc_seq START -1 INCREMENT BY -1 MINVALUE -1000 MAXVALUE -1",
             )?;
@@ -1989,10 +2000,10 @@ mod tests {
         {
             let sqlite_conn = rusqlite::Connection::open(&path)?;
             sqlite_conn.execute_batch(
-                "INSERT OR IGNORE INTO \"__turso_internal_seq_desc_seq\" \
+                "INSERT OR IGNORE INTO \"__zefirdb_internal_seq_desc_seq\" \
                  (value, is_called, start, inc, min, max, cycle) \
                  VALUES (-1, 1, -1, -1, -1000, -1, 0); \
-                 INSERT OR IGNORE INTO \"__turso_internal_seq_desc_seq\" \
+                 INSERT OR IGNORE INTO \"__zefirdb_internal_seq_desc_seq\" \
                  (value, is_called, start, inc, min, max, cycle) \
                  VALUES (-2, 1, -1, -1, -1000, -1, 0);",
             )?;
@@ -2000,7 +2011,7 @@ mod tests {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
 
             let rows: Vec<(i64,)> = conn.exec_rows("SELECT nextval('desc_seq')");
             assert_eq!(
@@ -2024,7 +2035,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("temp_wal_nextval_rollback");
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE SEQUENCE rb START 1 INCREMENT 1")?;
 
@@ -2061,7 +2072,7 @@ mod tests {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("CREATE SEQUENCE rbm START 1 INCREMENT 1")?;
 
@@ -2097,7 +2108,7 @@ mod tests {
     /// the contended path, then sleep so a long fsync-bound queue is not
     /// spun on at full CPU.
     fn nextval_with_retry(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         sql: &str,
         allow_ww_conflict: bool,
     ) -> i64 {
@@ -2113,10 +2124,10 @@ mod tests {
                      ({tries} attempts) — livelock or leaked write lock"
                 );
             }
-            let transient = |e: &turso_core::LimboError| {
-                matches!(e, turso_core::LimboError::Busy)
+            let transient = |e: &zefirdb_core::ZefirError| {
+                matches!(e, zefirdb_core::ZefirError::Busy)
                     || (allow_ww_conflict
-                        && matches!(e, turso_core::LimboError::WriteWriteConflict))
+                        && matches!(e, zefirdb_core::ZefirError::WriteWriteConflict))
             };
             let backoff = || {
                 if tries < 100 {
@@ -2162,7 +2173,7 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("stress_nextval_wal");
         let db = TempDatabase::new_with_existent(&path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
         conn.close()?;
 
@@ -2175,7 +2186,7 @@ mod tests {
                 let db = Arc::clone(&db);
                 let collected = Arc::clone(&collected);
                 thread::spawn(move || {
-                    let conn = db.connect_limbo();
+                    let conn = db.connect_zefirdb();
                     let mut mine = Vec::with_capacity(PER_THREAD);
                     for _ in 0..PER_THREAD {
                         mine.push(nextval_with_retry(&conn, "SELECT nextval('s')", false));
@@ -2234,7 +2245,7 @@ mod tests {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
         conn.close()?;
 
@@ -2252,7 +2263,7 @@ mod tests {
                 let db = Arc::clone(&db);
                 let collected = Arc::clone(&collected);
                 thread::spawn(move || {
-                    let conn = db.connect_limbo();
+                    let conn = db.connect_zefirdb();
                     let mut mine = Vec::with_capacity(PER_THREAD);
                     for _ in 0..PER_THREAD {
                         mine.push(nextval_with_retry(&conn, "SELECT nextval('s')", true));
@@ -2301,7 +2312,7 @@ mod tests {
             .with_db_path(&path)
             .with_mvcc(true)
             .build();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE SEQUENCE s START 1 INCREMENT 1")?;
         conn.close()?;
 
@@ -2320,7 +2331,7 @@ mod tests {
             let db = Arc::clone(&db);
             let stop = Arc::clone(&stop);
             thread::spawn(move || {
-                let conn = db.connect_limbo();
+                let conn = db.connect_zefirdb();
                 let mut target: i64 = 1_000;
                 while !stop.load(Ordering::Relaxed) {
                     let sql = format!("SELECT setval('s', {target})");
@@ -2336,7 +2347,7 @@ mod tests {
                 let db = Arc::clone(&db);
                 let nextvals = Arc::clone(&nextvals);
                 thread::spawn(move || {
-                    let conn = db.connect_limbo();
+                    let conn = db.connect_zefirdb();
                     let mut mine = Vec::with_capacity(NEXTVAL_PER_THREAD);
                     for _ in 0..NEXTVAL_PER_THREAD {
                         mine.push(nextval_with_retry(&conn, "SELECT nextval('s')", true));

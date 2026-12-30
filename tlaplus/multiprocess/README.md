@@ -1,6 +1,6 @@
-# Turso Multiprocess WAL Coordination Specification
+# ZefirDB Multiprocess WAL Coordination Specification
 
-TLA+ specification for how Turso coordinates readers, the writer, and
+TLA+ specification for how ZefirDB coordinates readers, the writer, and
 checkpoints when several processes open the same database in WAL mode.
 The specification itself (`MultiprocessWal.tla`) is the primary
 documentation — generate the PDF for a typeset version.

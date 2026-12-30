@@ -1,6 +1,6 @@
 ---
 title: Shell Commands
-description: Dot commands available in the Turso interactive SQL shell
+description: Dot commands available in the ZefirDB interactive SQL shell
 sidebarTitle: Shell Commands
 ---
 
@@ -9,7 +9,7 @@ sidebarTitle: Shell Commands
 Dot commands are special commands available in the interactive shell. They start with a period (`.`) and do not require a trailing semicolon.
 
 ```
-tursodb> .help
+zefirdb> .help
 ```
 
 ## Database & Navigation
@@ -23,28 +23,28 @@ Open a database file, optionally specifying a VFS backend.
 ```
 
 ```
-tursodb> .open mydata.db
-tursodb> .open mydata.db memory
+zefirdb> .open mydata.db
+zefirdb> .open mydata.db memory
 ```
 
-`PATH` can also be a `file:` URI, as for the `DATABASE` argument of `tursodb`. The shell also reads a path that ends with `?key=value` parameters as a URI. In such a path, all characters before the last `?`, including `%` and `#`, are part of the file name.
+`PATH` can also be a `file:` URI, as for the `DATABASE` argument of `zefirdb`. The shell also reads a path that ends with `?key=value` parameters as a URI. In such a path, all characters before the last `?`, including `%` and `#`, are part of the file name.
 
 `.open` uses the URI parameters `mode`, `modeof`, `vfs`, `cipher` and `hexkey`, and ignores other parameters, such as `cache` and `immutable`. The `cipher` and `hexkey` parameters open an [encrypted database](/docs/sql-reference/pragmas#encryption). They work only if encryption is enabled, for example with `--experimental-encryption`. You cannot give a `VFS` argument with a URI.
 
 ```
-tursodb> .open 'file:secret.db?cipher=aegis256&hexkey=YOUR_HEX_KEY'
+zefirdb> .open 'file:secret.db?cipher=aegis256&hexkey=YOUR_HEX_KEY'
 ```
 
 If the shell already has the file open, for example when you open the current database again, `.open` uses that database, and the `mode` and `vfs` parameters have no effect. `.open` does not use the `--readonly` option. For a URI, it does not use the `--vfs` option either.
 
-The interactive shell saves each line that you type in `~/.limbo_history`. It writes `***` in place of the value of a `hexkey` parameter, so the history file does not keep the key.
+The interactive shell saves each line that you type in `~/.zefirdb_history`. It writes `***` in place of the value of a `hexkey` parameter, so the history file does not keep the key.
 
 ### .quit
 
 Exit the shell. Aliases: `.q`, `.qu`, `.qui`.
 
 ```
-tursodb> .quit
+zefirdb> .quit
 ```
 
 ### .exit
@@ -56,8 +56,8 @@ Exit the shell with an optional return code. Aliases: `.ex`, `.exi`.
 ```
 
 ```
-tursodb> .exit
-tursodb> .exit 1
+zefirdb> .exit
+zefirdb> .exit 1
 ```
 
 ### .cd
@@ -69,7 +69,7 @@ Change the current working directory.
 ```
 
 ```
-tursodb> .cd /tmp
+zefirdb> .cd /tmp
 ```
 
 ## Schema Inspection
@@ -88,11 +88,11 @@ CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT);
 ```
 
 ```
-tursodb> .tables
+zefirdb> .tables
 employees
 departments
 
-tursodb> .tables emp%
+zefirdb> .tables emp%
 employees
 ```
 
@@ -105,13 +105,13 @@ Display the CREATE statements of the tables whose names match PATTERN, with thei
 ```
 
 ```
-tursodb> .schema employees
+zefirdb> .schema employees
 CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
 
-tursodb> .schema EMP%
+zefirdb> .schema EMP%
 CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
 
-tursodb> .schema
+zefirdb> .schema
 CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE departments (id INTEGER PRIMARY KEY, name TEXT);
 ```
@@ -131,11 +131,11 @@ CREATE INDEX idx_name ON employees(name);
 ```
 
 ```
-tursodb> .indexes
+zefirdb> .indexes
 idx_dept
 idx_name
 
-tursodb> .indexes employees
+zefirdb> .indexes employees
 idx_dept
 idx_name
 ```
@@ -145,7 +145,7 @@ idx_name
 List all attached databases.
 
 ```
-tursodb> .databases
+zefirdb> .databases
 main: /path/to/mydata.db r/w
 ```
 
@@ -166,17 +166,17 @@ Set the output display mode.
 | `line` | One column per line with column names |
 
 ```
-tursodb> .mode list
-tursodb> SELECT 1 AS a, 2 AS b;
+zefirdb> .mode list
+zefirdb> SELECT 1 AS a, 2 AS b;
 1|2
 
-tursodb> .mode line
-tursodb> SELECT 1 AS a, 2 AS b;
+zefirdb> .mode line
+zefirdb> SELECT 1 AS a, 2 AS b;
 a = 1
 b = 2
 
-tursodb> .mode pretty
-tursodb> SELECT 1 AS a, 2 AS b;
+zefirdb> .mode pretty
+zefirdb> SELECT 1 AS a, 2 AS b;
 ┌───┬───┐
 │ a │ b │
 ├───┼───┤
@@ -193,14 +193,14 @@ Toggle column headers on or off in `list` mode.
 ```
 
 ```
-tursodb> .mode list
-tursodb> .headers on
-tursodb> SELECT 1 AS x, 2 AS y;
+zefirdb> .mode list
+zefirdb> .headers on
+zefirdb> SELECT 1 AS x, 2 AS y;
 x|y
 1|2
 
-tursodb> .headers off
-tursodb> SELECT 1 AS x, 2 AS y;
+zefirdb> .headers off
+zefirdb> SELECT 1 AS x, 2 AS y;
 1|2
 ```
 
@@ -213,9 +213,9 @@ Set the string displayed for NULL values in `list` mode.
 ```
 
 ```
-tursodb> .mode list
-tursodb> .nullvalue [NULL]
-tursodb> SELECT 1 AS a, NULL AS b;
+zefirdb> .mode list
+zefirdb> .nullvalue [NULL]
+zefirdb> SELECT 1 AS a, NULL AS b;
 1|[NULL]
 ```
 
@@ -228,10 +228,10 @@ Redirect query output to a file. Call with no argument or `stdout` to restore ou
 ```
 
 ```
-tursodb> .output results.txt
-tursodb> SELECT * FROM employees;
-tursodb> .output
-tursodb> -- Output is back to the terminal
+zefirdb> .output results.txt
+zefirdb> SELECT * FROM employees;
+zefirdb> .output
+zefirdb> -- Output is back to the terminal
 ```
 
 ### .echo
@@ -243,8 +243,8 @@ Toggle echo mode. When on, each SQL statement is printed before execution.
 ```
 
 ```
-tursodb> .echo on
-tursodb> SELECT 42;
+zefirdb> .echo on
+zefirdb> SELECT 42;
 SELECT 42;
 ┌────┐
 │ 42 │
@@ -258,7 +258,7 @@ SELECT 42;
 Display current shell settings.
 
 ```
-tursodb> .show
+zefirdb> .show
 Settings:
 Output mode: pretty
 DB: mydata.db
@@ -282,13 +282,13 @@ repeatedly with different values. `.param` is a shorter alias.
 ```
 
 ```
-tursodb> .parameter set :id 42
-tursodb> SELECT name FROM users WHERE id = :id;
-tursodb> .parameter list
+zefirdb> .parameter set :id 42
+zefirdb> SELECT name FROM users WHERE id = :id;
+zefirdb> .parameter list
 :id = 42
-tursodb> .parameter set :id 43
-tursodb> .parameter clear :id
-tursodb> .parameter clear
+zefirdb> .parameter set :id 43
+zefirdb> .parameter clear :id
+zefirdb> .parameter clear
 ```
 
 Setting a name again replaces its binding. `.parameter clear NAME` drops one binding,
@@ -316,8 +316,8 @@ Toggle query timing. When on, shows execution time and I/O statistics after each
 ```
 
 ```
-tursodb> .timer on
-tursodb> SELECT 42;
+zefirdb> .timer on
+zefirdb> SELECT 42;
 42
 Command stats:
 ----------------------------
@@ -338,7 +338,7 @@ Display database statistics. Use `on`/`off` to toggle automatic display after ev
 ```
 
 ```
-tursodb> .stats
+zefirdb> .stats
 Connection Metrics:
   Total statements:     3
   High-water marks:
@@ -365,7 +365,7 @@ Show VDBE (Virtual Database Engine) opcodes with descriptions. Optionally filter
 ```
 
 ```
-tursodb> .opcodes Integer
+zefirdb> .opcodes Integer
 Integer
 -------
 The 64-bit integer value P1 is written into register P2. This is different
@@ -377,7 +377,7 @@ from SQLite, where this opcode is used for 32-bit integers
 List available Virtual File System modules.
 
 ```
-tursodb> .vfslist
+zefirdb> .vfslist
 Available VFS modules:
 memory
 syscall
@@ -390,7 +390,7 @@ syscall
 Output the entire database as SQL statements that can recreate it.
 
 ```
-tursodb> .dump
+zefirdb> .dump
 PRAGMA foreign_keys=OFF;
 BEGIN TRANSACTION;
 CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
@@ -400,10 +400,10 @@ COMMIT;
 ```
 
 <Info>
-The output of `.dump` can be piped into another Turso instance to recreate the database:
+The output of `.dump` can be piped into another ZefirDB instance to recreate the database:
 
 ```bash
-tursodb original.db ".dump" | tursodb -q clone.db
+zefirdb original.db ".dump" | zefirdb -q clone.db
 ```
 </Info>
 
@@ -422,9 +422,9 @@ Import data from a file into a table.
 | `--verbose` | off | Print progress information during import |
 
 ```
-tursodb> CREATE TABLE people (name TEXT, age INTEGER);
-tursodb> .import --csv --skip 1 data.csv people
-tursodb> SELECT * FROM people;
+zefirdb> CREATE TABLE people (name TEXT, age INTEGER);
+zefirdb> .import --csv --skip 1 data.csv people
+zefirdb> SELECT * FROM people;
 ┌─────────┬─────┐
 │ name    │ age │
 ├─────────┼─────┤
@@ -452,7 +452,7 @@ Clone the current database to a new file.
 ```
 
 ```
-tursodb> .clone backup.db
+zefirdb> .clone backup.db
 employees... done
 ```
 
@@ -461,7 +461,7 @@ If the file `OUTPUT_FILE` exists, `.clone` shows an error and does not change th
 `OUTPUT_FILE` can also be a `file:` URI, or a path that ends with `?key=value` parameters. `.clone` reads it as `.open` does, and the parameters are not part of the file name. To make an encrypted copy, use the `cipher` and `hexkey` parameters. They work only if encryption is enabled, for example with `--experimental-encryption`.
 
 ```
-tursodb> .clone 'file:backup.db?cipher=aegis256&hexkey=YOUR_HEX_KEY'
+zefirdb> .clone 'file:backup.db?cipher=aegis256&hexkey=YOUR_HEX_KEY'
 employees... done
 ```
 
@@ -478,7 +478,7 @@ Execute SQL statements from a file.
 ```
 
 ```
-tursodb> .read setup.sql
+zefirdb> .read setup.sql
 ```
 
 ### .load
@@ -490,11 +490,11 @@ Load an extension library.
 ```
 
 ```
-tursodb> .load ./liblimbo_regexp
+zefirdb> .load ./libzefirdb_regexp
 ```
 
 <Info>
-Only Turso-native extensions can be loaded. SQLite `.so`/`.dll` loadable extensions are not supported. See the [Extensions](/docs/sql-reference/extensions) documentation for available extensions.
+Only ZefirDB-native extensions can be loaded. SQLite `.so`/`.dll` loadable extensions are not supported. See the [Extensions](/docs/sql-reference/extensions) documentation for available extensions.
 </Info>
 
 ## Debugging
@@ -508,7 +508,7 @@ Display raw database page contents in hex format. Useful for debugging storage-l
 ```
 
 ```
-tursodb> .dbtotxt --page 1
+zefirdb> .dbtotxt --page 1
 | size 8192 pagesize 4096 filename :memory:
 | page 1 offset 0
 |      0: 53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00   SQLite format 3.
@@ -518,7 +518,7 @@ tursodb> .dbtotxt --page 1
 
 ### .dbconfig
 
-Print or set database configuration flags. Currently a no-op in Turso.
+Print or set database configuration flags. Currently a no-op in ZefirDB.
 
 ```
 .dbconfig [CONFIG] [on|off]
@@ -528,7 +528,7 @@ Print or set database configuration flags. Currently a no-op in Turso.
 
 ### .manual
 
-Display built-in manual pages for Turso features. Call with no argument to list all available manuals.
+Display built-in manual pages for ZefirDB features. Call with no argument to list all available manuals.
 
 ```
 .manual [PAGE]
@@ -537,8 +537,8 @@ Display built-in manual pages for Turso features. Call with no argument to list 
 Aliases: `.man`.
 
 ```
-tursodb> .manual
-# Turso Manual Pages
+zefirdb> .manual
+# ZefirDB Manual Pages
 
 Available manuals:
   cdc             Change Data Capture
@@ -547,5 +547,5 @@ Available manuals:
   materialized-views  Live Materialized Views
   mcp             Model Context Protocol server
 
-tursodb> .manual vector
+zefirdb> .manual vector
 ```

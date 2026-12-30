@@ -23,8 +23,8 @@ use sql_generation::{
     },
 };
 use strum::IntoEnumIterator;
-use turso_core::ast::{self, Distinctness};
-use turso_core::{LimboError, Numeric, types};
+use zefirdb_core::ast::{self, Distinctness};
+use zefirdb_core::{Numeric, ZefirError, types};
 
 use crate::{
     common::print_diff,
@@ -417,7 +417,7 @@ impl Property {
                     move |stack: &Vec<ResultSet>, _| {
                         // Stack: [before, BEGIN, UPDATE, COMMIT, after]
                         if stack.len() < 5 {
-                            return Err(LimboError::InternalError(
+                            return Err(ZefirError::InternalError(
                                 "ReadYourUpdatesBack: expected 5 results on stack".into(),
                             ));
                         }
@@ -492,7 +492,7 @@ impl Property {
                                 }
                             }
                             (Err(e), _) | (_, Err(e)) => {
-                                Err(LimboError::InternalError(format!("SELECT failed: {e}")))
+                                Err(ZefirError::InternalError(format!("SELECT failed: {e}")))
                             }
                         }
                     },
@@ -552,7 +552,7 @@ impl Property {
                     ),
                     move |stack: &Vec<ResultSet>, _| {
                         if stack.len() < 5 {
-                            return Err(LimboError::InternalError(
+                            return Err(ZefirError::InternalError(
                                 "ReadYourUpdatesBackDeferred: expected 5 results on stack".into(),
                             ));
                         }
@@ -624,7 +624,7 @@ impl Property {
                                 }
                             }
                             (Err(e), _) | (_, Err(e)) => {
-                                Err(LimboError::InternalError(format!("SELECT failed: {e}")))
+                                Err(ZefirError::InternalError(format!("SELECT failed: {e}")))
                             }
                         }
                     },
@@ -715,7 +715,7 @@ impl Property {
                                     )))
                                 }
                             }
-                            Err(err) => Err(LimboError::InternalError(err.to_string())),
+                            Err(err) => Err(ZefirError::InternalError(err.to_string())),
                         }
                     },
                     vec![insert.table().to_string()],
@@ -768,7 +768,7 @@ impl Property {
                                     Ok(success) => Ok(Err(format!("expected table creation to fail but it succeeded: {success:?}"))),
                                     Err(e) => {
                                         // A failed CREATE TABLE (table already exists) is a statement-level
-                                        // error in SQLite/Turso; it does NOT roll back an active transaction.
+                                        // error in SQLite/ZefirDB; it does NOT roll back an active transaction.
                                         // The shadow model must mirror that and leave the connection's
                                         // transaction state (and its uncommitted rows) untouched.
                                         if e.to_string().to_lowercase().contains(&format!("table {table_name} already exists")) {
@@ -919,7 +919,7 @@ impl Property {
                                     )))
                                 }
                             }
-                            Err(err) => Err(LimboError::InternalError(err.to_string())),
+                            Err(err) => Err(ZefirError::InternalError(err.to_string())),
                         }
                     },
                     vec![table.clone()],
@@ -1067,7 +1067,7 @@ impl Property {
                             (Ok(rows1), Ok(rows2)) => {
                                 // If rows1 results have more than 1 column, there is a problem
                                 if rows1.iter().any(|vs| vs.len() > 1) {
-                                    return Err(LimboError::InternalError(
+                                    return Err(ZefirError::InternalError(
                                                 "Select query without the star should return only one column".to_string(),
                                             ));
                                 }
@@ -1100,7 +1100,7 @@ impl Property {
                             }
                             (Err(e), _) | (_, Err(e)) => {
                                 tracing::error!("Error in select1 OR select2: {}", e);
-                                Err(LimboError::InternalError(e.to_string()))
+                                Err(ZefirError::InternalError(e.to_string()))
                             }
                         }
                     },
@@ -1139,7 +1139,7 @@ impl Property {
                                 // we don't shadow the results into the simulator env, i.e. we assume whatever the statement did was rolled back.
                                 tracing::error!("Fault injection produced error: {err}");
 
-                                if let LimboError::CheckpointFailed(msg) = err {
+                                if let ZefirError::CheckpointFailed(msg) = err {
                                     // Checkpoint failure means the transaction is committed because the WAL commit succeeded, so we DON'T rollback,
                                     // and the results of the query are shadowed into the simulator environment
                                     query_clone
@@ -1263,7 +1263,7 @@ impl Property {
                     "select and select_tlp should return the same rows".to_string(),
                     move |stack: &Vec<ResultSet>, _: &mut SimulatorEnv| {
                         if stack.len() < 2 {
-                            return Err(LimboError::InternalError(
+                            return Err(ZefirError::InternalError(
                                 "Not enough result sets on the stack".to_string(),
                             ));
                         }
@@ -1323,7 +1323,7 @@ impl Property {
                             }
                             (Err(e), _) | (_, Err(e)) => {
                                 tracing::error!("Error in select or select_tlp: {}", e);
-                                Err(LimboError::InternalError(e.to_string()))
+                                Err(ZefirError::InternalError(e.to_string()))
                             }
                         }
                     },
@@ -1354,7 +1354,7 @@ impl Property {
                         "UNION ALL should preserve cardinality".to_string(),
                         move |stack: &Vec<ResultSet>, _: &mut SimulatorEnv| {
                             if stack.len() < 3 {
-                                return Err(LimboError::InternalError(
+                                return Err(ZefirError::InternalError(
                                     "Not enough result sets on the stack".to_string(),
                                 ));
                             }
@@ -1378,7 +1378,7 @@ impl Property {
                                 }
                                 (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
                                     tracing::error!("Error in select queries: {}", e);
-                                    Err(LimboError::InternalError(e.to_string()))
+                                    Err(ZefirError::InternalError(e.to_string()))
                                 }
                             }
                         },
@@ -1402,7 +1402,7 @@ impl Property {
                             .to_string(),
                         move |stack: &Vec<ResultSet>, _: &mut SimulatorEnv| {
                             let [.., lateral_rows, json_each_rows] = stack.as_slice() else {
-                                return Err(LimboError::InternalError(
+                                return Err(ZefirError::InternalError(
                                     "Not enough result sets on the stack".to_string(),
                                 ));
                             };
@@ -1412,7 +1412,7 @@ impl Property {
                                 }
                                 (Err(e), _) | (_, Err(e)) => {
                                     tracing::error!("Error in LATERAL or json_each query: {}", e);
-                                    Err(LimboError::InternalError(e.to_string()))
+                                    Err(ZefirError::InternalError(e.to_string()))
                                 }
                             }
                         },
@@ -1748,9 +1748,9 @@ fn random_main_table_update<R: rand::Rng + ?Sized>(
         let last_val = table.rows[last_row_idx][col_idx].clone();
         let marker_value = match update_opts.padding_size {
             Some(size) if matches!(marker_col.column_type, ColumnType::Blob) => {
-                SimValue(turso_core::Value::Blob(vec![b'X'; size]))
+                SimValue(zefirdb_core::Value::Blob(vec![b'X'; size]))
             }
-            Some(size) => SimValue(turso_core::Value::Text("X".repeat(size).into())),
+            Some(size) => SimValue(zefirdb_core::Value::Text("X".repeat(size).into())),
             None => SimValue::arbitrary_from(rng, ctx, &marker_col.column_type),
         };
 
@@ -1782,9 +1782,9 @@ fn random_main_table_update<R: rand::Rng + ?Sized>(
         *pick(&non_unique_updatable_columns, rng)
     };
     let value = match (update_opts.padding_size, &column.column_type) {
-        (Some(size), ColumnType::Blob) => SimValue(turso_core::Value::Blob(vec![b'X'; size])),
+        (Some(size), ColumnType::Blob) => SimValue(zefirdb_core::Value::Blob(vec![b'X'; size])),
         (Some(size), ColumnType::Text) => {
-            SimValue(turso_core::Value::Text("X".repeat(size).into()))
+            SimValue(zefirdb_core::Value::Text("X".repeat(size).into()))
         }
         _ => SimValue::arbitrary_from(rng, ctx, &column.column_type),
     };
@@ -1842,7 +1842,7 @@ fn compare_table_names(expected: &[String], actual: &[String]) -> Result<(), Str
 fn read_user_table_names(
     env: &mut SimulatorEnv,
     connection_index: usize,
-) -> turso_core::Result<Vec<String>> {
+) -> zefirdb_core::Result<Vec<String>> {
     let schemas = std::iter::once("main".to_string())
         .chain(env.attached_dbs.iter().cloned())
         .collect::<Vec<_>>();
@@ -1851,18 +1851,18 @@ fn read_user_table_names(
         let query = format!(
             "SELECT name FROM {schema}.sqlite_schema \
              WHERE type='table' AND name NOT LIKE 'sqlite_%' \
-             AND name NOT LIKE '__turso_internal_%' ORDER BY name"
+             AND name NOT LIKE '__zefirdb_internal_%' ORDER BY name"
         );
         match &mut env.connections[connection_index] {
-            crate::runner::env::SimConnection::LimboConnection(conn) => {
+            crate::runner::env::SimConnection::ZefirConnection(conn) => {
                 let mut rows = conn.query(query)?.ok_or_else(|| {
-                    LimboError::InternalError(format!(
+                    ZefirError::InternalError(format!(
                         "sqlite_schema returned no rows for {schema}"
                     ))
                 })?;
                 rows.run_with_row_callback(|row| {
-                    let turso_core::Value::Text(name) = row.get_value(0) else {
-                        return Err(LimboError::InternalError(format!(
+                    let zefirdb_core::Value::Text(name) = row.get_value(0) else {
+                        return Err(ZefirError::InternalError(format!(
                             "sqlite_schema returned a non-text table name for {schema}"
                         )));
                     };
@@ -1877,12 +1877,12 @@ fn read_user_table_names(
             crate::runner::env::SimConnection::SQLiteConnection(conn) => {
                 let mut stmt = conn
                     .prepare(&query)
-                    .map_err(|err| LimboError::InternalError(err.to_string()))?;
+                    .map_err(|err| ZefirError::InternalError(err.to_string()))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|err| LimboError::InternalError(err.to_string()))?;
+                    .map_err(|err| ZefirError::InternalError(err.to_string()))?;
                 for row in rows {
-                    let name = row.map_err(|err| LimboError::InternalError(err.to_string()))?;
+                    let name = row.map_err(|err| ZefirError::InternalError(err.to_string()))?;
                     names.push(if schema == "main" {
                         name
                     } else {
@@ -1891,7 +1891,7 @@ fn read_user_table_names(
                 }
             }
             crate::runner::env::SimConnection::Disconnected => {
-                return Err(LimboError::InternalError(
+                return Err(ZefirError::InternalError(
                     "connection is disconnected during schema assertion".into(),
                 ));
             }
@@ -1919,17 +1919,17 @@ fn assert_integrity_check(tables: &[String], connection_index: usize) -> Interac
 fn run_integrity_check(
     env: &mut SimulatorEnv,
     connection_index: usize,
-) -> turso_core::Result<String> {
+) -> zefirdb_core::Result<String> {
     let schemas: Vec<_> = std::iter::once("main".to_string())
         .chain(env.attached_dbs.iter().cloned())
         .collect();
     match &mut env.connections[connection_index] {
-        crate::runner::env::SimConnection::LimboConnection(conn) => {
+        crate::runner::env::SimConnection::ZefirConnection(conn) => {
             let mut failures = Vec::new();
             for schema in schemas {
                 let query = format!("PRAGMA {schema}.integrity_check");
                 let mut rows = conn.query(query)?.ok_or_else(|| {
-                    LimboError::InternalError(format!(
+                    ZefirError::InternalError(format!(
                         "integrity_check returned no rows for {schema}"
                     ))
                 })?;
@@ -1939,7 +1939,7 @@ fn run_integrity_check(
                         .get_value(0)
                         .to_text()
                         .ok_or_else(|| {
-                            LimboError::InternalError(format!(
+                            ZefirError::InternalError(format!(
                                 "integrity_check returned a non-text value for {schema}"
                             ))
                         })?
@@ -1963,13 +1963,13 @@ fn run_integrity_check(
             for schema in schemas {
                 let mut stmt = conn
                     .prepare(&format!("PRAGMA {schema}.integrity_check"))
-                    .map_err(|e| LimboError::InternalError(e.to_string()))?;
+                    .map_err(|e| ZefirError::InternalError(e.to_string()))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| LimboError::InternalError(e.to_string()))?;
+                    .map_err(|e| ZefirError::InternalError(e.to_string()))?;
                 let mut result = Vec::new();
                 for row in rows {
-                    result.push(row.map_err(|e| LimboError::InternalError(e.to_string()))?);
+                    result.push(row.map_err(|e| ZefirError::InternalError(e.to_string()))?);
                 }
                 let result = result.join("\n");
                 if result != "ok" {
@@ -1982,7 +1982,7 @@ fn run_integrity_check(
                 failures.join("\n")
             })
         }
-        crate::runner::env::SimConnection::Disconnected => Err(LimboError::InternalError(
+        crate::runner::env::SimConnection::Disconnected => Err(ZefirError::InternalError(
             "connection is disconnected during integrity_check assertion".into(),
         )),
     }
@@ -2015,7 +2015,7 @@ fn assert_all_table_values(
                 move |stack: &Vec<ResultSet>, env: &mut SimulatorEnv| {
                     let conn_ctx = env.get_conn_tables(connection_index);
                     let table = conn_ctx.iter().find(|t| t.name == table).ok_or_else(|| {
-                        LimboError::InternalError(format!(
+                        ZefirError::InternalError(format!(
                             "table {table} should exist in simulator env"
                         ))
                     })?;
@@ -2042,7 +2042,7 @@ fn assert_all_table_values(
                                 )))
                             }
                         }
-                        Err(err) => Err(LimboError::InternalError(format!("{err}"))),
+                        Err(err) => Err(ZefirError::InternalError(format!("{err}"))),
                     }
                 }
             },
@@ -2884,7 +2884,7 @@ mod tests {
     use sql_generation::generation::Arbitrary;
     use sql_generation::model::query::{Create, CreateIndex, Insert};
     use sql_generation::model::table::Index;
-    use turso_core::Value;
+    use zefirdb_core::Value;
 
     use super::*;
     use crate::model::lateral::{
@@ -3045,7 +3045,7 @@ mod tests {
     fn memory_env(output_dir: &std::path::Path) -> SimulatorEnv {
         let mut env = SimulatorEnv::new(
             0x1A7E,
-            &SimulatorCLI::parse_from(["limbo_sim", "--io-backend=memory"]),
+            &SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend=memory"]),
             Paths::new(output_dir),
             SimulationType::Default,
             &Profile::default(),

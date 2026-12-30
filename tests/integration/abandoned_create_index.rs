@@ -2,23 +2,27 @@
 
 use std::sync::Arc;
 
-use turso_core::{ConnectOpts, Database, MemoryYieldIO, SessionRole, StepResult, IO};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, MemoryYieldIO, SessionRole, StepResult, IO};
+use zefirdb_sqlite::SqliteDialect;
 
-fn exec_sql(conn: &Arc<turso_core::Connection>, io: &dyn IO, sql: &str) -> turso_core::Result<()> {
+fn exec_sql(
+    conn: &Arc<zefirdb_core::Connection>,
+    io: &dyn IO,
+    sql: &str,
+) -> zefirdb_core::Result<()> {
     let mut stmt = conn.prepare(sql)?;
     loop {
         match stmt.step()? {
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => io.step()?,
             StepResult::Row => {}
             StepResult::Done => return Ok(()),
-            StepResult::Interrupt | StepResult::Busy => return Err(turso_core::LimboError::Busy),
+            StepResult::Interrupt | StepResult::Busy => return Err(zefirdb_core::ZefirError::Busy),
         }
     }
 }
 
 fn drop_statement_at_io(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     io: &dyn IO,
     sql: &str,
     target_io: usize,

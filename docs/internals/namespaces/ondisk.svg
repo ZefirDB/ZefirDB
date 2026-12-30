@@ -33,7 +33,7 @@
   <!-- encode / decode -->
   <path class="arrow" d="M 230 150 L 230 238"/>
   <text class="label" x="244" y="186">DDL writers encode</text>
-  <text class="mono" x="244" y="206">(2, "users") → __turso_ns2_users</text>
+  <text class="mono" x="244" y="206">(2, "users") → __zefirdb_ns2_users</text>
 
   <path class="arrow" d="M 640 238 L 640 150"/>
   <text class="label" x="654" y="186">Loader decodes</text>
@@ -57,25 +57,25 @@
   <text class="head" x="740" y="291">meaning</text>
 
   <text class="mono" x="52" y="319">table</text>
-  <text class="mono" x="122" y="319">__turso_internal_namespaces</text>
+  <text class="mono" x="122" y="319">__zefirdb_internal_namespaces</text>
   <text class="mono" x="360" y="319">2</text>
-  <text class="mono" x="437" y="319">CREATE TABLE __turso_internal_...</text>
+  <text class="mono" x="437" y="319">CREATE TABLE __zefirdb_internal_...</text>
   <text class="label" x="740" y="319">namespaces</text>
 
   <text class="mono" x="52" y="347">table</text>
-  <text class="mono" x="122" y="347">__turso_ns1_users</text>
+  <text class="mono" x="122" y="347">__zefirdb_ns1_users</text>
   <text class="mono" x="360" y="347">3</text>
-  <text class="mono" x="437" y="347">CREATE TABLE __turso_ns1_users (...)</text>
+  <text class="mono" x="437" y="347">CREATE TABLE __zefirdb_ns1_users (...)</text>
   <text class="label" x="740" y="347">public.users</text>
 
   <text class="mono" x="52" y="375">table</text>
-  <text class="mono" x="122" y="375">__turso_ns2_users</text>
+  <text class="mono" x="122" y="375">__zefirdb_ns2_users</text>
   <text class="mono" x="360" y="375">4</text>
-  <text class="mono" x="437" y="375">CREATE TABLE __turso_ns2_users (...)</text>
+  <text class="mono" x="437" y="375">CREATE TABLE __zefirdb_ns2_users (...)</text>
   <text class="label" x="740" y="375">app.users</text>
 
   <!-- the namespaces table on disk -->
-  <text class="title" x="40" y="420">__turso_internal_namespaces on disk</text>
+  <text class="title" x="40" y="420">__zefirdb_internal_namespaces on disk</text>
   <rect class="table" x="40" y="430" width="400" height="84"/>
   <rect class="header" x="40" y="430" width="400" height="28"/>
   <line class="line" x1="40" y1="458" x2="440" y2="458"/>
@@ -94,6 +94,6 @@
   <text class="mono" x="122" y="505">app</text>
   <text class="label" x="252" y="505">app has id 2</text>
 
-  <text class="label" x="40" y="558">A row of __turso_internal_namespaces records a namespace: its id and its name.</text>
-  <text class="label" x="40" y="578">The objects of namespace 2 are stored under names that start with __turso_ns2_.</text>
+  <text class="label" x="40" y="558">A row of __zefirdb_internal_namespaces records a namespace: its id and its name.</text>
+  <text class="label" x="40" y="578">The objects of namespace 2 are stored under names that start with __zefirdb_ns2_.</text>
 </svg>

@@ -4,7 +4,7 @@ import tempfile
 from time import sleep
 
 from cli_tests import console
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 from pydantic import BaseModel
 
 sqlite_flags = os.getenv("SQLITE_FLAGS", "-q").split(" ")
@@ -18,7 +18,7 @@ class InsertTest(BaseModel):
     has_blob: bool = True
     db_path: str = ""
 
-    def run(self, limbo: TestTursoShell):
+    def run(self, zefirdb: TestZefirShell):
         zero_blob = "0" * self.blob_size * 2
         big_stmt = [self.db_schema, "CREATE INDEX test_index ON test(t1);"]
         big_stmt = big_stmt + [
@@ -42,10 +42,10 @@ class InsertTest(BaseModel):
         big_stmt = "".join(big_stmt)
         expected = "\n".join(expected)
 
-        limbo.run_test_fn(big_stmt, lambda res: validate_with_expected(res, expected), self.name)
+        zefirdb.run_test_fn(big_stmt, lambda res: validate_with_expected(res, expected), self.name)
 
-    def run_delete(self, limbo: TestTursoShell):
-        limbo.run_test_fn(
+    def run_delete(self, zefirdb: TestZefirShell):
+        zefirdb.run_test_fn(
             "DELETE FROM test;SELECT count(*) FROM test;",
             lambda res: validate_with_expected(res, "0"),
             f"{self.name} (delete all rows)",
@@ -54,7 +54,7 @@ class InsertTest(BaseModel):
     def test_compat(self, expected_rows: int):
         console.info("Testing in SQLite\n")
 
-        with TestTursoShell(
+        with TestZefirShell(
             init_commands="",
             exec_name="sqlite3",
             flags=f"{self.db_path}",
@@ -62,12 +62,12 @@ class InsertTest(BaseModel):
             sqlite.run_test_fn(
                 ".show",
                 lambda res: f"filename: {self.db_path}" in res,
-                "Opened db file created with Limbo in sqlite3",
+                "Opened db file created with ZefirDB in sqlite3",
             )
             sqlite.run_test_fn(
                 ".schema",
                 lambda res: self.db_schema in res,
-                "Tables created by previous Limbo test exist in db file",
+                "Tables created by previous ZefirDB test exist in db file",
             )
             sqlite.run_test_fn(
                 "SELECT count(*) FROM test;",
@@ -151,16 +151,16 @@ def main():
             test.db_path = tmp.name
             try:
                 # Use with syntax to automatically close shell on error
-                # Check the file in sqlite3 after Turso inserts the rows, and
-                # again after Turso deletes them all.
-                with TestTursoShell("") as limbo:
-                    limbo.execute_dot(f".open {test.db_path}")
-                    test.run(limbo)
+                # Check the file in sqlite3 after ZefirDB inserts the rows, and
+                # again after ZefirDB deletes them all.
+                with TestZefirShell("") as zefirdb:
+                    zefirdb.execute_dot(f".open {test.db_path}")
+                    test.run(zefirdb)
                 sleep(0.3)
                 test.test_compat(expected_rows=test.vals * 2)
-                with TestTursoShell("") as limbo:
-                    limbo.execute_dot(f".open {test.db_path}")
-                    test.run_delete(limbo)
+                with TestZefirShell("") as zefirdb:
+                    zefirdb.execute_dot(f".open {test.db_path}")
+                    test.run_delete(zefirdb)
                 sleep(0.3)
                 test.test_compat(expected_rows=0)
 

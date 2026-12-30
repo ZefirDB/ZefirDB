@@ -28,4 +28,4 @@ else
   echo "Intercepted simulator seed to pass to Miri: ${seed}"
 fi
 
-MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-disable-stacked-borrows -Zmiri-seed=${seed}" cargo +nightly miri run --bin limbo_sim -- "${ARGS[@]}"
+MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-disable-stacked-borrows -Zmiri-seed=${seed}" cargo +nightly miri run --bin zefirdb_sim -- "${ARGS[@]}"

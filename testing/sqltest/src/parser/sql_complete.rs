@@ -1,4 +1,4 @@
-use turso_parser::complete::{CompletionScanner, CompletionState};
+use zefirdb_parser::complete::{CompletionScanner, CompletionState};
 
 /// Count the number of complete SQL statements in a string, using the rules
 /// of SQLite's `sqlite3_complete()`.

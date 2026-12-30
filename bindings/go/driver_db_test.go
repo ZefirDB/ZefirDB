@@ -1,4 +1,4 @@
-package turso
+package zefirdb
 
 import (
 	"bytes"
@@ -18,7 +18,6 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
-	turso_libs "github.com/tursodatabase/turso-go-platform-libs"
 )
 
 var (
@@ -27,7 +26,7 @@ var (
 
 func openMem(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("turso", ":memory:")
+	db, err := sql.Open("zefirdb", ":memory:")
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -36,9 +35,9 @@ func openMem(t *testing.T) *sql.DB {
 }
 
 func TestMain(m *testing.M) {
-	InitLibrary(turso_libs.LoadTursoLibraryConfig{LoadStrategy: "mixed"})
+	InitLibrary(LibraryConfig{})
 	var err error
-	conn, err = sql.Open("turso", ":memory:")
+	conn, err = sql.Open("zefirdb", ":memory:")
 	if err != nil {
 		log.Fatalf("Failed to create database: %v", err)
 	}
@@ -61,7 +60,7 @@ func TestEncryption(t *testing.T) {
 	t.Run("encryption=disabled", func(t *testing.T) {
 		tmp := t.TempDir()
 		dbPath := path.Join(tmp, "local.db")
-		conn, err := sql.Open("turso", dbPath)
+		conn, err := sql.Open("zefirdb", dbPath)
 		require.Nil(t, err)
 		require.Nil(t, conn.Ping())
 		_, err = conn.Exec("CREATE TABLE t(x)")
@@ -79,7 +78,7 @@ func TestEncryption(t *testing.T) {
 		tmp := t.TempDir()
 		dbPath := path.Join(tmp, "local.db")
 		dsn := fmt.Sprintf("%v?experimental=encryption&encryption_cipher=aegis256&encryption_hexkey=%s", dbPath, hexkey)
-		conn, err := sql.Open("turso", dsn)
+		conn, err := sql.Open("zefirdb", dsn)
 		require.Nil(t, err)
 		require.Nil(t, conn.Ping())
 		_, err = conn.Exec("CREATE TABLE t(x)")
@@ -99,7 +98,7 @@ func TestEncryption(t *testing.T) {
 		dbPath := path.Join(tmp, "encrypted.db")
 
 		dsn := fmt.Sprintf("%v?experimental=encryption&encryption_cipher=aegis256&encryption_hexkey=%s", dbPath, hexkey)
-		conn, err := sql.Open("turso", dsn)
+		conn, err := sql.Open("zefirdb", dsn)
 		require.Nil(t, err)
 		require.Nil(t, conn.Ping())
 		_, err = conn.Exec("CREATE TABLE t(x)")
@@ -116,7 +115,7 @@ func TestEncryption(t *testing.T) {
 		require.False(t, bytes.Contains(content, []byte("secret")))
 
 		// verify we can re-open with the same key
-		conn2, err := sql.Open("turso", dsn)
+		conn2, err := sql.Open("zefirdb", dsn)
 		require.Nil(t, err)
 		var count int
 		err = conn2.QueryRow("SELECT count(*) FROM t").Scan(&count)
@@ -126,14 +125,14 @@ func TestEncryption(t *testing.T) {
 
 		// verify opening with wrong key fails
 		wrongDsn := fmt.Sprintf("%v?experimental=encryption&encryption_cipher=aegis256&encryption_hexkey=%s", dbPath, wrongKey)
-		conn3, err := sql.Open("turso", wrongDsn)
+		conn3, err := sql.Open("zefirdb", wrongDsn)
 		require.Nil(t, err) // open succeeds but query should fail
 		_, err = conn3.Exec("SELECT * FROM t")
 		require.NotNil(t, err)
 		conn3.Close()
 
 		// verify opening without encryption fails
-		conn4, err := sql.Open("turso", dbPath)
+		conn4, err := sql.Open("zefirdb", dbPath)
 		require.Nil(t, err) // Open succeeds but query should fail
 		_, err = conn4.Exec("SELECT * FROM t")
 		require.NotNil(t, err)
@@ -324,7 +323,7 @@ func TestConnectionError(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Expected error, got nil")
 	}
-	expectedErr := "turso: error: no such function: notafunction"
+	expectedErr := "zefirdb: error: no such function: notafunction"
 	if err.Error() != expectedErr {
 		t.Fatalf("Error test failed, expected: %s, found: %v", expectedErr, err)
 	}
@@ -487,7 +486,7 @@ func TestTransaction(t *testing.T) {
 
 // TestRollbackReadTxnWithCDC reproduces https://github.com/tursodatabase/turso/issues/7677.
 //
-// The Turso sync engine enables change-data-capture on every connection
+// The ZefirDB sync engine enables change-data-capture on every connection
 // (PRAGMA capture_data_changes_conn). With CDC v2 a committed transaction emits a CDC
 // commit record; for an empty or read-only transaction that record used to be written
 // without establishing a write transaction, leaking a dirty page that the commit path
@@ -499,7 +498,7 @@ func TestTransaction(t *testing.T) {
 func TestRollbackReadTxnWithCDC(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	db, err := sql.Open("turso", path.Join(dir, "cdc_rollback.db"))
+	db, err := sql.Open("zefirdb", path.Join(dir, "cdc_rollback.db"))
 	require.Nil(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
@@ -508,7 +507,7 @@ func TestRollbackReadTxnWithCDC(t *testing.T) {
 	require.Nil(t, err)
 	defer cn.Close()
 
-	_, err = cn.ExecContext(ctx, "PRAGMA capture_data_changes_conn('full,turso_cdc')")
+	_, err = cn.ExecContext(ctx, "PRAGMA capture_data_changes_conn('full,zefirdb_cdc')")
 	require.Nil(t, err)
 	_, err = cn.ExecContext(ctx, "CREATE TABLE lists (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)")
 	require.Nil(t, err)
@@ -845,7 +844,7 @@ func TestParameterOrdering(t *testing.T) {
 }
 
 // TestParametersNamed tests named parameter binding through Go's database/sql
-// API against both turso and go-sqlite3 to ensure compatible behavior.
+// API against both zefirdb and go-sqlite3 to ensure compatible behavior.
 //
 // Go's database/sql strips SQL prefixes: sql.Named("a", v) → Name="a".
 // The driver must resolve bare names against :param, @param, and $param
@@ -864,7 +863,7 @@ func TestParametersNamed(t *testing.T) {
 		name string
 		open func(t *testing.T) *sql.DB
 	}{
-		{"turso", openMem},
+		{"zefirdb", openMem},
 		{"sqlite3", openSqlite3},
 	}
 
@@ -1131,7 +1130,7 @@ func TestLastInsertIDAndRowsAffected(t *testing.T) {
 }
 
 func TestDataTypes(t *testing.T) {
-	db, err := sql.Open("turso", ":memory:")
+	db, err := sql.Open("zefirdb", ":memory:")
 	if err != nil {
 		t.Fatalf("Error opening connection: %v", err)
 	}
@@ -1608,7 +1607,7 @@ func TestTimeValueRoundtrip(t *testing.T) {
 
 func TestBusyTimeoutDefault(t *testing.T) {
 	// Open a database without specifying busy timeout - should use default (5000ms)
-	db, err := sql.Open("turso", ":memory:")
+	db, err := sql.Open("zefirdb", ":memory:")
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1618,8 +1617,8 @@ func TestBusyTimeoutDefault(t *testing.T) {
 	defer conn.Close()
 
 	err = conn.Raw(func(driverConn any) error {
-		tc, ok := driverConn.(*tursoDbConnection)
-		require.True(t, ok, "expected *tursoDbConnection")
+		tc, ok := driverConn.(*zefirdbDbConnection)
+		require.True(t, ok, "expected *zefirdbDbConnection")
 		require.Equal(t, DefaultBusyTimeout, tc.GetBusyTimeout(),
 			"expected default busy timeout of %d, got %d", DefaultBusyTimeout, tc.GetBusyTimeout())
 		return nil
@@ -1630,7 +1629,7 @@ func TestBusyTimeoutDefault(t *testing.T) {
 
 func TestBusyTimeoutDSN(t *testing.T) {
 	// Test that _busy_timeout in DSN overrides the default
-	db, err := sql.Open("turso", ":memory:?_busy_timeout=10000")
+	db, err := sql.Open("zefirdb", ":memory:?_busy_timeout=10000")
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1639,7 +1638,7 @@ func TestBusyTimeoutDSN(t *testing.T) {
 	defer conn.Close()
 
 	err = conn.Raw(func(driverConn any) error {
-		tc, ok := driverConn.(*tursoDbConnection)
+		tc, ok := driverConn.(*zefirdbDbConnection)
 		require.True(t, ok)
 		require.Equal(t, 10000, tc.GetBusyTimeout(),
 			"expected busy timeout of 10000, got %d", tc.GetBusyTimeout())
@@ -1651,7 +1650,7 @@ func TestBusyTimeoutDSN(t *testing.T) {
 
 func TestBusyTimeoutDisabled(t *testing.T) {
 	// Test that _busy_timeout=-1 disables the timeout
-	db, err := sql.Open("turso", ":memory:?_busy_timeout=-1")
+	db, err := sql.Open("zefirdb", ":memory:?_busy_timeout=-1")
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1660,7 +1659,7 @@ func TestBusyTimeoutDisabled(t *testing.T) {
 	defer conn.Close()
 
 	err = conn.Raw(func(driverConn any) error {
-		tc, ok := driverConn.(*tursoDbConnection)
+		tc, ok := driverConn.(*zefirdbDbConnection)
 		require.True(t, ok)
 		require.Equal(t, 0, tc.GetBusyTimeout(),
 			"expected busy timeout of 0 (disabled), got %d", tc.GetBusyTimeout())
@@ -1671,7 +1670,7 @@ func TestBusyTimeoutDisabled(t *testing.T) {
 }
 
 func TestBusyTimeoutRuntimeChange(t *testing.T) {
-	db, err := sql.Open("turso", ":memory:")
+	db, err := sql.Open("zefirdb", ":memory:")
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1680,7 +1679,7 @@ func TestBusyTimeoutRuntimeChange(t *testing.T) {
 	defer conn.Close()
 
 	err = conn.Raw(func(driverConn any) error {
-		tc, ok := driverConn.(*tursoDbConnection)
+		tc, ok := driverConn.(*zefirdbDbConnection)
 		require.True(t, ok)
 
 		// Check initial default
@@ -1715,7 +1714,7 @@ func TestBusyTimeoutConnector(t *testing.T) {
 		defer conn.Close()
 
 		err = conn.Raw(func(driverConn any) error {
-			tc, ok := driverConn.(*tursoDbConnection)
+			tc, ok := driverConn.(*zefirdbDbConnection)
 			require.True(t, ok)
 			require.Equal(t, DefaultBusyTimeout, tc.GetBusyTimeout())
 			return nil
@@ -1735,7 +1734,7 @@ func TestBusyTimeoutConnector(t *testing.T) {
 		defer conn.Close()
 
 		err = conn.Raw(func(driverConn any) error {
-			tc, ok := driverConn.(*tursoDbConnection)
+			tc, ok := driverConn.(*zefirdbDbConnection)
 			require.True(t, ok)
 			require.Equal(t, 20000, tc.GetBusyTimeout())
 			return nil
@@ -1755,7 +1754,7 @@ func TestBusyTimeoutConnector(t *testing.T) {
 		defer conn.Close()
 
 		err = conn.Raw(func(driverConn any) error {
-			tc, ok := driverConn.(*tursoDbConnection)
+			tc, ok := driverConn.(*zefirdbDbConnection)
 			require.True(t, ok)
 			require.Equal(t, 0, tc.GetBusyTimeout())
 			return nil
@@ -1772,7 +1771,7 @@ func TestBusyTimeoutConcurrentWrites(t *testing.T) {
 	dbPath := path.Join(tmp, "concurrent.db")
 
 	// Open with default timeout
-	db, err := sql.Open("turso", dbPath)
+	db, err := sql.Open("zefirdb", dbPath)
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1819,7 +1818,7 @@ func TestParallelSelectColumnsConcurrency(t *testing.T) {
 	tmp := t.TempDir()
 	dbPath := path.Join(tmp, "parallel_select_columns.db")
 
-	db, err := sql.Open("turso", dbPath)
+	db, err := sql.Open("zefirdb", dbPath)
 	require.NoError(t, err)
 	defer db.Close()
 
@@ -1911,7 +1910,7 @@ func TestFTS(t *testing.T) {
 	tmp := t.TempDir()
 	dbPath := path.Join(tmp, "fts.db")
 	dsn := fmt.Sprintf("%v?experimental=index_method", dbPath)
-	db, err := sql.Open("turso", dsn)
+	db, err := sql.Open("zefirdb", dsn)
 	require.Nil(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	require.Nil(t, db.Ping())
@@ -1975,7 +1974,7 @@ func TestFTS(t *testing.T) {
 }
 
 // A non-integer value written to an INTEGER PRIMARY KEY is SQLITE_MISMATCH in
-// SQLite, so the driver returns ErrTursoMismatch.
+// SQLite, so the driver returns ErrZefirMismatch.
 func TestDatatypeMismatchError(t *testing.T) {
 	db := openMem(t)
 	_, err := db.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY, v INT)")
@@ -1983,6 +1982,6 @@ func TestDatatypeMismatchError(t *testing.T) {
 	_, err = db.Exec("INSERT INTO t VALUES (1, 1)")
 	require.Nil(t, err)
 	_, err = db.Exec("UPDATE t SET id = NULL")
-	require.ErrorIs(t, err, ErrTursoMismatch)
-	require.NotErrorIs(t, err, ErrTursoConstraint)
+	require.ErrorIs(t, err, ErrZefirMismatch)
+	require.NotErrorIs(t, err, ErrZefirConstraint)
 }

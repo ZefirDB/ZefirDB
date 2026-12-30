@@ -6,7 +6,7 @@
 //!
 //! Each scan runs in both journal modes, suffixed `_wal` and `_mvcc`.
 //!
-//! Run:  cargo bench -p turso_core --bench select_star_benchmark
+//! Run:  cargo bench -p zefirdb-core --bench select_star_benchmark
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -18,10 +18,10 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, PlatformIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -132,7 +132,7 @@ fn drive_stmt_to_completion(db: &Database, stmt: &mut Statement) -> usize {
     rows
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_select_star(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("column_fetch");
     group.sample_size(20);

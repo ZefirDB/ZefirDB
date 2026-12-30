@@ -24,7 +24,7 @@ use crate::model::interactions::{
 use crate::profiles::Profile;
 use crate::runner::doublecheck;
 use crate::runner::env::{Paths, SimulationPhase, SimulationType};
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 mod common;
 mod generation;
@@ -481,20 +481,20 @@ fn run_simulation(
     match simulation_type {
         SimulationType::Default => run_simulation_default(env, plan, last_execution),
         SimulationType::Differential => {
-            let limbo_env = {
+            let zefirdb_env = {
                 let env = env.lock().unwrap();
                 env.clone_as(SimulationType::Default)
             };
-            let limbo_env = Arc::new(Mutex::new(limbo_env));
-            differential::run_simulation(limbo_env, env, plan, last_execution)
+            let zefirdb_env = Arc::new(Mutex::new(zefirdb_env));
+            differential::run_simulation(zefirdb_env, env, plan, last_execution)
         }
         SimulationType::Doublecheck => {
-            let limbo_env = {
+            let zefirdb_env = {
                 let env = env.lock().unwrap();
                 env.clone_as(SimulationType::Default)
             };
-            let limbo_env = Arc::new(Mutex::new(limbo_env));
-            doublecheck::run_simulation(limbo_env, env, plan, last_execution)
+            let zefirdb_env = Arc::new(Mutex::new(zefirdb_env));
+            doublecheck::run_simulation(zefirdb_env, env, plan, last_execution)
         }
     }
 }
@@ -541,7 +541,7 @@ fn run_simulation_default(
             let ic = simulation_integrity_check(&env);
             if let Err(err) = ic {
                 tracing::error!("integrity check failed: {}", err);
-                result.error = Some(turso_core::LimboError::InternalError(err.to_string()));
+                result.error = Some(zefirdb_core::ZefirError::InternalError(err.to_string()));
             } else {
                 tracing::info!("integrity check passed");
             }
@@ -617,7 +617,7 @@ fn simulation_integrity_check(env: &SimulatorEnv) -> anyhow::Result<()> {
             .db
             .as_ref()
             .expect("simulation database exists")
-            .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))?;
+            .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))?;
         let mut statement = connection.prepare("PRAGMA integrity_check")?;
         statement.run_with_row_callback(|row| {
             result.push(row.get::<String>(0)?);
@@ -645,13 +645,13 @@ fn simulation_integrity_check(env: &SimulatorEnv) -> anyhow::Result<()> {
 #[cfg(test)]
 mod integrity_tests {
     use super::*;
-    use turso_core::SessionRole;
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::SessionRole;
+    use zefirdb_sqlite::SqliteDialect;
 
     #[test]
     fn wal_integrity_check_uses_exported_database() -> anyhow::Result<()> {
         let output = tempfile::tempdir()?;
-        let args = SimulatorCLI::parse_from(["limbo_sim", "--io-backend", "memory"]);
+        let args = SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend", "memory"]);
         let env = SimulatorEnv::new(
             1,
             &args,
@@ -663,7 +663,7 @@ mod integrity_tests {
             .db
             .as_ref()
             .unwrap()
-            .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))?;
+            .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))?;
         connection.execute("CREATE TABLE checked(id INTEGER PRIMARY KEY)")?;
         connection.execute("INSERT INTO checked VALUES (42)")?;
         env.io.persist_files()?;
@@ -674,7 +674,7 @@ mod integrity_tests {
     #[test]
     fn mvcc_integrity_check_and_export_include_committed_log() -> anyhow::Result<()> {
         let output = tempfile::tempdir()?;
-        let args = SimulatorCLI::parse_from(["limbo_sim", "--io-backend", "memory"]);
+        let args = SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend", "memory"]);
         let env = SimulatorEnv::new(
             1,
             &args,
@@ -689,7 +689,7 @@ mod integrity_tests {
             .db
             .as_ref()
             .unwrap()
-            .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))?;
+            .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))?;
         connection.execute("CREATE TABLE checked(id INTEGER PRIMARY KEY)")?;
         connection.execute("INSERT INTO checked VALUES (42)")?;
         connection.execute("CREATE SEQUENCE checked_seq START 10")?;
@@ -700,12 +700,12 @@ mod integrity_tests {
         let path = env.get_db_path();
         drop(connection);
         drop(env);
-        let reopened = turso_core::Database::open_file(
-            Arc::new(turso_core::PlatformIO::new()?),
+        let reopened = zefirdb_core::Database::open_file(
+            Arc::new(zefirdb_core::PlatformIO::new()?),
             path.to_str().unwrap(),
             Arc::new(SqliteDialect),
         )?
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))?;
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))?;
         let rows = reopened
             .prepare("SELECT id FROM checked")?
             .run_collect_rows()?;

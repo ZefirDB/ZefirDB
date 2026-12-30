@@ -1091,7 +1091,7 @@ snapshot not-exists-subquery-materialized {
 }
 
 # SQLite flattens a subquery without aggregates into the outer query, so it
-# runs once per outer row, and Turso keeps the coroutine.
+# runs once per outer row, and ZefirDB keeps the coroutine.
 @setup watchlist_schema
 snapshot left-join-flattenable-subquery-coroutine {
     SELECT w.type_id, h.price

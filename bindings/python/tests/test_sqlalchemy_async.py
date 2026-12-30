@@ -15,8 +15,8 @@ from sqlalchemy.exc import DatabaseError as SADatabaseError  # noqa: E402
 from sqlalchemy.exc import IntegrityError as SAIntegrityError  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column  # noqa: E402
-from turso.sqlalchemy import AioTursoDialect  # noqa: E402
-from turso.worker import Worker  # noqa: E402
+from zefirdb.sqlalchemy import AioZefirDialect  # noqa: E402
+from zefirdb.worker import Worker  # noqa: E402
 
 LONG_RUNNING_QUERY = (
     "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT count(*) FROM c"
@@ -36,22 +36,22 @@ class User(Base):
 
 def test_import_dbapi():
     """The async dialect exposes a DBAPI-shaped adapter for SQLAlchemy."""
-    dbapi = AioTursoDialect.import_dbapi()
+    dbapi = AioZefirDialect.import_dbapi()
     assert hasattr(dbapi, "connect")
     assert dbapi.apilevel == "2.0"
     assert dbapi.paramstyle == "qmark"
 
 
 def test_dialect_attributes():
-    """The async dialect uses the sqlite+aioturso driver name."""
-    assert AioTursoDialect.name == "sqlite"
-    assert AioTursoDialect.driver == "aioturso"
+    """The async dialect uses the sqlite+aiozefirdb driver name."""
+    assert AioZefirDialect.name == "sqlite"
+    assert AioZefirDialect.driver == "aiozefirdb"
 
 
 def test_memory_database_url_parsing():
     """In-memory async URLs map to a single database argument."""
-    dialect = AioTursoDialect()
-    url = URL.create("sqlite+aioturso", database=":memory:")
+    dialect = AioZefirDialect()
+    url = URL.create("sqlite+aiozefirdb", database=":memory:")
 
     args, kwargs = dialect.create_connect_args(url)
 
@@ -61,8 +61,8 @@ def test_memory_database_url_parsing():
 
 def test_file_database_url_parsing():
     """File async URLs map to the file path database argument."""
-    dialect = AioTursoDialect()
-    url = URL.create("sqlite+aioturso", database="/path/to/db.db")
+    dialect = AioZefirDialect()
+    url = URL.create("sqlite+aiozefirdb", database="/path/to/db.db")
 
     args, kwargs = dialect.create_connect_args(url)
 
@@ -72,9 +72,9 @@ def test_file_database_url_parsing():
 
 def test_isolation_level_param():
     """The async dialect accepts isolation_level query parameters."""
-    dialect = AioTursoDialect()
+    dialect = AioZefirDialect()
     url = URL.create(
-        "sqlite+aioturso",
+        "sqlite+aiozefirdb",
         database="test.db",
         query={"isolation_level": "IMMEDIATE"},
     )
@@ -87,9 +87,9 @@ def test_isolation_level_param():
 
 def test_autocommit_isolation_level():
     """AUTOCOMMIT isolation maps to None, matching the sync local dialect."""
-    dialect = AioTursoDialect()
+    dialect = AioZefirDialect()
     url = URL.create(
-        "sqlite+aioturso",
+        "sqlite+aiozefirdb",
         database="test.db",
         query={"isolation_level": "AUTOCOMMIT"},
     )
@@ -101,8 +101,8 @@ def test_autocommit_isolation_level():
 
 def test_timeout_param():
     """The async dialect passes the timeout query parameter as seconds."""
-    dialect = AioTursoDialect()
-    url = URL.create("sqlite+aioturso", database="test.db", query={"timeout": "2.5"})
+    dialect = AioZefirDialect()
+    url = URL.create("sqlite+aiozefirdb", database="test.db", query={"timeout": "2.5"})
 
     _, kwargs = dialect.create_connect_args(url)
 
@@ -113,8 +113,8 @@ def test_memory_uses_static_pool():
     """Async :memory: databases use StaticPool."""
     from sqlalchemy import pool
 
-    dialect = AioTursoDialect()
-    url = URL.create("sqlite+aioturso", database=":memory:")
+    dialect = AioZefirDialect()
+    url = URL.create("sqlite+aiozefirdb", database=":memory:")
 
     pool_class = dialect.get_pool_class(url)
 
@@ -125,8 +125,8 @@ def test_file_uses_async_adapted_queue_pool():
     """Async file databases use AsyncAdaptedQueuePool."""
     from sqlalchemy import pool
 
-    dialect = AioTursoDialect()
-    url = URL.create("sqlite+aioturso", database="test.db")
+    dialect = AioZefirDialect()
+    url = URL.create("sqlite+aiozefirdb", database="test.db")
 
     pool_class = dialect.get_pool_class(url)
 
@@ -135,15 +135,15 @@ def test_file_uses_async_adapted_queue_pool():
 
 def test_local_async_url_is_registered():
     """The async local dialect should resolve through the entry point."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
-    assert engine.dialect.driver == "aioturso"
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
+    assert engine.dialect.driver == "aiozefirdb"
     assert engine.dialect.is_async is True
 
 
 @pytest.mark.asyncio
 async def test_local_async_core_crud():
-    """Core async CRUD works for local Turso."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    """Core async CRUD works for local ZefirDB."""
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)"))
         await conn.execute(text("INSERT INTO items (name) VALUES ('alice')"))
@@ -159,7 +159,7 @@ async def test_local_async_core_crud():
 async def test_local_async_large_binary_round_trip():
     """LargeBinary values are bound through the DB-API Binary constructor."""
     table = Table("blobs", MetaData(), Column("id", Integer, primary_key=True), Column("data", LargeBinary))
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.run_sync(table.create)
@@ -174,8 +174,8 @@ async def test_local_async_large_binary_round_trip():
 
 @pytest.mark.asyncio
 async def test_local_async_orm():
-    """AsyncSession ORM flow works for local Turso."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    """AsyncSession ORM flow works for local ZefirDB."""
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -194,7 +194,7 @@ async def test_local_async_orm():
 @pytest.mark.asyncio
 async def test_transaction_commit_rollback():
     """Explicit commit and rollback work through the async dialect."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.connect() as conn:
         await conn.execute(text("CREATE TABLE txn_test (id INTEGER, val TEXT)"))
@@ -218,7 +218,7 @@ async def test_transaction_commit_rollback():
 @pytest.mark.asyncio
 async def test_null_handling():
     """NULL values round-trip correctly through the async dialect."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE nullable (id INTEGER, val TEXT)"))
@@ -234,7 +234,7 @@ async def test_null_handling():
 @pytest.mark.asyncio
 async def test_unicode_data():
     """Unicode strings round-trip correctly through the async dialect."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE uni (id INTEGER, val TEXT)"))
@@ -252,7 +252,7 @@ async def test_unicode_data():
 @pytest.mark.asyncio
 async def test_sql_syntax_error():
     """SQL errors propagate through SQLAlchemy's async error wrappers."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.connect() as conn:
         with pytest.raises(SADatabaseError):
@@ -264,7 +264,7 @@ async def test_sql_syntax_error():
 @pytest.mark.asyncio
 async def test_integrity_error_propagation():
     """Unique constraint violations raise SQLAlchemy IntegrityError."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE uniq (id INTEGER PRIMARY KEY, email TEXT UNIQUE)"))
@@ -280,7 +280,7 @@ async def test_integrity_error_propagation():
 @pytest.mark.asyncio
 async def test_multiple_connections_same_engine():
     """Async engine handles multiple sequential connections."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
 
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE multi (id INTEGER)"))
@@ -296,7 +296,7 @@ async def test_multiple_connections_same_engine():
 @pytest.mark.asyncio
 async def test_large_text_data():
     """Large text values round-trip correctly through the async dialect."""
-    engine = create_async_engine("sqlite+aioturso:///:memory:")
+    engine = create_async_engine("sqlite+aiozefirdb:///:memory:")
     large = "x" * 100_000
 
     async with engine.begin() as conn:
@@ -319,8 +319,8 @@ async def test_file_database_connect_query_dispose(tmp_path):
 
     SQLAlchemy >= 2.0.46 reads has_stop from the DBAPI module when it creates the engine.
     """
-    workers_before = _turso_worker_threads()
-    engine = create_async_engine(f"sqlite+aioturso:///{tmp_path / 'test.db'}")
+    workers_before = _zefirdb_worker_threads()
+    engine = create_async_engine(f"sqlite+aiozefirdb:///{tmp_path / 'test.db'}")
 
     async with engine.connect() as conn:
         result = await conn.execute(text("SELECT 1"))
@@ -328,7 +328,7 @@ async def test_file_database_connect_query_dispose(tmp_path):
 
     await engine.dispose()
 
-    assert _turso_worker_threads() - workers_before == set()
+    assert _zefirdb_worker_threads() - workers_before == set()
 
 
 @pytest.mark.asyncio
@@ -338,8 +338,8 @@ async def test_invalidated_connection_is_closed(tmp_path, caplog):
     The pool calls the dialect's do_terminate() for an invalidated connection.
     """
     caplog.set_level(logging.ERROR, logger="sqlalchemy.pool")
-    workers_before = _turso_worker_threads()
-    engine = create_async_engine(f"sqlite+aioturso:///{tmp_path / 'test.db'}")
+    workers_before = _zefirdb_worker_threads()
+    engine = create_async_engine(f"sqlite+aiozefirdb:///{tmp_path / 'test.db'}")
 
     async with engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
@@ -352,7 +352,7 @@ async def test_invalidated_connection_is_closed(tmp_path, caplog):
     await engine.dispose()
 
     assert _pool_errors(caplog) == []
-    assert _turso_worker_threads() - workers_before == set()
+    assert _zefirdb_worker_threads() - workers_before == set()
 
 
 @pytest.mark.asyncio
@@ -362,8 +362,8 @@ async def test_cancelled_query_connection_is_closed(tmp_path, caplog):
     SQLAlchemy invalidates the connection when a query is cancelled, so the pool calls do_terminate().
     """
     caplog.set_level(logging.ERROR, logger="sqlalchemy.pool")
-    workers_before = _turso_worker_threads()
-    engine = create_async_engine(f"sqlite+aioturso:///{tmp_path / 'test.db'}")
+    workers_before = _zefirdb_worker_threads()
+    engine = create_async_engine(f"sqlite+aiozefirdb:///{tmp_path / 'test.db'}")
     connected = asyncio.Event()
 
     async def run_long_query():
@@ -385,10 +385,10 @@ async def test_cancelled_query_connection_is_closed(tmp_path, caplog):
     await engine.dispose()
 
     assert _pool_errors(caplog) == []
-    assert _turso_worker_threads() - workers_before == set()
+    assert _zefirdb_worker_threads() - workers_before == set()
 
 
-def _turso_worker_threads():
+def _zefirdb_worker_threads():
     return {thread for thread in threading.enumerate() if isinstance(thread, Worker)}
 
 

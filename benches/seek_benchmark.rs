@@ -20,24 +20,24 @@
 //!
 //! The `in_*` benchmarks use `pk4(a, b, c, d)` with PRIMARY KEY (a, b, c, d). SQLite
 //! puts each `IN` column into the index seek key and seeks once for each `IN` value.
-//! When Turso cannot do that, it seeks with the columns before the `IN` and reads all
-//! index entries with that prefix. The expected plans show which columns Turso seeks.
+//! When ZefirDB cannot do that, it seeks with the columns before the `IN` and reads all
+//! index entries with that prefix. The expected plans show which columns ZefirDB seeks.
 //! Each `in_*` lookup returns at most 20 rows, so the time shows how many index
 //! entries the search reads, and not the cost to return the rows.
 //!
 //! The `in_*` benchmarks make `PK4_LOOKUPS` different lookups before the
 //! measurement, check the number of rows of each one, and then run them in turn.
 //!
-//! Run:  cargo bench -p turso_benches --bench seek_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench seek_benchmark
 
 use divan::{black_box, AllocProfiler};
 use mimalloc::MiMalloc;
 use std::sync::Arc;
-use turso_benches::Bencher;
-use turso_core::{
+use zefirdb_benches::Bencher;
+use zefirdb_core::{
     ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: AllocProfiler<MiMalloc> = AllocProfiler::new(MiMalloc);
@@ -90,7 +90,7 @@ fn main() {
     divan::main();
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn point_rowid(bencher: Bencher) {
     bench_point(
         bencher,
@@ -99,7 +99,7 @@ fn point_rowid(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn point_index(bencher: Bencher) {
     bench_point(
         bencher,
@@ -108,7 +108,7 @@ fn point_index(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench(args = [10, 100, 1000])]
+#[zefirdb_macros::divan_bench(args = [10, 100, 1000])]
 fn range_rowid(bencher: Bencher, rows: i64) {
     bench_range(
         bencher,
@@ -118,7 +118,7 @@ fn range_rowid(bencher: Bencher, rows: i64) {
     );
 }
 
-#[turso_macros::divan_bench(args = [10, 100, 1000])]
+#[zefirdb_macros::divan_bench(args = [10, 100, 1000])]
 fn range_index(bencher: Bencher, rows: i64) {
     bench_range(
         bencher,
@@ -128,7 +128,7 @@ fn range_index(bencher: Bencher, rows: i64) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn in_after_eq_prefix(bencher: Bencher) {
     bench_in(
         bencher,
@@ -144,7 +144,7 @@ fn in_after_eq_prefix(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn in_on_second_column(bencher: Bencher) {
     bench_in(
         bencher,
@@ -161,7 +161,7 @@ fn in_on_second_column(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn in_on_two_columns(bencher: Bencher) {
     bench_in(
         bencher,
@@ -178,7 +178,7 @@ fn in_on_two_columns(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn in_subquery_after_eq_prefix(bencher: Bencher) {
     bench_in(
         bencher,

@@ -3,20 +3,20 @@
 
 # Test: Create an AUTOINCREMENT table and verify sqlite_sequence is also created.
 #
-# Turso-only: SQLite does not maintain the internal
-# `__turso_internal_seq___turso_internal_autoincrement_*` backing table
-# (Turso's disk-only sequence allocator) so the schema listing differs.
+# ZefirDB-only: SQLite does not maintain the internal
+# `__zefirdb_internal_seq___zefirdb_internal_autoincrement_*` backing table
+# (ZefirDB's disk-only sequence allocator) so the schema listing differs.
 # The `sqlite_sequence` row creation is exercised by every other
 # AUTOINCREMENT test in this file, so the SQLite cross-check coverage
 # is preserved.
-@skip-if sqlite "Turso-specific internal backing table not present in SQLite"
+@skip-if sqlite "ZefirDB-specific internal backing table not present in SQLite"
 @cross-check-integrity
 test autoinc-create-sequence-table {
     CREATE TABLE t1(x INTEGER PRIMARY KEY AUTOINCREMENT, y);
     SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;
 }
 expect {
-    __turso_internal_seq___turso_internal_autoincrement_t1
+    __zefirdb_internal_seq___zefirdb_internal_autoincrement_t1
     sqlite_sequence
     t1
 }
@@ -315,7 +315,7 @@ expect {
 }
 
 # Test: quotes around INTEGER are allowed, as in SQLite. Only the CREATE is
-# checked: unlike SQLite, Turso does not make a quoted INTEGER key a rowid alias.
+# checked: unlike SQLite, ZefirDB does not make a quoted INTEGER key a rowid alias.
 test autoinc-quoted-integer-pk {
     CREATE TABLE t8(x "INTEGER" PRIMARY KEY AUTOINCREMENT, y);
     SELECT name FROM sqlite_schema WHERE name = 't8';

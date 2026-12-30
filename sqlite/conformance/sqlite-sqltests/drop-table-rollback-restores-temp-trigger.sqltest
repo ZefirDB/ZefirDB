@@ -2,7 +2,7 @@
 
 # DROP TABLE on a table outside the temp database also drops the temp
 # triggers on that table. When the transaction rolls back, those triggers
-# must fire again. Turso deleted their rows from temp.sqlite_schema without
+# must fire again. ZefirDB deleted their rows from temp.sqlite_schema without
 # changing the temp schema cookie, so ROLLBACK did not restore them in the
 # in-memory temp schema: they stayed in temp.sqlite_schema but never fired.
 

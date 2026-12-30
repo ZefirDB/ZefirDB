@@ -1,6 +1,6 @@
 [profile.default]
 # Exclude memory-benchmark from default test runs — it uses dhat as global
-# allocator which conflicts with mimalloc from the turso crate when built
+# allocator which conflicts with mimalloc from the zefirdb crate when built
 # with --all-features.
 default-filter = 'not package(memory-benchmark)'
 

@@ -4,7 +4,7 @@
 # fires, but a DELETE always fires its triggers with the default (ABORT)
 # policy — SQLite codes row-delete triggers with OE_Default (delete.c). So a
 # plain INSERT inside a DELETE trigger still aborts on a UNIQUE violation even
-# when the DELETE was ultimately fired by an outer UPDATE OR REPLACE. Turso
+# when the DELETE was ultimately fired by an outer UPDATE OR REPLACE. ZefirDB
 # used to propagate the outer REPLACE through the DELETE, silently swallowing
 # the violation.
 

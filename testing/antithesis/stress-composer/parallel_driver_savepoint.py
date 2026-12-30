@@ -2,14 +2,14 @@
 
 import json
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 from antithesis.random import get_random
 from helper_utils import generate_random_value
 
 # Get initial state
 try:
-    con_init = turso.connect("init_state.db")
+    con_init = zefirdb.connect("init_state.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)
@@ -31,7 +31,7 @@ cols = ", ".join([f"col_{col}" for col in range(col_count)])
 tbl_name = f"tbl_{selected_tbl}"
 
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)
@@ -70,7 +70,7 @@ try:
         values = random_values()
         try:
             cur.execute(f"INSERT INTO {tbl_name} ({cols}) VALUES ({', '.join(values)})")
-        except turso.IntegrityError:
+        except zefirdb.IntegrityError:
             pass
 
     # Snapshot row count after outer inserts (within the transaction).
@@ -87,7 +87,7 @@ try:
         values = random_values_with_large_blobs()
         try:
             cur.execute(f"INSERT INTO {tbl_name} ({cols}) VALUES ({', '.join(values)})")
-        except turso.IntegrityError:
+        except zefirdb.IntegrityError:
             pass
 
     cur.execute(f"ROLLBACK TO {sp_name}")
@@ -129,10 +129,10 @@ try:
             {"count_before": str(count_before), "count_final": str(count_final)},
         )
 
-except turso.ProgrammingError as e:
+except zefirdb.ProgrammingError as e:
     # Table/column might have been dropped in parallel — expected
     print(f"Table {tbl_name} modified in parallel: {e}")
     con.rollback()
-except turso.OperationalError as e:
+except zefirdb.OperationalError as e:
     print(f"Operational error: {e}")
     con.rollback()

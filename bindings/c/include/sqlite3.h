@@ -1,5 +1,5 @@
-#ifndef LIMBO_SQLITE3_H
-#define LIMBO_SQLITE3_H
+#ifndef ZEFIRDB_SQLITE3_H
+#define ZEFIRDB_SQLITE3_H
 
 #include <stdint.h>
 
@@ -461,12 +461,12 @@ int sqlite3_table_column_metadata(
 );
 
 /*
-** Enable all Turso experimental features for subsequently opened databases.
+** Enable all ZefirDB experimental features for subsequently opened databases.
 */
-void turso_enable_experimental(void);
+void zefirdb_enable_experimental(void);
 
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
 
-#endif  /* LIMBO_SQLITE3_H */
+#endif  /* ZEFIRDB_SQLITE3_H */

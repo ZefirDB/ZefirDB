@@ -1,25 +1,25 @@
 [package]
-name = "turso_parser"
+name = "zefirdb_parser"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Turso parser library"
+description = "The ZefirDB parser library"
 
 [lints]
 workspace = true
 
 [lib]
-name = "turso_parser"
+name = "zefirdb_parser"
 
 [features]
 default = []
 codspeed = []
 
 [dependencies]
-turso_ast = { workspace = true }
-turso_macros = { workspace = true }
+zefirdb_ast = { workspace = true }
+zefirdb_macros = { workspace = true }
 memchr = "2.7.6"
 
 [dev-dependencies]

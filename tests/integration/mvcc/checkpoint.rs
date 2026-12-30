@@ -15,24 +15,24 @@ use crate::common::{ExecRows, SyncCountingIo, TempDatabase};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use turso_core::alloc::DynAllocator;
-use turso_core::io::{PlatformIO, IO};
-use turso_core::mvcc::cursor::CursorYieldPoint;
-use turso_core::mvcc::database::checkpoint::{
+use zefirdb_core::alloc::DynAllocator;
+use zefirdb_core::io::{PlatformIO, IO};
+use zefirdb_core::mvcc::cursor::CursorYieldPoint;
+use zefirdb_core::mvcc::database::checkpoint::{
     CheckpointState, CheckpointStateMachine, CheckpointYieldPoint, COLLECT_PREEMPTION_THRESHOLD,
 };
-use turso_core::mvcc::database::*;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{FailureInjector, YieldInjector, YieldPoint};
-use turso_core::mvcc::MvccClock;
-use turso_core::state_machine::{StateTransition, TransitionResult};
-use turso_core::sync::Mutex;
-use turso_core::vdbe::execute::TransactionYieldPoint;
-use turso_core::{
-    CheckpointMode, ConnectOpts, Connection, Database, DatabaseOpts, LimboError, OpenFlags,
-    SessionRole, StatementStatusCounter, StepResult, Value,
+use zefirdb_core::mvcc::database::*;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{FailureInjector, YieldInjector, YieldPoint};
+use zefirdb_core::mvcc::MvccClock;
+use zefirdb_core::state_machine::{StateTransition, TransitionResult};
+use zefirdb_core::sync::Mutex;
+use zefirdb_core::vdbe::execute::TransactionYieldPoint;
+use zefirdb_core::{
+    CheckpointMode, ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, SessionRole,
+    StatementStatusCounter, StepResult, Value, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// More rows than a checkpoint visits before it yields.
 const MANY_ROWS: usize = COLLECT_PREEMPTION_THRESHOLD + 10;
@@ -506,7 +506,7 @@ fn blocking_checkpoint_waits_for_a_commit_paused_before_marking_rows() {
         assert!(
             matches!(
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)"),
-                Err(LimboError::Busy)
+                Err(ZefirError::Busy)
             ),
             "a blocking checkpoint must not run while a commit is in progress"
         );
@@ -677,7 +677,7 @@ fn mvcc_passive_checkpoint_busy_under_pinned_reader_no_corruption() {
     );
 }
 
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_recovery_checkpoint_then_more_writes() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     {
@@ -702,7 +702,7 @@ fn test_recovery_checkpoint_then_more_writes() {
     assert_eq!(rows[2][1].to_string(), "c");
 }
 
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_btree_resident_recovery_then_checkpoint_delete_stays_deleted() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
     {
@@ -769,7 +769,7 @@ fn test_checkpoint_allows_index_schema_update_after_rename_column() {
 /// then persisted into the database header by checkpoint.
 /// Why this matters: PRAGMA header mutations (for example user_version) must survive restart
 /// both before and after log truncation, including implicit autocommit statement transactions.
-#[turso_macros::test(encryption)]
+#[zefirdb_macros::test(encryption)]
 fn test_header_only_mutation_is_replayed_and_checkpointed() {
     let mut db = MvccTestDbNoConn::new_maybe_encrypted(encrypted);
 
@@ -1825,7 +1825,7 @@ fn mvcc_passive_begin_concurrent_after_backfill_does_not_busy() {
         conn.clone(),
         true,
         conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Passive {
             upper_bound_inclusive: None,
         },
@@ -2111,7 +2111,7 @@ fn test_attached_checkpoint_keeps_rows_of_table_at_main_sequence_root_page() {
     let root_of = |sql: &str| get_rows(&conn, sql)[0][0].clone();
     assert_eq!(
         root_of("SELECT rootpage FROM aux.sqlite_schema WHERE name = 'a'"),
-        root_of("SELECT rootpage FROM main.sqlite_schema WHERE name = '__turso_internal_seq_s'")
+        root_of("SELECT rootpage FROM main.sqlite_schema WHERE name = '__zefirdb_internal_seq_s'")
     );
     conn.execute("INSERT INTO aux.a VALUES ('four')").unwrap();
     conn.execute("PRAGMA aux.wal_checkpoint(TRUNCATE)").unwrap();
@@ -2160,7 +2160,7 @@ fn test_attached_checkpoint_compacts_attached_sequences() {
         conn.execute("PRAGMA aux.wal_checkpoint(TRUNCATE)").unwrap();
     }
     assert_eq!(
-        get_rows(&conn, "SELECT value FROM aux.__turso_internal_seq_s"),
+        get_rows(&conn, "SELECT value FROM aux.__zefirdb_internal_seq_s"),
         vec![vec![Value::from_i64(4)]]
     );
     assert_eq!(
@@ -2462,7 +2462,7 @@ fn truncate_checkpoint_is_busy_while_a_reader_transaction_is_open() {
     assert!(
         matches!(
             writer.execute("PRAGMA wal_checkpoint(TRUNCATE)"),
-            Err(LimboError::Busy)
+            Err(ZefirError::Busy)
         ),
         "a second Truncate must not be able to run while the earlier reader transaction is open"
     );
@@ -2704,7 +2704,7 @@ fn rewrite_window_checkpoint_test(group_commit: bool, commit_end: CommitEnd) {
 }
 
 /// Steps a COMMIT until `waiting` commits wait for the commit lock.
-fn step_commit_until_waiting(commit: &mut turso_core::Statement, store: &Store, waiting: usize) {
+fn step_commit_until_waiting(commit: &mut zefirdb_core::Statement, store: &Store, waiting: usize) {
     for _ in 0..1000 {
         if store.waiting_commit_count_for_testing() == waiting {
             return;
@@ -2714,7 +2714,7 @@ fn step_commit_until_waiting(commit: &mut turso_core::Statement, store: &Store, 
     panic!("COMMIT never waited for the commit lock");
 }
 
-fn step_commit_until_done(commit: &mut turso_core::Statement) {
+fn step_commit_until_done(commit: &mut zefirdb_core::Statement) {
     for _ in 0..100_000 {
         match commit.step().unwrap() {
             StepResult::Done => return,
@@ -2728,7 +2728,7 @@ fn step_commit_until_done(commit: &mut turso_core::Statement) {
 /// Steps a COMMIT until a step returns IO or Yield while the transaction is in
 /// a state that `reached` accepts.
 fn step_commit_until_state(
-    commit: &mut turso_core::Statement,
+    commit: &mut zefirdb_core::Statement,
     store: &Store,
     tx_id: u64,
     reached: impl Fn(TransactionState) -> bool,
@@ -2767,7 +2767,7 @@ fn test_checkpoint_truncates_wal_last() {
         conn.clone(),
         true,
         conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -2840,7 +2840,7 @@ fn test_integrity_check_after_checkpoint_io_yield_then_post_durable_failure_uses
     conn.set_yield_injector(Some(injector.clone()));
     let failure_injector = FixedFailureInjector::new([(
         CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-        LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+        ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
     )]);
     conn.set_failure_injector(Some(failure_injector.clone()));
 
@@ -2849,12 +2849,12 @@ fn test_integrity_check_after_checkpoint_io_yield_then_post_durable_failure_uses
     let mut yielded_before_checkpoint_lock = false;
     for _ in 0..10_000 {
         match insert_stmt.step().unwrap() {
-            turso_core::StepResult::Yield if injector.is_empty() => {
+            zefirdb_core::StepResult::Yield if injector.is_empty() => {
                 yielded_before_checkpoint_lock = true;
                 break;
             }
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => {}
-            turso_core::StepResult::Done => {
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => {}
+            zefirdb_core::StepResult::Done => {
                 panic!("INSERT completed before checkpoint acquire-lock yield fired")
             }
             other => panic!("unexpected INSERT step result before yield: {other:?}"),
@@ -2868,15 +2868,15 @@ fn test_integrity_check_after_checkpoint_io_yield_then_post_durable_failure_uses
     let mut completed_after_durable_boundary_failure = false;
     for _ in 0..10_000 {
         match insert_stmt.step() {
-            Ok(turso_core::StepResult::Done) if failure_injector.is_empty() => {
+            Ok(zefirdb_core::StepResult::Done) if failure_injector.is_empty() => {
                 completed_after_durable_boundary_failure = true;
                 break;
             }
-            Ok(turso_core::StepResult::Done) => {
+            Ok(zefirdb_core::StepResult::Done) => {
                 panic!("INSERT completed before checkpoint durable-boundary failure fired")
             }
             Err(err) => panic!("unexpected INSERT error after yield: {err:?}"),
-            Ok(turso_core::StepResult::IO | turso_core::StepResult::Yield) => {}
+            Ok(zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield) => {}
             Ok(other) => panic!("unexpected INSERT step result after yield: {other:?}"),
         }
     }
@@ -2938,7 +2938,7 @@ fn test_running_integrity_check_reprepares_after_checkpoint_root_publish() {
     assert!(
         matches!(
             stale_integrity_check.step().unwrap(),
-            turso_core::StepResult::Yield
+            zefirdb_core::StepResult::Yield
         ) && injector.is_empty(),
         "integrity_check should yield before opening its read transaction"
     );
@@ -2986,7 +2986,7 @@ fn test_deferred_begin_integrity_check_reprepares_after_checkpoint_root_publish(
     assert!(
         matches!(
             stale_integrity_check.step().unwrap(),
-            turso_core::StepResult::Yield
+            zefirdb_core::StepResult::Yield
         ) && injector.is_empty(),
         "integrity_check should yield before opening its read transaction"
     );
@@ -3009,7 +3009,7 @@ fn test_deferred_begin_integrity_check_reprepares_after_checkpoint_root_publish(
 
 #[test]
 fn reader_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let db = MvccTestDbNoConn::new_with_random_db();
     let writer = db.connect();
@@ -3053,7 +3053,7 @@ fn reader_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
     );
 
     match read.step() {
-        Ok(StepResult::Busy) | Err(LimboError::Busy) => {}
+        Ok(StepResult::Busy) | Err(ZefirError::Busy) => {}
         other => panic!("reader should be Busy before pinning a read mark, got {other:?}"),
     }
     assert!(
@@ -3068,7 +3068,7 @@ fn reader_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
 
 #[test]
 fn integrity_check_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let db = MvccTestDbNoConn::new_with_random_db();
     let writer = db.connect();
@@ -3118,7 +3118,7 @@ fn integrity_check_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
     );
 
     match integrity_check.step() {
-        Ok(StepResult::Busy) | Err(LimboError::Busy) => {}
+        Ok(StepResult::Busy) | Err(ZefirError::Busy) => {}
         other => panic!("integrity_check should be Busy before pinning a read mark, got {other:?}"),
     }
     assert!(
@@ -3235,7 +3235,7 @@ fn integrity_check_does_not_report_page_never_used_after_checkpoint_begin_race()
 
 #[test]
 fn savepoint_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let db = MvccTestDbNoConn::new_with_random_db();
     let writer = db.connect();
@@ -3279,7 +3279,7 @@ fn savepoint_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
     );
 
     match savepoint.step() {
-        Ok(StepResult::Busy) | Err(LimboError::Busy) => {}
+        Ok(StepResult::Busy) | Err(ZefirError::Busy) => {}
         other => panic!("SAVEPOINT should be Busy before pinning a read mark, got {other:?}"),
     }
     assert!(
@@ -3302,7 +3302,7 @@ fn savepoint_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
 
 #[test]
 fn test_checkpoint_two_scan_toctou_orphans_first_checkpoint_unique_index() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let _ = tracing_subscriber::fmt::try_init();
     let db = MvccTestDbNoConn::new_with_random_db_passive();
 
@@ -3332,7 +3332,7 @@ fn test_checkpoint_two_scan_toctou_orphans_first_checkpoint_unique_index() {
 
     // Helper: step the auto-checkpoint until the NEXT injected yield fires (the
     // injector's remaining-set shrinks). Returns when a fresh yield is observed.
-    let step_to_next_yield = |checkpoint: &mut turso_core::Statement, expect_remaining: usize| {
+    let step_to_next_yield = |checkpoint: &mut zefirdb_core::Statement, expect_remaining: usize| {
         for _ in 0..200_000 {
             match checkpoint.step().unwrap() {
                 StepResult::IO | StepResult::Yield => {
@@ -3399,7 +3399,7 @@ fn test_checkpoint_two_scan_toctou_orphans_first_checkpoint_unique_index() {
 
 #[test]
 fn test_checkpoint_gc_anchor_loss_update_then_delete_strands_stale_row() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let _ = tracing_subscriber::fmt::try_init();
     let db = MvccTestDbNoConn::new_with_random_db_passive();
 
@@ -3418,7 +3418,7 @@ fn test_checkpoint_gc_anchor_loss_update_then_delete_strands_stale_row() {
     let mut checkpoint = conn_c.prepare("INSERT INTO t VALUES (2, 999)").unwrap();
     let pager_io = conn_c.get_pager().io.clone();
 
-    let step_to_next_yield = |checkpoint: &mut turso_core::Statement, expect_remaining: usize| {
+    let step_to_next_yield = |checkpoint: &mut zefirdb_core::Statement, expect_remaining: usize| {
         for _ in 0..200_000 {
             match checkpoint.step().unwrap() {
                 StepResult::IO | StepResult::Yield => {
@@ -3610,13 +3610,13 @@ fn test_checkpoint_retry_does_not_replay_checkpointed_btree_resident_unique_dele
     let ckpt = db.connect();
     ckpt.set_failure_injector(Some(FixedFailureInjector::new([(
         CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-        LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+        ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
     )])));
     let err = ckpt
         .execute("PRAGMA wal_checkpoint(TRUNCATE)")
         .expect_err("checkpoint should fail");
     assert!(
-        matches!(err, LimboError::TxError(_)),
+        matches!(err, ZefirError::TxError(_)),
         "expected injected checkpoint failure, got: {err:?}"
     );
 
@@ -3775,7 +3775,7 @@ fn test_checkpoint_stale_boundary_does_not_replay_checkpointed_create_table_afte
 
         conn.set_failure_injector(Some(FixedFailureInjector::new([(
             CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-            LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+            ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
         )])));
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             .expect_err("checkpoint should fail after pager commit");
@@ -3814,7 +3814,7 @@ fn test_checkpoint_post_durable_failure_then_unique_update_removes_stale_autoind
         let checkpoint_conn = db.connect();
         let failure_injector = FixedFailureInjector::new([(
             CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-            LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+            ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
         )]);
         checkpoint_conn.set_failure_injector(Some(failure_injector));
         checkpoint_conn
@@ -3864,7 +3864,7 @@ fn test_checkpoint_post_durable_failure_then_delete_removes_stale_table_row() {
         let checkpoint_conn = db.connect();
         let failure_injector = FixedFailureInjector::new([(
             CheckpointYieldPoint::AfterDurableBoundaryAdvanced.point(),
-            LimboError::TxError("synthetic checkpoint failure after pager commit".to_string()),
+            ZefirError::TxError("synthetic checkpoint failure after pager commit".to_string()),
         )]);
         checkpoint_conn.set_failure_injector(Some(failure_injector));
         checkpoint_conn
@@ -3906,14 +3906,14 @@ fn test_insert_with_checkpoint() {
     assert_eq!(row.len(), 1);
     let value = row.first().unwrap();
     match value {
-        Value::Numeric(turso_core::numeric::Numeric::Integer(i)) => assert_eq!(*i, 1),
+        Value::Numeric(zefirdb_core::numeric::Numeric::Integer(i)) => assert_eq!(*i, 1),
         _ => unreachable!(),
     }
 }
 
 #[test]
 fn test_unique_lookup_survives_passive_checkpoint_mid_seek() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let db = MvccTestDbNoConn::new_with_random_db_passive();
     let setup = db.connect();
     setup
@@ -3982,7 +3982,7 @@ fn test_unique_lookup_survives_passive_checkpoint_mid_seek() {
 
 #[test]
 fn test_same_txn_unique_lookup_stable_across_passive_checkpoint() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     let db = MvccTestDbNoConn::new_with_random_db_passive();
     let setup = db.connect();
     setup
@@ -4086,7 +4086,7 @@ fn test_checkpoint_skips_uncheckpointed_view_and_trigger_deletes_after_recovery(
 
     let rows = get_rows(
         &conn,
-        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__turso%' ORDER BY rowid",
+        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__zefirdb%' ORDER BY rowid",
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][0].to_string(), "table");
@@ -4121,7 +4121,7 @@ fn test_checkpoint_deletes_checkpointed_view_and_trigger_schema_rows_after_recov
         let conn = db.connect();
         let rows = get_rows(
             &conn,
-            "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__turso%' ORDER BY rowid",
+            "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__zefirdb%' ORDER BY rowid",
         );
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0][0].to_string(), "table");
@@ -4152,7 +4152,7 @@ fn test_checkpoint_deletes_checkpointed_view_and_trigger_schema_rows_after_recov
     let conn = db.connect();
     let rows = get_rows(
         &conn,
-        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__turso%' ORDER BY rowid",
+        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE '__zefirdb%' ORDER BY rowid",
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][0].to_string(), "table");
@@ -4226,7 +4226,7 @@ fn test_schema_frame_recovery_rename_column_then_drop_index_checkpoints_after_re
     let conn = db.connect();
     let schema_rows = get_rows(
         &conn,
-        "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE '__turso%' ORDER BY rowid",
+        "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE '__zefirdb%' ORDER BY rowid",
     );
     assert_eq!(schema_rows.len(), 1);
     assert_eq!(schema_rows[0][0].to_string(), "table");
@@ -4516,7 +4516,7 @@ fn test_checkpoint_deletes_rowid_once_when_new_trigger_reuses_dropped_table_rowi
     let conn = db.connect();
     let rows = get_rows(
         &conn,
-        "SELECT name FROM sqlite_schema WHERE name NOT LIKE '__turso_internal_%' ORDER BY name",
+        "SELECT name FROM sqlite_schema WHERE name NOT LIKE '__zefirdb_internal_%' ORDER BY name",
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][0].to_string(), "base");
@@ -4690,7 +4690,7 @@ fn abandoned_commit_in_committed_state_should_not_block_subsequent_checkpoint() 
 /// schema version (which would resurrect the table).
 #[test]
 fn test_passive_checkpoint_preserves_drop_committed_after_collection() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let _ = tracing_subscriber::fmt::try_init();
     let db = MvccTestDbNoConn::new_with_random_db_passive();
@@ -4730,7 +4730,7 @@ fn test_passive_checkpoint_preserves_drop_committed_after_collection() {
         .unwrap();
     let pager_io = checkpoint_conn.get_pager().io.clone();
 
-    let step_to_next_yield = |checkpoint: &mut turso_core::Statement, expect_remaining: usize| {
+    let step_to_next_yield = |checkpoint: &mut zefirdb_core::Statement, expect_remaining: usize| {
         for _ in 0..200_000 {
             match checkpoint.step().unwrap() {
                 StepResult::IO | StepResult::Yield => {
@@ -4815,7 +4815,7 @@ fn test_passive_checkpoint_preserves_drop_committed_after_collection() {
 /// until a later checkpoint actually frees that btree.
 #[test]
 fn test_passive_checkpoint_preserves_late_dropped_root_tracking() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let _ = tracing_subscriber::fmt::try_init();
     let db = MvccTestDbNoConn::new_with_random_db_passive();
@@ -4865,7 +4865,7 @@ fn test_passive_checkpoint_preserves_late_dropped_root_tracking() {
         .unwrap();
     let pager_io = checkpoint_conn.get_pager().io.clone();
 
-    let step_to_next_yield = |checkpoint: &mut turso_core::Statement, expect_remaining: usize| {
+    let step_to_next_yield = |checkpoint: &mut zefirdb_core::Statement, expect_remaining: usize| {
         for _ in 0..200_000 {
             match checkpoint.step().unwrap() {
                 StepResult::IO | StepResult::Yield => {
@@ -5212,14 +5212,14 @@ fn issue_8467_seek_after_checkpoint_publish_does_not_read_negative_root() {
     let mut parked = false;
     for _ in 0..200_000 {
         match delayed.step().unwrap() {
-            turso_core::StepResult::Yield | turso_core::StepResult::IO => {
+            zefirdb_core::StepResult::Yield | zefirdb_core::StepResult::IO => {
                 if park.is_empty() {
                     parked = true;
                     break;
                 }
                 io.step().unwrap();
             }
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::Done => break,
             other => panic!("unexpected checkpoint step: {other:?}"),
         }
     }
@@ -5265,14 +5265,14 @@ fn dropping_passive_checkpoint_after_pager_commit_does_not_release_write_lock_tw
     let mut parked = false;
     for _ in 0..200_000 {
         match delayed.step().unwrap() {
-            turso_core::StepResult::Yield | turso_core::StepResult::IO => {
+            zefirdb_core::StepResult::Yield | zefirdb_core::StepResult::IO => {
                 if park.is_empty() {
                     parked = true;
                     break;
                 }
                 io.step().unwrap();
             }
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::Done => break,
             other => panic!("unexpected checkpoint step: {other:?}"),
         }
     }
@@ -5294,7 +5294,7 @@ fn dropping_passive_checkpoint_after_pager_commit_does_not_release_write_lock_tw
 
 #[test]
 fn commit_between_checkpoint_snapshot_and_collection_survives_restart() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let mut db = MvccTestDbNoConn::new_with_random_db_passive();
     {
@@ -5379,10 +5379,10 @@ fn conflict_abort_ckpt_indexed_update_body(db: MvccTestDbNoConn) {
     // Retry transient MVCC concurrency errors (Busy / BusySnapshot / a snapshot whose
     // dependency aborted) so they aren't mistaken for a repro — only a non-"ok" integrity
     // result or a genuine error should fail the test.
-    fn is_transient(e: &LimboError) -> bool {
+    fn is_transient(e: &ZefirError) -> bool {
         matches!(
             e,
-            LimboError::Busy | LimboError::BusySnapshot | LimboError::CommitDependencyAborted
+            ZefirError::Busy | ZefirError::BusySnapshot | ZefirError::CommitDependencyAborted
         )
     }
     fn read_retry(conn: &Arc<Connection>, query: &str) -> Option<Vec<Vec<Value>>> {
@@ -5460,15 +5460,15 @@ fn conflict_abort_ckpt_indexed_update_body(db: MvccTestDbNoConn) {
         conn2
             .execute("PRAGMA mvcc_checkpoint_threshold = 0")
             .unwrap();
-        let exec_retry = |c: &Arc<Connection>, sql: &str| -> Result<(), LimboError> {
+        let exec_retry = |c: &Arc<Connection>, sql: &str| -> Result<(), ZefirError> {
             for _ in 0..1000 {
                 match c.execute(sql) {
                     Ok(_) => return Ok(()),
-                    Err(LimboError::Busy) => std::thread::yield_now(),
+                    Err(ZefirError::Busy) => std::thread::yield_now(),
                     Err(e) => return Err(e),
                 }
             }
-            Err(LimboError::Busy)
+            Err(ZefirError::Busy)
         };
         for round in 0..400i64 {
             let survivor_pk = round % 120;
@@ -5508,8 +5508,8 @@ fn conflict_abort_ckpt_indexed_update_body(db: MvccTestDbNoConn) {
                         update_ok = true;
                         break;
                     }
-                    Err(LimboError::Busy) => std::thread::yield_now(),
-                    Err(LimboError::WriteWriteConflict) | Err(LimboError::TxError(_)) => break,
+                    Err(ZefirError::Busy) => std::thread::yield_now(),
+                    Err(ZefirError::WriteWriteConflict) | Err(ZefirError::TxError(_)) => break,
                     Err(e) => panic!("conn2 update failed: {e:?}"),
                 }
             }
@@ -5522,7 +5522,7 @@ fn conflict_abort_ckpt_indexed_update_body(db: MvccTestDbNoConn) {
             for _ in 0..1000 {
                 match conn2.execute("COMMIT") {
                     Ok(_) => break,
-                    Err(LimboError::Busy) => std::thread::yield_now(),
+                    Err(ZefirError::Busy) => std::thread::yield_now(),
                     Err(_) => {
                         let _ = conn2.execute("ROLLBACK");
                         break;
@@ -5545,7 +5545,7 @@ fn conflict_abort_ckpt_indexed_update_body(db: MvccTestDbNoConn) {
                 swept = true;
                 break;
             }
-            Err(LimboError::Busy) => std::thread::yield_now(),
+            Err(ZefirError::Busy) => std::thread::yield_now(),
             Err(e) => panic!("final checkpoint failed: {e:?}"),
         }
     }
@@ -5653,7 +5653,7 @@ fn prepare_recycled_root_pages_for_failed_checkpoint(conn: &Arc<Connection>) {
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
 }
 
-fn expect_database_full_checkpoint(result: turso_core::Result<()>) {
+fn expect_database_full_checkpoint(result: zefirdb_core::Result<()>) {
     let error = result.expect_err("checkpoint must fail when max_page_count is exhausted");
     assert!(
         error.to_string().contains("database or disk is full"),
@@ -5746,7 +5746,7 @@ impl std::fmt::Debug for CheckpointingDeleteAtMvccBeginInjector {
 impl YieldInjector for CheckpointingDeleteAtMvccBeginInjector {
     fn should_yield(&self, _instance_id: u64, selection_key: u64, point: YieldPoint) -> bool {
         if point != TransactionYieldPoint::BeforeMvccBegin.point()
-            || selection_key != turso_core::MAIN_DB_ID as u64
+            || selection_key != zefirdb_core::MAIN_DB_ID as u64
             || self.fired.swap(true, Ordering::AcqRel)
         {
             return false;
@@ -5791,7 +5791,7 @@ impl std::fmt::Debug for CheckpointingInsertAtMvccBeginInjector {
 impl YieldInjector for CheckpointingInsertAtMvccBeginInjector {
     fn should_yield(&self, _instance_id: u64, selection_key: u64, point: YieldPoint) -> bool {
         if point != TransactionYieldPoint::BeforeMvccBegin.point()
-            || selection_key != turso_core::MAIN_DB_ID as u64
+            || selection_key != zefirdb_core::MAIN_DB_ID as u64
             || self.fired.swap(true, Ordering::AcqRel)
         {
             return false;
@@ -5809,11 +5809,11 @@ impl YieldInjector for CheckpointingInsertAtMvccBeginInjector {
 
 #[derive(Debug)]
 pub(super) struct FixedFailureInjector {
-    remaining: Mutex<std::collections::HashMap<YieldPoint, LimboError>>,
+    remaining: Mutex<std::collections::HashMap<YieldPoint, ZefirError>>,
 }
 
 impl FixedFailureInjector {
-    pub(super) fn new(points: impl IntoIterator<Item = (YieldPoint, LimboError)>) -> Arc<Self> {
+    pub(super) fn new(points: impl IntoIterator<Item = (YieldPoint, ZefirError)>) -> Arc<Self> {
         Arc::new(Self {
             remaining: Mutex::new(points.into_iter().collect()),
         })
@@ -5830,7 +5830,7 @@ impl FailureInjector for FixedFailureInjector {
         _instance_id: u64,
         _selection_key: u64,
         point: YieldPoint,
-    ) -> Option<LimboError> {
+    ) -> Option<ZefirError> {
         self.remaining.lock().remove(&point)
     }
 }
@@ -5840,17 +5840,17 @@ pub(super) fn wal_path_for_db(path: &str) -> std::path::PathBuf {
 }
 
 fn step_until_checkpoint_before_pager_commit_yield(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     injector: &FixedYieldInjector,
     io: &Arc<dyn IO>,
     context: &str,
 ) {
     for _ in 0..100_000 {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Yield if injector.is_empty() => return,
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => io.step().unwrap(),
-            turso_core::StepResult::Row => {}
-            turso_core::StepResult::Done => {
+            zefirdb_core::StepResult::Yield if injector.is_empty() => return,
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => io.step().unwrap(),
+            zefirdb_core::StepResult::Row => {}
+            zefirdb_core::StepResult::Done => {
                 panic!("{context} completed before BeforePagerCommit yield")
             }
             other => panic!("unexpected {context} step before yield: {other:?}"),
@@ -5859,12 +5859,12 @@ fn step_until_checkpoint_before_pager_commit_yield(
     panic!("checkpoint did not reach its guarded write phase");
 }
 
-fn step_until_done(stmt: &mut turso_core::Statement, io: &Arc<dyn IO>, context: &str) {
+fn step_until_done(stmt: &mut zefirdb_core::Statement, io: &Arc<dyn IO>, context: &str) {
     for _ in 0..100_000 {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Done => return,
-            turso_core::StepResult::Row => {}
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => io.step().unwrap(),
+            zefirdb_core::StepResult::Done => return,
+            zefirdb_core::StepResult::Row => {}
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => io.step().unwrap(),
             other => panic!("unexpected {context} step after yield: {other:?}"),
         }
     }
@@ -5872,13 +5872,13 @@ fn step_until_done(stmt: &mut turso_core::Statement, io: &Arc<dyn IO>, context: 
 }
 
 struct ResumeCheckpointAtSeekStartInjector {
-    checkpoint: Mutex<Option<turso_core::Statement>>,
+    checkpoint: Mutex<Option<zefirdb_core::Statement>>,
     io: Arc<dyn IO>,
     fired: AtomicBool,
 }
 
 impl ResumeCheckpointAtSeekStartInjector {
-    fn new(checkpoint: turso_core::Statement, io: Arc<dyn IO>) -> Arc<Self> {
+    fn new(checkpoint: zefirdb_core::Statement, io: Arc<dyn IO>) -> Arc<Self> {
         Arc::new(Self {
             checkpoint: Mutex::new(Some(checkpoint)),
             io,
@@ -5918,10 +5918,10 @@ impl YieldInjector for ResumeCheckpointAtSeekStartInjector {
 }
 
 fn drive_statement_to_done(
-    statement: &mut turso_core::Statement,
-    pager_io: &Arc<dyn turso_core::IO>,
+    statement: &mut zefirdb_core::Statement,
+    pager_io: &Arc<dyn zefirdb_core::IO>,
 ) {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
     for _ in 0..200_000 {
         match statement.step().unwrap() {
             StepResult::Done => return,
@@ -5932,7 +5932,7 @@ fn drive_statement_to_done(
     panic!("checkpoint did not complete");
 }
 
-type Store = MvStore<turso_core::mvcc::MvccClock, turso_core::alloc::DynAllocator>;
+type Store = MvStore<zefirdb_core::mvcc::MvccClock, zefirdb_core::alloc::DynAllocator>;
 
 const TRUNCATE: CheckpointMode = CheckpointMode::Truncate {
     upper_bound_inclusive: None,
@@ -5981,7 +5981,8 @@ enum Step {
 
 /// A checkpoint that the test steps by hand.
 struct SteppedCheckpoint {
-    machine: CheckpointStateMachine<turso_core::mvcc::MvccClock, turso_core::alloc::DynAllocator>,
+    machine:
+        CheckpointStateMachine<zefirdb_core::mvcc::MvccClock, zefirdb_core::alloc::DynAllocator>,
     io: Arc<dyn IO + Send>,
 }
 
@@ -5993,7 +5994,7 @@ impl SteppedCheckpoint {
             conn.clone(),
             true,
             conn.get_sync_mode(),
-            turso_core::MAIN_DB_ID,
+            zefirdb_core::MAIN_DB_ID,
             mode,
         );
         Self {
@@ -6079,7 +6080,7 @@ fn passive_checkpoint_database(name: &str) -> TempDatabase {
 
 /// The tests start every checkpoint themselves, so a commit must not start one.
 fn connect_without_auto_checkpoint(db: &TempDatabase) -> Arc<Connection> {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.disable_mvcc_auto_checkpoint().unwrap();
     conn
 }
@@ -6139,7 +6140,7 @@ fn index_version_count(store: &Store, index: MVTableId) -> usize {
 
 #[test]
 fn attached_reader_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let db = MvccTestDbNoConn::new_with_random_db_with_opts(DatabaseOpts::new().with_attach(true));
     let aux_dir = tempfile::TempDir::new().unwrap();
@@ -6207,7 +6208,7 @@ fn attached_reader_does_not_pin_read_mark_until_checkpoint_gate_is_available() {
     );
 
     match read.step() {
-        Ok(StepResult::Busy) | Err(LimboError::Busy) => {}
+        Ok(StepResult::Busy) | Err(ZefirError::Busy) => {}
         other => panic!("attached reader should be Busy before pinning a read mark, got {other:?}"),
     }
     assert!(
@@ -6623,7 +6624,7 @@ fn insert_wide_table_like_batch(conn: &Arc<Connection>, start_row_number: i64, r
 
 #[test]
 fn update_survives_restart_when_prune_cannot_mark_its_key_again() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let _ = tracing_subscriber::fmt::try_init();
     let temp_dir = tempfile::TempDir::new().unwrap();
@@ -6640,14 +6641,14 @@ fn update_survives_restart_when_prune_cannot_mark_its_key_again() {
         let db = Database::open(
             io,
             &path,
-            turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+            zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
                 .db_opts(opts)
-                .allocators(turso_core::DatabaseAllocators {
-                    mv_store: turso_core::alloc::DynAllocator::new(OneShotFaultAlloc(
+                .allocators(zefirdb_core::DatabaseAllocators {
+                    mv_store: zefirdb_core::alloc::DynAllocator::new(OneShotFaultAlloc(
                         fault.clone(),
                     )),
-                    fts: turso_core::alloc::DynAllocator::default(),
-                    statement: turso_core::alloc::DynAllocator::default(),
+                    fts: zefirdb_core::alloc::DynAllocator::default(),
+                    statement: zefirdb_core::alloc::DynAllocator::default(),
                 }),
         )
         .unwrap();
@@ -6820,27 +6821,27 @@ struct OneShotAllocFault {
 #[derive(Clone, Debug)]
 struct OneShotFaultAlloc(Arc<OneShotAllocFault>);
 
-unsafe impl turso_core::alloc::ApiAllocator for OneShotFaultAlloc {
+unsafe impl zefirdb_core::alloc::ApiAllocator for OneShotFaultAlloc {
     fn allocate(
         &self,
-        layout: turso_core::alloc::Layout,
-    ) -> std::result::Result<std::ptr::NonNull<[u8]>, turso_core::alloc::AllocError> {
+        layout: zefirdb_core::alloc::Layout,
+    ) -> std::result::Result<std::ptr::NonNull<[u8]>, zefirdb_core::alloc::AllocError> {
         if self.0.armed.swap(false, Ordering::SeqCst) {
             self.0.fired.fetch_add(1, Ordering::SeqCst);
             *self.0.failed_allocation.lock() =
                 Some(std::backtrace::Backtrace::force_capture().to_string());
-            return Err(turso_core::alloc::AllocError);
+            return Err(zefirdb_core::alloc::AllocError);
         }
-        <turso_core::alloc::TursoAllocator as turso_core::alloc::ApiAllocator>::allocate(
-            &turso_core::alloc::TursoAllocator,
+        <zefirdb_core::alloc::ZefirAllocator as zefirdb_core::alloc::ApiAllocator>::allocate(
+            &zefirdb_core::alloc::ZefirAllocator,
             layout,
         )
     }
 
-    unsafe fn deallocate(&self, ptr: std::ptr::NonNull<u8>, layout: turso_core::alloc::Layout) {
+    unsafe fn deallocate(&self, ptr: std::ptr::NonNull<u8>, layout: zefirdb_core::alloc::Layout) {
         unsafe {
-            <turso_core::alloc::TursoAllocator as turso_core::alloc::ApiAllocator>::deallocate(
-                &turso_core::alloc::TursoAllocator,
+            <zefirdb_core::alloc::ZefirAllocator as zefirdb_core::alloc::ApiAllocator>::deallocate(
+                &zefirdb_core::alloc::ZefirAllocator,
                 ptr,
                 layout,
             )
@@ -6997,7 +6998,7 @@ fn journal_mode_wal_returns_busy_while_another_checkpoint_runs() {
 /// Busy. Then lets the auto-checkpoint finish and checks that the row is there. Returns the
 /// database and the second connection.
 fn run_while_auto_checkpoint_paused(sql: &str) -> (MvccTestDbNoConn, Arc<Connection>) {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let db = MvccTestDbNoConn::new_with_random_db_passive();
     let conn = db.connect();
@@ -7029,7 +7030,7 @@ fn run_while_auto_checkpoint_paused(sql: &str) -> (MvccTestDbNoConn, Arc<Connect
         .as_ref()
         .map(|store| store.get_logical_log_file().size().unwrap());
     assert!(
-        matches!(result, Err(LimboError::Busy)),
+        matches!(result, Err(ZefirError::Busy)),
         "contended `{sql}` must return Busy, got {result:?}, logical log size {log_size:?}"
     );
 

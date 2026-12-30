@@ -17,7 +17,7 @@ use sqltest::backends::DefaultDatabaseResolver;
 use sqltest::parser::ast::{DatabaseLocation, TestFile};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-use turso::{Builder, Connection};
+use zefirdb::{Builder, Connection};
 
 /// Product list for generating product data
 const PRODUCT_LIST: &[&str] = &[
@@ -976,8 +976,8 @@ async fn generate_strict_real_integer_serial_fixture(db_path: &Path) -> Result<(
     .await
 }
 
-/// Build a STRICT table with turso, then change the type of one value in the
-/// first row. Turso does not write these types through SQL, so the fixture
+/// Build a STRICT table with zefirdb, then change the type of one value in the
+/// first row. ZefirDB does not write these types through SQL, so the fixture
 /// changes the file directly.
 async fn generate_strict_fixture(
     db_path: &Path,

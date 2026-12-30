@@ -1,6 +1,6 @@
 # Connection benchmarks
 
-Run the following in `rusqlite` and `limbo` directories:
+Run the following in `rusqlite` and `zefirdb` directories:
 
 ```
 ./gen-databases

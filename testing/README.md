@@ -1,4 +1,4 @@
-# Turso Testing
+# ZefirDB Testing
 
 ## Testing Extensions
 When adding tests for extensions, please follow these guidelines:

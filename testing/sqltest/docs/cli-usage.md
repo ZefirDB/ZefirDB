@@ -31,7 +31,7 @@ sqltest run <PATHS>... [OPTIONS]
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
 | `--backend <NAME>` | | `rust` | Where the tests run: `rust`, `cli` or `js` (see [Backends](#backends)) |
-| `--binary <PATH>` | | `tursodb` | Path to the tursodb CLI binary |
+| `--binary <PATH>` | | `zefirdb` | Path to the zefirdb CLI binary |
 | `--fail-fast` | | | Stop at the first failed test or error |
 | `--filter <PATTERN>` | `-f` | | Filter tests by name (glob pattern) |
 | `--jobs <N>` | `-j` | CPU count | Maximum concurrent test jobs |
@@ -42,9 +42,9 @@ sqltest run <PATHS>... [OPTIONS]
 
 | Backend | Runs the tests on |
 |---------|-------------------|
-| `rust` | The Turso Rust bindings, in the runner process |
-| `cli` | A `tursodb` (or `sqlite3`) process that `--binary` names |
-| `js` | The Turso JavaScript bindings, in a Node.js process |
+| `rust` | The ZefirDB Rust bindings, in the runner process |
+| `cli` | A `zefirdb` (or `sqlite3`) process that `--binary` names |
+| `js` | The ZefirDB JavaScript bindings, in a Node.js process |
 
 #### Examples
 
@@ -59,7 +59,7 @@ sqltest run sqlite/conformance/sqlite-sqltests/select.sqltest
 sqltest run sqlite/conformance/sqlite-sqltests/select.sqltest sqlite/conformance/sqlite-sqltests/insert/
 
 # Custom binary path
-sqltest run sqlite/conformance/sqlite-sqltests/ --binary ./target/release/tursodb
+sqltest run sqlite/conformance/sqlite-sqltests/ --binary ./target/release/zefirdb
 
 # Filter by test name
 sqltest run sqlite/conformance/sqlite-sqltests/ -f "select-*"
@@ -176,7 +176,7 @@ The `--filter` option supports simple glob patterns:
 
 | Variable | Description |
 |----------|-------------|
-| `TURSO_TEST_BINARY` | Default path to tursodb binary (overridden by `--binary`) |
+| `ZEFIRDB_TEST_BINARY` | Default path to zefirdb binary (overridden by `--binary`) |
 | `NO_COLOR` | Disable colored output |
 
 ## CI Integration
@@ -187,7 +187,7 @@ The `--filter` option supports simple glob patterns:
 - name: Run SQL tests
   run: |
     sqltest run sqlite/conformance/sqlite-sqltests/ \
-      --binary ./target/release/tursodb \
+      --binary ./target/release/zefirdb \
       --output json \
       > test-results.json
 

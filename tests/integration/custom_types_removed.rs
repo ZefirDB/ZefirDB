@@ -1,16 +1,16 @@
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::dialect::Dialect;
-use turso_core::{
+use zefirdb_core::dialect::Dialect;
+use zefirdb_core::{
     ConnectOpts, Database, DatabaseOpts, MemoryIO, OpenFlags, PlatformIO, SessionRole, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 fn open(
     path: &str,
     opts: DatabaseOpts,
     dialect: Arc<dyn Dialect>,
-) -> turso_core::Result<Arc<Database>> {
+) -> zefirdb_core::Result<Arc<Database>> {
     let io: Arc<dyn IO> = if path == ":memory:" {
         Arc::new(MemoryIO::new())
     } else {
@@ -19,7 +19,7 @@ fn open(
     Database::open_file_with_flags(io, path, OpenFlags::default(), opts, None, dialect)
 }
 
-fn error_of(result: turso_core::Result<impl Sized>) -> String {
+fn error_of(result: zefirdb_core::Result<impl Sized>) -> String {
     result.err().expect("expected an error").to_string()
 }
 
@@ -72,7 +72,7 @@ fn the_statements_of_custom_types_are_syntax_errors() {
     }
 }
 
-/// A database with custom types from an older Turso is refused at open. Turso
+/// A database with custom types from an older ZefirDB is refused at open. ZefirDB
 /// 0.9.0-pre.10 wrote the fixtures: `array` has an `integer[]` column, and
 /// `created_type` has `CREATE TYPE mood AS ENUM ('sad', 'ok')`.
 #[test]
@@ -101,8 +101,9 @@ fn a_database_with_custom_types_is_refused() {
         );
         assert!(error.contains(expected_error), "{file}: {error}");
         assert!(
-            error
-                .contains("older version of Turso that supports custom types, and export the data"),
+            error.contains(
+                "older version of ZefirDB that supports custom types, and export the data"
+            ),
             "{file}: {error}"
         );
     }

@@ -8,7 +8,7 @@
 #
 # Here the inner EXISTS is false at the first firing (no d=1 row yet) and must
 # become true once row (2,1) is inserted. SQLite fires the trigger for rows 2
-# and 3; Turso used to fire for none because it cached the first firing's false.
+# and 3; ZefirDB used to fire for none because it cached the first firing's false.
 
 @cross-check-integrity
 test trigger-when-reevaluates-nested-exists-each-firing {
@@ -44,7 +44,7 @@ expect {
 
 # The trigger's body re-inserts a fixed key, so once the WHEN turns true the
 # second firing's INSERT collides with the existing row and aborts — matching
-# SQLite, which used to differ because Turso's WHEN never turned true.
+# SQLite, which used to differ because ZefirDB's WHEN never turned true.
 test trigger-when-turning-true-aborts-on-conflict {
     CREATE TABLE tt (pk INTEGER PRIMARY KEY, d INTEGER);
     CREATE TRIGGER trg AFTER INSERT ON tt FOR EACH ROW

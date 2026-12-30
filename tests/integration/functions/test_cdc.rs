@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use rusqlite::types::Value;
-use turso_core::types::ImmutableRecord;
-use turso_core::CDC_VERSION_CURRENT;
+use zefirdb_core::types::ImmutableRecord;
+use zefirdb_core::CDC_VERSION_CURRENT;
 
 use crate::assertions::{AssertColumn, Cell};
-use crate::common::{limbo_exec_rows, limbo_exec_rows_fallible, TempDatabase};
+use crate::common::{zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase};
 use asserting::prelude::*;
 
 fn replace_column_with_null(rows: Vec<Vec<Value>>, column: usize) -> Vec<Vec<Value>> {
@@ -69,9 +69,9 @@ fn v2_row(
     ]
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_internal_inserts_change_counters(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -101,16 +101,16 @@ fn test_cdc_internal_inserts_change_counters(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_simple_id(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (10, 10), (5, 1)")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -118,7 +118,7 @@ fn test_cdc_simple_id(db: TempDatabase) {
             vec![Value::Integer(10), Value::Integer(10)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -133,11 +133,11 @@ fn record<const N: usize>(values: [Value; N]) -> Vec<u8> {
     let values = values
         .into_iter()
         .map(|x| match x {
-            Value::Null => turso_core::Value::Null,
-            Value::Integer(x) => turso_core::Value::from_i64(x),
-            Value::Real(x) => turso_core::Value::from_f64(x),
-            Value::Text(x) => turso_core::Value::Text(turso_core::types::Text::new(x)),
-            Value::Blob(x) => turso_core::Value::Blob(x),
+            Value::Null => zefirdb_core::Value::Null,
+            Value::Integer(x) => zefirdb_core::Value::from_i64(x),
+            Value::Real(x) => zefirdb_core::Value::from_f64(x),
+            Value::Text(x) => zefirdb_core::Value::Text(zefirdb_core::types::Text::new(x)),
+            Value::Blob(x) => zefirdb_core::Value::Blob(x),
         })
         .collect::<Vec<_>>();
     ImmutableRecord::from_values(&values, values.len())
@@ -146,9 +146,9 @@ fn record<const N: usize>(values: [Value; N]) -> Vec<u8> {
         .to_vec()
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_simple_before(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('before')")
@@ -157,7 +157,7 @@ fn test_cdc_simple_before(db: TempDatabase) {
     conn.execute("UPDATE t SET y = 3 WHERE x = 1").unwrap();
     conn.execute("DELETE FROM t WHERE x = 3").unwrap();
     conn.execute("DELETE FROM t WHERE x = 1").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
 
     assert_eq!(
         rows,
@@ -196,9 +196,9 @@ fn test_cdc_simple_before(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_simple_after(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('after')")
@@ -207,7 +207,7 @@ fn test_cdc_simple_after(db: TempDatabase) {
     conn.execute("UPDATE t SET y = 3 WHERE x = 1").unwrap();
     conn.execute("DELETE FROM t WHERE x = 3").unwrap();
     conn.execute("DELETE FROM t WHERE x = 1").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
 
     assert_eq!(
         rows,
@@ -246,9 +246,9 @@ fn test_cdc_simple_after(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_simple_full(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -257,7 +257,7 @@ fn test_cdc_simple_full(db: TempDatabase) {
     conn.execute("UPDATE t SET y = 3 WHERE x = 1").unwrap();
     conn.execute("DELETE FROM t WHERE x = 3").unwrap();
     conn.execute("DELETE FROM t WHERE x = 1").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
 
     assert_eq!(
         rows,
@@ -315,9 +315,9 @@ fn test_cdc_simple_full(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_delete_all_keeps_one_record_per_deleted_row(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -327,7 +327,7 @@ fn test_cdc_delete_all_keeps_one_record_per_deleted_row(db: TempDatabase) {
     conn.execute("DELETE FROM t").unwrap();
 
     assert_eq!(
-        normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc")),
+        normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc")),
         vec![
             v2_row(
                 1,
@@ -367,9 +367,9 @@ fn test_cdc_delete_all_keeps_one_record_per_deleted_row(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_crud(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE \"T\" (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -381,7 +381,7 @@ fn test_cdc_crud(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 1)").unwrap();
     conn.execute("UPDATE t SET x = 2 WHERE x = 1").unwrap();
 
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -389,7 +389,7 @@ fn test_cdc_crud(db: TempDatabase) {
             vec![Value::Integer(5), Value::Integer(100)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -417,9 +417,9 @@ fn test_cdc_crud(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_failed_op(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -432,7 +432,7 @@ fn test_cdc_failed_op(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (6, 60), (7, 70)")
         .unwrap();
 
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -442,7 +442,7 @@ fn test_cdc_failed_op(db: TempDatabase) {
             vec![Value::Integer(7), Value::Integer(70)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -465,11 +465,11 @@ fn test_cdc_failed_op(db: TempDatabase) {
 #[test]
 fn test_cdc_insert_into_attached_table() {
     let db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_attach(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_attach(true))
         .build();
     let aux_dir = tempfile::TempDir::new().unwrap();
     let aux_path = aux_dir.path().join("aux.db");
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))
@@ -485,11 +485,11 @@ fn test_cdc_insert_into_attached_table() {
         ]
     };
     let commit = || vec![Value::Integer(2), Value::Null, Value::Null];
-    let cdc_rows = |conn: &Arc<turso_core::Connection>| {
-        limbo_exec_rows(conn, "SELECT change_type, table_name, id FROM turso_cdc")
+    let cdc_rows = |conn: &Arc<zefirdb_core::Connection>| {
+        zefirdb_exec_rows(conn, "SELECT change_type, table_name, id FROM zefirdb_cdc")
     };
     // Another connection sees only committed rows.
-    let other = db.connect_limbo();
+    let other = db.connect_zefirdb();
     assert_eq!(
         cdc_rows(&other),
         vec![
@@ -505,7 +505,7 @@ fn test_cdc_insert_into_attached_table() {
 
     conn.execute("INSERT INTO aux.t VALUES (2)").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT x FROM aux.t ORDER BY x"),
+        zefirdb_exec_rows(&conn, "SELECT x FROM aux.t ORDER BY x"),
         vec![vec![Value::Integer(1)], vec![Value::Integer(2)]]
     );
     assert_eq!(
@@ -528,9 +528,9 @@ fn test_cdc_insert_into_attached_table() {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_uncaptured_connection(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -539,7 +539,7 @@ fn test_cdc_uncaptured_connection(db: TempDatabase) {
         .execute("PRAGMA capture_data_changes_conn('id')")
         .unwrap();
     conn1.execute("INSERT INTO t VALUES (2, 20)").unwrap(); // captured
-    let conn2 = db.connect_limbo();
+    let conn2 = db.connect_zefirdb();
     conn2.execute("INSERT INTO t VALUES (3, 30)").unwrap();
     conn2
         .execute("PRAGMA capture_data_changes_conn('id')")
@@ -556,7 +556,7 @@ fn test_cdc_uncaptured_connection(db: TempDatabase) {
         .unwrap();
     conn1.execute("INSERT INTO t VALUES (7, 70)").unwrap();
 
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -569,7 +569,7 @@ fn test_cdc_uncaptured_connection(db: TempDatabase) {
             vec![Value::Integer(7), Value::Integer(70)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -584,9 +584,9 @@ fn test_cdc_uncaptured_connection(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_custom_table(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -595,7 +595,7 @@ fn test_cdc_custom_table(db: TempDatabase) {
         .unwrap();
     conn1.execute("INSERT INTO t VALUES (1, 10)").unwrap();
     conn1.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -603,7 +603,7 @@ fn test_cdc_custom_table(db: TempDatabase) {
             vec![Value::Integer(2), Value::Integer(20)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -615,9 +615,9 @@ fn test_cdc_custom_table(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_switch_custom_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id,cdc_a')")
@@ -626,15 +626,15 @@ fn test_cdc_switch_custom_table(db: TempDatabase) {
     conn.execute("PRAGMA capture_data_changes_conn('id,cdc_b')")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM cdc_a"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM cdc_a"));
     assert_eq!(rows, vec![v2_row(1, "t", 1, None, None, None), v2_commit()]);
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM cdc_b"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM cdc_b"));
     assert_eq!(rows, vec![v2_row(1, "t", 2, None, None, None), v2_commit()]);
     conn.execute("PRAGMA capture_data_changes_conn('id,CDC_B')")
         .unwrap();
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT table_name, version FROM turso_cdc_version ORDER BY table_name",
+        "SELECT table_name, version FROM zefirdb_cdc_version ORDER BY table_name",
     );
     assert_eq!(
         rows,
@@ -652,9 +652,9 @@ fn test_cdc_switch_custom_table(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_ignore_changes_in_cdc_table(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -663,7 +663,7 @@ fn test_cdc_ignore_changes_in_cdc_table(db: TempDatabase) {
         .unwrap();
     conn1.execute("INSERT INTO t VALUES (1, 10)").unwrap();
     conn1.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -674,7 +674,7 @@ fn test_cdc_ignore_changes_in_cdc_table(db: TempDatabase) {
     conn1
         .execute("DELETE FROM custom_cdc WHERE change_id < 2")
         .unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -687,18 +687,18 @@ fn test_cdc_ignore_changes_in_cdc_table(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_update_cdc_table_in_full_mode(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x)").unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1)").unwrap();
-    conn.execute("UPDATE turso_cdc SET table_name = 'u' WHERE change_type = 1")
+    conn.execute("UPDATE zefirdb_cdc SET table_name = 'u' WHERE change_type = 1")
         .unwrap();
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -709,9 +709,9 @@ fn test_cdc_update_cdc_table_in_full_mode(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_ignore_changes_in_temp_tables(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE m (x)").unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
@@ -734,9 +734,9 @@ fn test_cdc_ignore_changes_in_temp_tables(db: TempDatabase) {
     ] {
         conn.execute(sql).unwrap();
     }
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -748,9 +748,9 @@ fn test_cdc_ignore_changes_in_temp_tables(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_transaction(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -767,11 +767,11 @@ fn test_cdc_transaction(db: TempDatabase) {
     conn1.execute("DELETE FROM t WHERE x = 1").unwrap();
     conn1.execute("UPDATE q SET y = 200 WHERE x = 2").unwrap();
     conn1.execute("COMMIT").unwrap();
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(rows, vec![vec![Value::Integer(3), Value::Integer(30)],]);
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM q");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM q");
     assert_eq!(rows, vec![vec![Value::Integer(2), Value::Integer(200)],]);
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -787,9 +787,9 @@ fn test_cdc_transaction(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_ddl_in_explicit_transaction(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
         .unwrap();
     conn.execute("BEGIN").unwrap();
@@ -801,7 +801,7 @@ fn test_cdc_ddl_in_explicit_transaction(db: TempDatabase) {
         .unwrap();
     conn.execute("COMMIT").unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -816,10 +816,10 @@ fn test_cdc_ddl_in_explicit_transaction(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_independent_connections(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
-    let conn2 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
+    let conn2 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -831,7 +831,7 @@ fn test_cdc_independent_connections(db: TempDatabase) {
         .unwrap();
     conn1.execute("INSERT INTO t VALUES (1, 10)").unwrap();
     conn2.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -839,12 +839,12 @@ fn test_cdc_independent_connections(db: TempDatabase) {
             vec![Value::Integer(2), Value::Integer(20)]
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc1"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc1"));
     assert_eq!(
         rows,
         vec![v2_row(1, "t", 1, None, None, None), v2_commit(),]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc2"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc2"));
     assert_eq!(
         rows,
         vec![v2_row(1, "t", 2, None, None, None), v2_commit(),]
@@ -852,10 +852,10 @@ fn test_cdc_independent_connections(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_independent_connections_different_cdc_not_ignore(db: TempDatabase) {
-    let conn1 = db.connect_limbo();
-    let conn2 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
+    let conn2 = db.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
@@ -875,7 +875,7 @@ fn test_cdc_independent_connections_different_cdc_not_ignore(db: TempDatabase) {
     conn2
         .execute("DELETE FROM custom_cdc1 WHERE change_id < 2")
         .unwrap();
-    let rows = limbo_exec_rows(&conn1, "SELECT * FROM t");
+    let rows = zefirdb_exec_rows(&conn1, "SELECT * FROM t");
     assert_eq!(
         rows,
         vec![
@@ -885,7 +885,7 @@ fn test_cdc_independent_connections_different_cdc_not_ignore(db: TempDatabase) {
             vec![Value::Integer(4), Value::Integer(40)],
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn1, "SELECT * FROM custom_cdc1"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn1, "SELECT * FROM custom_cdc1"));
     assert_eq!(
         rows,
         vec![
@@ -899,7 +899,7 @@ fn test_cdc_independent_connections_different_cdc_not_ignore(db: TempDatabase) {
             v2_commit(),
         ]
     );
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn2, "SELECT * FROM custom_cdc2"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn2, "SELECT * FROM custom_cdc2"));
     assert_eq!(
         rows,
         vec![
@@ -916,24 +916,24 @@ fn test_cdc_independent_connections_different_cdc_not_ignore(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_table_columns(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER PRIMARY KEY, b, c UNIQUE)")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT table_columns_json_array('t')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_columns_json_array('t')");
     assert_eq!(
         rows,
         vec![vec![Value::Text(r#"["a","b","c"]"#.to_string())]]
     );
     conn.execute("ALTER TABLE t DROP COLUMN b").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT table_columns_json_array('t')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_columns_json_array('t')");
     assert_eq!(rows, vec![vec![Value::Text(r#"["a","c"]"#.to_string())]]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_bin_record(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let record = record([
         Value::Null,
         Value::Integer(1),
@@ -946,7 +946,7 @@ fn test_cdc_bin_record(db: TempDatabase) {
         record_hex.push_str(&format!("{byte:02X}"));
     }
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         &format!(r#"SELECT bin_record_json_object('["a","b","c","d"]', X'{record_hex}')"#),
     );
@@ -959,9 +959,9 @@ fn test_cdc_bin_record(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_schema_changes(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("CREATE TABLE t(x, y, z UNIQUE, q, PRIMARY KEY (x, y))")
@@ -971,9 +971,9 @@ fn test_cdc_schema_changes(db: TempDatabase) {
     conn.execute("CREATE INDEX q_abc ON q(a, b, c)").unwrap();
     conn.execute("DROP TABLE t").unwrap();
     conn.execute("DROP INDEX q_abc").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
 
-    // turso_cdc_version table + its auto-index + autoincrement backing table
+    // zefirdb_cdc_version table + its auto-index + autoincrement backing table
     // add 3 entries to sqlite_schema, shifting rowids and rootpages by +3
     // compared to before version tracking
     assert_eq!(
@@ -1084,18 +1084,18 @@ fn test_cdc_schema_changes(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_schema_changes_alter_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("CREATE TABLE t(x, y, z UNIQUE, q, PRIMARY KEY (x, y))")
         .unwrap();
     conn.execute("ALTER TABLE t DROP COLUMN q").unwrap();
     conn.execute("ALTER TABLE t ADD COLUMN t").unwrap();
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
 
-    // turso_cdc_version table + its auto-index + autoincrement backing table
+    // zefirdb_cdc_version table + its auto-index + autoincrement backing table
     // add 3 entries to sqlite_schema, shifting rowids and rootpages by +3
     assert_eq!(
         rows,
@@ -1192,32 +1192,32 @@ fn test_cdc_schema_changes_alter_table(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_table_created(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT table_name, version FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_name, version FROM zefirdb_cdc_version");
     assert_eq!(
         rows,
         vec![vec![
-            Value::Text("turso_cdc".to_string()),
+            Value::Text("zefirdb_cdc".to_string()),
             Value::Text(CDC_VERSION_CURRENT.to_string()),
         ]]
     );
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_version_custom_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id,my_cdc')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT table_name, version FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_name, version FROM zefirdb_cdc_version");
     assert_eq!(
         rows,
         vec![vec![
@@ -1227,25 +1227,25 @@ fn test_cdc_version_custom_table(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_not_created_when_exists(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
-    // First enable creates turso_cdc table and version entry
+    // First enable creates zefirdb_cdc table and version entry
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     // Disable CDC
     conn.execute("PRAGMA capture_data_changes_conn('off')")
         .unwrap();
-    // Re-enable CDC — turso_cdc table already exists, so no duplicate version row
+    // Re-enable CDC — zefirdb_cdc table already exists, so no duplicate version row
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT table_name, version FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_name, version FROM zefirdb_cdc_version");
     assert_eq!(
         rows,
         vec![vec![
-            Value::Text("turso_cdc".to_string()),
+            Value::Text("zefirdb_cdc".to_string()),
             Value::Text(CDC_VERSION_CURRENT.to_string()),
         ]]
     );
@@ -1253,33 +1253,35 @@ fn test_cdc_version_not_created_when_exists(db: TempDatabase) {
 
 /// Helper: set up a database with pre-existing v1 CDC table and version table,
 /// then enable CDC with the given mode and perform insert/update/delete operations.
-fn setup_backward_compat_v1(db: &TempDatabase, mode: &str) -> Arc<turso_core::Connection> {
-    let conn = db.connect_limbo();
+fn setup_backward_compat_v1(db: &TempDatabase, mode: &str) -> Arc<zefirdb_core::Connection> {
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
     // Simulate a database that already has the v1 CDC table and version table
     // (as if created by a previous version of the code)
     conn.execute(
-        "CREATE TABLE turso_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
+        "CREATE TABLE zefirdb_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
     ).unwrap();
     conn.execute(
-        "CREATE TABLE turso_cdc_version (table_name TEXT PRIMARY KEY, version TEXT NOT NULL)",
+        "CREATE TABLE zefirdb_cdc_version (table_name TEXT PRIMARY KEY, version TEXT NOT NULL)",
     )
     .unwrap();
-    conn.execute("INSERT INTO turso_cdc_version (table_name, version) VALUES ('turso_cdc', 'v1')")
-        .unwrap();
+    conn.execute(
+        "INSERT INTO zefirdb_cdc_version (table_name, version) VALUES ('zefirdb_cdc', 'v1')",
+    )
+    .unwrap();
 
     // Enable CDC — table already exists, InitCdcVersion reads version from table
     conn.execute(format!("PRAGMA capture_data_changes_conn('{mode}')"))
         .unwrap();
 
     // Verify version table is unchanged
-    let rows = limbo_exec_rows(&conn, "SELECT table_name, version FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_name, version FROM zefirdb_cdc_version");
     assert_eq!(
         rows,
         vec![vec![
-            Value::Text("turso_cdc".to_string()),
+            Value::Text("zefirdb_cdc".to_string()),
             Value::Text("v1".to_string()),
         ]]
     );
@@ -1293,10 +1295,10 @@ fn setup_backward_compat_v1(db: &TempDatabase, mode: &str) -> Arc<turso_core::Co
     conn
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_backward_compat_v1_id(db: TempDatabase) {
     let conn = setup_backward_compat_v1(&db, "id");
-    let rows = replace_column_with_null(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"), 1);
+    let rows = replace_column_with_null(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"), 1);
     assert_eq!(
         rows,
         vec![
@@ -1354,10 +1356,10 @@ fn test_cdc_version_backward_compat_v1_id(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_backward_compat_v1_before(db: TempDatabase) {
     let conn = setup_backward_compat_v1(&db, "before");
-    let rows = replace_column_with_null(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"), 1);
+    let rows = replace_column_with_null(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"), 1);
     assert_eq!(
         rows,
         vec![
@@ -1415,10 +1417,10 @@ fn test_cdc_version_backward_compat_v1_before(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_backward_compat_v1_after(db: TempDatabase) {
     let conn = setup_backward_compat_v1(&db, "after");
-    let rows = replace_column_with_null(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"), 1);
+    let rows = replace_column_with_null(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"), 1);
     assert_eq!(
         rows,
         vec![
@@ -1476,10 +1478,10 @@ fn test_cdc_version_backward_compat_v1_after(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_backward_compat_v1_full(db: TempDatabase) {
     let conn = setup_backward_compat_v1(&db, "full");
-    let rows = replace_column_with_null(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"), 1);
+    let rows = replace_column_with_null(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"), 1);
     assert_eq!(
         rows,
         vec![
@@ -1542,22 +1544,24 @@ fn test_cdc_version_backward_compat_v1_full(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_preserves_old_version(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
     // Simulate a database with a pre-existing CDC table at a fake old version
     conn.execute(
-        "CREATE TABLE turso_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
+        "CREATE TABLE zefirdb_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
     ).unwrap();
     conn.execute(
-        "CREATE TABLE turso_cdc_version (table_name TEXT PRIMARY KEY, version TEXT NOT NULL)",
+        "CREATE TABLE zefirdb_cdc_version (table_name TEXT PRIMARY KEY, version TEXT NOT NULL)",
     )
     .unwrap();
-    conn.execute("INSERT INTO turso_cdc_version (table_name, version) VALUES ('turso_cdc', 'v0')")
-        .unwrap();
+    conn.execute(
+        "INSERT INTO zefirdb_cdc_version (table_name, version) VALUES ('zefirdb_cdc', 'v0')",
+    )
+    .unwrap();
 
     // Enable CDC — should fail because "v0" is an unknown version
     let result = conn.execute("PRAGMA capture_data_changes_conn('full')");
@@ -1567,14 +1571,14 @@ fn test_cdc_version_preserves_old_version(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_pragma_get_returns_version(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
     // Before enabling CDC, PRAGMA GET should return "off" with null table and version
-    let rows = limbo_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
     assert_eq!(
         rows,
         vec![vec![
@@ -1589,12 +1593,12 @@ fn test_cdc_pragma_get_returns_version(db: TempDatabase) {
         .unwrap();
 
     // PRAGMA GET should return mode, table, and version
-    let rows = limbo_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
     assert_eq!(
         rows,
         vec![vec![
             Value::Text("full".to_string()),
-            Value::Text("turso_cdc".to_string()),
+            Value::Text("zefirdb_cdc".to_string()),
             Value::Text(CDC_VERSION_CURRENT.to_string()),
         ]]
     );
@@ -1602,7 +1606,7 @@ fn test_cdc_pragma_get_returns_version(db: TempDatabase) {
     // Disable CDC and verify it goes back to "off"
     conn.execute("PRAGMA capture_data_changes_conn('off')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA capture_data_changes_conn");
     assert_eq!(
         rows,
         vec![vec![
@@ -1613,9 +1617,9 @@ fn test_cdc_pragma_get_returns_version(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_pragma_idempotent(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
@@ -1625,7 +1629,7 @@ fn test_cdc_pragma_idempotent(db: TempDatabase) {
 
     // Insert a row — should produce CDC entries (INSERT + COMMIT = 2 rows in v2)
     conn.execute("INSERT INTO t VALUES (1, 10)").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     assert_eq!(rows, vec![vec![Value::Integer(2)]]);
 
     // Enable CDC again (idempotent — should not create extra CDC entries)
@@ -1633,35 +1637,35 @@ fn test_cdc_pragma_idempotent(db: TempDatabase) {
         .unwrap();
 
     // CDC count should not have changed (no self-capture)
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     assert_eq!(rows, vec![vec![Value::Integer(2)]]);
 
     // Switch mode — should also be idempotent (no DDL, just mode change)
     conn.execute("PRAGMA capture_data_changes_conn('id')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     assert_eq!(rows, vec![vec![Value::Integer(2)]]);
 
     // Verify mode actually changed
     let info = conn.get_capture_data_changes_info();
     let info = info.as_ref().expect("CDC should be enabled");
-    assert_eq!(info.mode, turso_core::CaptureDataChangesMode::Id);
+    assert_eq!(info.mode, zefirdb_core::CaptureDataChangesMode::Id);
 
     // Insert another row — should still capture (INSERT + COMMIT = 2 more rows)
     conn.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     assert_eq!(rows, vec![vec![Value::Integer(4)]]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_version_helper_defaults_to_v1(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
     // Simulate a pre-version-tracking database: CDC table exists but no version table
     conn.execute(
-        "CREATE TABLE turso_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
+        "CREATE TABLE zefirdb_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
     ).unwrap();
 
     // Enable CDC — InitCdcVersion will detect existing v1 table and set version to "v1"
@@ -1671,10 +1675,10 @@ fn test_cdc_version_helper_defaults_to_v1(db: TempDatabase) {
     // version() helper should return v1 since the pre-existing table has v1 schema
     let info = conn.get_capture_data_changes_info();
     let info = info.as_ref().expect("CDC should be enabled");
-    assert_eq!(info.cdc_version(), turso_core::CdcVersion::V1);
+    assert_eq!(info.cdc_version(), zefirdb_core::CdcVersion::V1);
 
     // Now test with None version directly via parse (simulates old code path)
-    let parsed = turso_core::CaptureDataChangesInfo::parse("full", None)
+    let parsed = zefirdb_core::CaptureDataChangesInfo::parse("full", None)
         .unwrap()
         .unwrap();
     // version field is None, but version() should return current version
@@ -1682,15 +1686,15 @@ fn test_cdc_version_helper_defaults_to_v1(db: TempDatabase) {
     assert_eq!(parsed.cdc_version(), CDC_VERSION_CURRENT);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_preexisting_v1_table_writes_v1_format(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
     // Simulate a pre-existing v1 CDC table (8 columns, no version table)
     conn.execute(
-        "CREATE TABLE turso_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
+        "CREATE TABLE zefirdb_cdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB)",
     ).unwrap();
 
     // Enable CDC — should detect v1 schema and use v1 format
@@ -1698,9 +1702,9 @@ fn test_cdc_preexisting_v1_table_writes_v1_format(db: TempDatabase) {
         .unwrap();
 
     // Version should be detected as v1
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT version FROM turso_cdc_version WHERE table_name = 'turso_cdc'",
+        "SELECT version FROM zefirdb_cdc_version WHERE table_name = 'zefirdb_cdc'",
     );
     assert_eq!(rows, vec![vec![Value::Text("v1".to_string())]]);
 
@@ -1709,7 +1713,7 @@ fn test_cdc_preexisting_v1_table_writes_v1_format(db: TempDatabase) {
         .unwrap();
 
     // Verify CDC rows are in correct v1 format (8 columns, no COMMIT records)
-    let rows = replace_column_with_null(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"), 1);
+    let rows = replace_column_with_null(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"), 1);
     assert_eq!(
         rows,
         vec![
@@ -1747,38 +1751,38 @@ fn test_cdc_preexisting_v1_table_writes_v1_format(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_drop_table_cleans_up_version(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
 
-    // Enable CDC — creates turso_cdc and turso_cdc_version tables
+    // Enable CDC — creates zefirdb_cdc and zefirdb_cdc_version tables
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
 
     // Verify version entry exists
-    let rows = limbo_exec_rows(&conn, "SELECT table_name, version FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_name, version FROM zefirdb_cdc_version");
     assert_eq!(
         rows,
         vec![vec![
-            Value::Text("turso_cdc".into()),
+            Value::Text("zefirdb_cdc".into()),
             Value::Text(CDC_VERSION_CURRENT.to_string())
         ]]
     );
 
     // Drop the CDC table
-    conn.execute("DROP TABLE turso_cdc").unwrap();
+    conn.execute("DROP TABLE zefirdb_cdc").unwrap();
 
     // Version entry should be cleaned up
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc_version");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc_version");
     assert_eq!(rows, vec![vec![Value::Integer(0)]]);
 
     // The cleanup must remove the primary-key index entry as well as the table row.
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT COUNT(*) FROM turso_cdc_version \
-         INDEXED BY sqlite_autoindex_turso_cdc_version_1",
+        "SELECT COUNT(*) FROM zefirdb_cdc_version \
+         INDEXED BY sqlite_autoindex_zefirdb_cdc_version_1",
     );
     assert_eq!(rows, vec![vec![Value::Integer(0)]]);
 }
@@ -1787,9 +1791,9 @@ fn test_cdc_drop_table_cleans_up_version(db: TempDatabase) {
 // CDC v2 specific tests
 // ============================================================================
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_txn_id_autocommit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -1799,7 +1803,7 @@ fn test_cdc_v2_txn_id_autocommit(db: TempDatabase) {
 
     // Each autocommit INSERT gets its own change_txn_id.
     // Records + COMMIT within the same statement share the same change_txn_id.
-    let rows = limbo_exec_rows(&conn, "SELECT change_txn_id, change_type FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT change_txn_id, change_type FROM zefirdb_cdc");
     // Statement 1: INSERT + COMMIT share same txn_id
     assert_eq!(rows[0][0], rows[1][0]); // INSERT and COMMIT same txn_id
     assert_eq!(rows[0][1], Value::Integer(1)); // INSERT
@@ -1812,9 +1816,9 @@ fn test_cdc_v2_txn_id_autocommit(db: TempDatabase) {
     assert_ne!(rows[0][0], rows[2][0]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_txn_id_explicit_transaction(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -1827,7 +1831,7 @@ fn test_cdc_v2_txn_id_explicit_transaction(db: TempDatabase) {
 
     // All records in explicit transaction share the same change_txn_id.
     // COMMIT record appears at the end.
-    let rows = limbo_exec_rows(&conn, "SELECT change_txn_id, change_type FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT change_txn_id, change_type FROM zefirdb_cdc");
     assert_eq!(rows.len(), 4); // 3 INSERTs + 1 COMMIT
     let txn_id = &rows[0][0];
     for row in &rows {
@@ -1839,9 +1843,9 @@ fn test_cdc_v2_txn_id_explicit_transaction(db: TempDatabase) {
     assert_eq!(rows[3][1], Value::Integer(2)); // COMMIT
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_commit_record_fields(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -1849,7 +1853,7 @@ fn test_cdc_v2_commit_record_fields(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 10)").unwrap();
 
     // Get the COMMIT record (last row)
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM turso_cdc WHERE change_type = 2");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc WHERE change_type = 2");
     assert_eq!(rows.len(), 1);
     let commit = &rows[0];
     // change_id is set (not null)
@@ -1871,9 +1875,9 @@ fn test_cdc_v2_commit_record_fields(db: TempDatabase) {
 // Note: is_autocommit() and conn_txn_id() are internal functions and cannot be
 // called from user SQL. They are tested indirectly through the CDC record tests.
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_txn_id_reset_after_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -1884,9 +1888,9 @@ fn test_cdc_v2_txn_id_reset_after_commit(db: TempDatabase) {
     // Second autocommit statement — should get a different txn_id
     conn.execute("INSERT INTO t VALUES (2, 20)").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_txn_id FROM turso_cdc WHERE change_type != 2",
+        "SELECT change_txn_id FROM zefirdb_cdc WHERE change_type != 2",
     );
     // Two INSERT records with different txn_ids (reset happened between statements)
     assert_eq!(rows.len(), 2);
@@ -1898,9 +1902,9 @@ fn test_cdc_v2_txn_id_reset_after_commit(db: TempDatabase) {
 /// transaction id, so that the next statement gets a new one. Each FAIL
 /// shape is tested: the statement's OR FAIL, RAISE(FAIL) in a trigger, and a
 /// constraint with ON CONFLICT FAIL.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_txn_id_reset_after_fail_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE, z NOT NULL ON CONFLICT FAIL)")
         .unwrap();
     conn.execute(
@@ -1921,10 +1925,10 @@ fn test_cdc_v2_txn_id_reset_after_fail_commit(db: TempDatabase) {
         conn.execute(format!("INSERT INTO t VALUES ({}, {0}, {0})", x + 10))
             .unwrap();
 
-        let rows = limbo_exec_rows(
+        let rows = zefirdb_exec_rows(
             &conn,
             &format!(
-                "SELECT id, change_txn_id FROM turso_cdc \
+                "SELECT id, change_txn_id FROM zefirdb_cdc \
                  WHERE change_type != 2 AND id IN ({x}, {})",
                 x + 10
             ),
@@ -1940,26 +1944,26 @@ fn test_cdc_v2_txn_id_reset_after_fail_commit(db: TempDatabase) {
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_mvcc_failed_insert_then_empty_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'").unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y UNIQUE)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 10)").unwrap();
-    limbo_exec_rows_fallible(&db, &conn, "INSERT INTO t VALUES (3, 30), (4, 30)")
+    zefirdb_exec_rows_fallible(&db, &conn, "INSERT INTO t VALUES (3, 30), (4, 30)")
         .expect_err("second row must violate the UNIQUE constraint");
 
-    let rows_before = limbo_exec_rows(&conn, "SELECT change_type FROM turso_cdc");
+    let rows_before = zefirdb_exec_rows(&conn, "SELECT change_type FROM zefirdb_cdc");
     conn.execute("BEGIN DEFERRED").unwrap();
     conn.execute("COMMIT").unwrap();
-    let rows_after_empty_commit = limbo_exec_rows(&conn, "SELECT change_type FROM turso_cdc");
+    let rows_after_empty_commit = zefirdb_exec_rows(&conn, "SELECT change_type FROM zefirdb_cdc");
     assert_eq!(rows_after_empty_commit, rows_before);
 
     conn.execute("INSERT INTO t VALUES (2, 20)").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT change_type FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT change_type FROM zefirdb_cdc");
     assert_eq!(
         &rows[rows.len() - 2..],
         &[vec![Value::Integer(1)], vec![Value::Integer(2)],]
@@ -1976,10 +1980,10 @@ fn test_cdc_mvcc_failed_insert_then_empty_commit(db: TempDatabase) {
 ///
 /// A committed no-change transaction followed by a rolled-back one must not panic, and
 /// no-change transactions must not emit CDC commit records (they stay read-only).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_no_change_commit_then_rollback(db: TempDatabase) {
-    let conn = db.connect_limbo();
-    conn.execute("PRAGMA capture_data_changes_conn('full,turso_cdc')")
+    let conn = db.connect_zefirdb();
+    conn.execute("PRAGMA capture_data_changes_conn('full,zefirdb_cdc')")
         .unwrap();
 
     // An explicit transaction that captures no changes, committed.
@@ -1994,14 +1998,14 @@ fn test_cdc_v2_no_change_commit_then_rollback(db: TempDatabase) {
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1)").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT x FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT x FROM t");
     assert_eq!(rows, vec![vec![Value::Integer(1)]]);
 
     // ...and the no-change BEGIN/COMMIT and BEGIN/ROLLBACK contributed no commit records:
     // the only ones come from the autocommit CREATE TABLE and INSERT above.
-    let commits = limbo_exec_rows(
+    let commits = zefirdb_exec_rows(
         &conn,
-        "SELECT change_txn_id FROM turso_cdc WHERE change_type = 2",
+        "SELECT change_txn_id FROM zefirdb_cdc WHERE change_type = 2",
     );
     assert_that!(commits)
         .named("commit records")
@@ -2010,9 +2014,9 @@ fn test_cdc_v2_no_change_commit_then_rollback(db: TempDatabase) {
         .does_not_contain(Cell::from(-1));
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_v2_schema_has_9_columns(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -2020,11 +2024,11 @@ fn test_cdc_v2_schema_has_9_columns(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 10)").unwrap();
 
     // v2 CDC table should have 9 columns
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM turso_cdc LIMIT 1");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc LIMIT 1");
     assert_eq!(rows[0].len(), 9);
 
     // Verify column names via table_columns_json_array
-    let rows = limbo_exec_rows(&conn, "SELECT table_columns_json_array('turso_cdc')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT table_columns_json_array('zefirdb_cdc')");
     assert_eq!(
         rows,
         vec![vec![Value::Text(
@@ -2035,16 +2039,16 @@ fn test_cdc_v2_schema_has_9_columns(db: TempDatabase) {
 }
 
 // TODO: cannot use mvcc because of indexes
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_no_internal_table_changes(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("CREATE TABLE t(x)").unwrap();
     conn.execute("CREATE INDEX t_idx ON t(x)").unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
-    // Only user DDL should appear — no records for turso_cdc, turso_cdc_version,
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
+    // Only user DDL should appear — no records for zefirdb_cdc, zefirdb_cdc_version,
     // sqlite_sequence, or their auto-indexes. Those are created before CDC is active.
     assert_eq!(
         rows,
@@ -2085,9 +2089,9 @@ fn test_cdc_no_internal_table_changes(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
-fn test_cdc_drop_turso_cdc(db: TempDatabase) {
-    let conn = db.connect_limbo();
+#[zefirdb_macros::test]
+fn test_cdc_drop_zefirdb_cdc(db: TempDatabase) {
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('id')")
@@ -2095,48 +2099,48 @@ fn test_cdc_drop_turso_cdc(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 10)").unwrap();
 
     // Verify CDC records exist (INSERT + COMMIT)
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM turso_cdc");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     assert_eq!(rows, vec![vec![Value::Integer(2)]]);
 
     // Drop the CDC table — should succeed
-    conn.execute("DROP TABLE turso_cdc").unwrap();
+    conn.execute("DROP TABLE zefirdb_cdc").unwrap();
 
-    // Verify turso_cdc is gone from sqlite_schema
-    let rows = limbo_exec_rows(
+    // Verify zefirdb_cdc is gone from sqlite_schema
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'turso_cdc'",
+        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'zefirdb_cdc'",
     );
     assert_eq!(rows, vec![vec![Value::Integer(0)]]);
 }
 
-#[turso_macros::test]
-fn test_cdc_drop_turso_cdc_version(db: TempDatabase) {
-    let conn = db.connect_limbo();
+#[zefirdb_macros::test]
+fn test_cdc_drop_zefirdb_cdc_version(db: TempDatabase) {
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
         .unwrap();
     conn.execute("CREATE TABLE t(x)").unwrap();
 
-    // Verify turso_cdc_version exists
-    let rows = limbo_exec_rows(
+    // Verify zefirdb_cdc_version exists
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'turso_cdc_version'",
+        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'zefirdb_cdc_version'",
     );
     assert_eq!(rows, vec![vec![Value::Integer(1)]]);
 
-    // Drop turso_cdc_version — should succeed
-    conn.execute("DROP TABLE turso_cdc_version").unwrap();
+    // Drop zefirdb_cdc_version — should succeed
+    conn.execute("DROP TABLE zefirdb_cdc_version").unwrap();
 
     // Verify it's gone from sqlite_schema
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'turso_cdc_version'",
+        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'zefirdb_cdc_version'",
     );
     assert_eq!(rows, vec![vec![Value::Integer(0)]]);
 }
 
 /// Count rows in the CDC table.
-fn cdc_row_count(conn: &std::sync::Arc<turso_core::Connection>) -> i64 {
-    let rows = limbo_exec_rows(conn, "SELECT COUNT(*) FROM turso_cdc");
+fn cdc_row_count(conn: &std::sync::Arc<zefirdb_core::Connection>) -> i64 {
+    let rows = zefirdb_exec_rows(conn, "SELECT COUNT(*) FROM zefirdb_cdc");
     match rows[0][0] {
         Value::Integer(n) => n,
         ref other => panic!("expected integer count, got {other:?}"),
@@ -2151,9 +2155,9 @@ fn cdc_row_count(conn: &std::sync::Arc<turso_core::Connection>) -> i64 {
 /// c04b2c209 (logical log v3 redesign); the engine then accepted the
 /// switch and silently stopped capturing while the capture pragma still
 /// reported active.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_journal_mode_change_rejected_while_capture_active(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -2166,11 +2170,11 @@ fn test_cdc_journal_mode_change_rejected_while_capture_active(db: TempDatabase) 
     );
 
     // Re-running the CURRENT mode is a no-op and must stay allowed under CDC.
-    let rows = limbo_exec_rows(&conn, "PRAGMA journal_mode = 'wal'");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA journal_mode = 'wal'");
     assert_eq!(rows, vec![vec![Value::Text("wal".to_string())]]);
 
     // An actual mode CHANGE must be rejected loudly.
-    let err = limbo_exec_rows_fallible(&db, &conn, "PRAGMA journal_mode = 'mvcc'")
+    let err = zefirdb_exec_rows_fallible(&db, &conn, "PRAGMA journal_mode = 'mvcc'")
         .expect_err("journal_mode change must be rejected while CDC capture is active");
     let msg = err.to_string();
     assert!(
@@ -2179,7 +2183,7 @@ fn test_cdc_journal_mode_change_rejected_while_capture_active(db: TempDatabase) 
     );
 
     // The mode did not change and capture still works after the rejection.
-    let rows = limbo_exec_rows(&conn, "PRAGMA journal_mode");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA journal_mode");
     assert_eq!(rows, vec![vec![Value::Text("wal".to_string())]]);
     conn.execute("INSERT INTO t VALUES (2, 'b')").unwrap();
     let captured_after = cdc_row_count(&conn);
@@ -2191,9 +2195,9 @@ fn test_cdc_journal_mode_change_rejected_while_capture_active(db: TempDatabase) 
 }
 
 /// The qualified spelling must hit the same guard.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_qualified_journal_mode_change_rejected(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("PRAGMA capture_data_changes_conn('full')")
@@ -2201,7 +2205,7 @@ fn test_cdc_qualified_journal_mode_change_rejected(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 'a')").unwrap();
     let captured_before = cdc_row_count(&conn);
 
-    let err = limbo_exec_rows_fallible(&db, &conn, "PRAGMA main.journal_mode = 'mvcc'")
+    let err = zefirdb_exec_rows_fallible(&db, &conn, "PRAGMA main.journal_mode = 'mvcc'")
         .expect_err("qualified journal_mode change must be rejected while CDC capture is active");
     assert!(
         err.to_string().contains("CDC"),
@@ -2213,15 +2217,15 @@ fn test_cdc_qualified_journal_mode_change_rejected(db: TempDatabase) {
 }
 
 /// Without CDC capture the mvcc switch must keep working.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_journal_mode_mvcc_switch_allowed_without_cdc(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "PRAGMA journal_mode = 'mvcc'");
+    let rows = zefirdb_exec_rows(&conn, "PRAGMA journal_mode = 'mvcc'");
     assert_eq!(rows, vec![vec![Value::Text("mvcc".to_string())]]);
     conn.execute("INSERT INTO t VALUES (1, 'a')").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT COUNT(*) FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT COUNT(*) FROM t");
     assert_eq!(rows, vec![vec![Value::Integer(1)]]);
 }
 
@@ -2229,9 +2233,9 @@ fn test_journal_mode_mvcc_switch_allowed_without_cdc(db: TempDatabase) {
 /// `before` image for `ON CONFLICT DO UPDATE` used to hold the NEW row instead
 /// of the OLD one, because it was read from the cursor after the UPSERT had
 /// already overwritten the row in place.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_in_place(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'old')").unwrap();
@@ -2241,7 +2245,7 @@ fn test_cdc_upsert_before_image_in_place(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 'new') ON CONFLICT(x) DO UPDATE SET y = excluded.y")
         .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2260,9 +2264,9 @@ fn test_cdc_upsert_before_image_in_place(db: TempDatabase) {
 
 /// Same repro as above, but with capture mode `before`: only the before image
 /// is recorded, and it must still be the OLD row.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_in_place_before_mode(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'old')").unwrap();
@@ -2272,7 +2276,7 @@ fn test_cdc_upsert_before_image_in_place_before_mode(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 'new') ON CONFLICT(x) DO UPDATE SET y = excluded.y")
         .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2299,9 +2303,9 @@ fn test_cdc_upsert_before_image_in_place_before_mode(db: TempDatabase) {
 /// MVCC, the trigger's nested UPDATE and the upsert's own UPDATE used to collide on the same
 /// CDC change id (see `test_cdc_trigger_after_insert_captures_trigger_row` for the cause), so
 /// only one of the two rows below survived.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_upsert_before_image_reflects_before_update_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y, z)")
         .unwrap();
     conn.execute(
@@ -2318,7 +2322,7 @@ fn test_cdc_upsert_before_image_reflects_before_update_trigger(db: TempDatabase)
     )
     .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2358,9 +2362,9 @@ fn test_cdc_upsert_before_image_reflects_before_update_trigger(db: TempDatabase)
 /// `ON CONFLICT DO UPDATE` that changes the rowid alias takes the DELETE+INSERT
 /// path. The DELETE's before image must be the OLD row (old rowid, old `y`),
 /// not a row read after the delete+insert already happened.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_rowid_change(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'old')").unwrap();
@@ -2372,7 +2376,7 @@ fn test_cdc_upsert_before_image_rowid_change(db: TempDatabase) {
     )
     .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2400,9 +2404,9 @@ fn test_cdc_upsert_before_image_rowid_change(db: TempDatabase) {
 /// An UPDATE that changes the rowid is recorded as a DELETE of the old rowid
 /// with the old row in `before`, then an INSERT of the new rowid with the new
 /// row in `after`. Each mode keeps only the images it captures.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_update_rowid_change(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (k INTEGER PRIMARY KEY, v)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'x')").unwrap();
@@ -2416,7 +2420,7 @@ fn test_cdc_update_rowid_change(db: TempDatabase) {
         conn.execute(format!("PRAGMA capture_data_changes_conn('{mode}')"))
             .unwrap();
         conn.execute("UPDATE t SET k = 44 WHERE k = 1").unwrap();
-        let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+        let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
         assert_eq!(
             rows,
             vec![
@@ -2428,7 +2432,7 @@ fn test_cdc_update_rowid_change(db: TempDatabase) {
         );
         conn.execute("PRAGMA capture_data_changes_conn('off')")
             .unwrap();
-        conn.execute("DROP TABLE turso_cdc").unwrap();
+        conn.execute("DROP TABLE zefirdb_cdc").unwrap();
         conn.execute("UPDATE t SET k = 1 WHERE k = 44").unwrap();
     }
 }
@@ -2436,9 +2440,9 @@ fn test_cdc_update_rowid_change(db: TempDatabase) {
 /// `UPDATE OR REPLACE` deletes the row whose UNIQUE value conflicts with the
 /// new row. That delete must be recorded before the UPDATE, as `INSERT OR
 /// REPLACE` does, so a consumer replaying the CDC table removes it too.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_update_or_replace_unique_conflict_records_delete(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, u TEXT UNIQUE)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'a'), (2, 'b')")
@@ -2450,12 +2454,12 @@ fn test_cdc_update_or_replace_unique_conflict_records_delete(db: TempDatabase) {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT * FROM t"),
+        zefirdb_exec_rows(&conn, "SELECT * FROM t"),
         vec![vec![Value::Integer(2), Value::Text("a".to_string())]]
     );
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name, id, before FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name, id, before FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2480,9 +2484,9 @@ fn test_cdc_update_or_replace_unique_conflict_records_delete(db: TempDatabase) {
 /// `UPDATE OR REPLACE` that moves a row onto an existing rowid deletes the
 /// row that had that rowid. That delete must be recorded before the moved
 /// row's DELETE+INSERT.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_update_or_replace_rowid_conflict_records_delete(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, u TEXT)")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (1, 'a'), (2, 'b')")
@@ -2494,12 +2498,12 @@ fn test_cdc_update_or_replace_rowid_conflict_records_delete(db: TempDatabase) {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT * FROM t"),
+        zefirdb_exec_rows(&conn, "SELECT * FROM t"),
         vec![vec![Value::Integer(1), Value::Text("b".to_string())]]
     );
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name, id FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name, id FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2522,9 +2526,9 @@ fn test_cdc_update_or_replace_rowid_conflict_records_delete(db: TempDatabase) {
             vec![Value::Integer(2), Value::Null, Value::Null],
         ]
     );
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT before FROM turso_cdc WHERE change_type = -1 ORDER BY change_id",
+        "SELECT before FROM zefirdb_cdc WHERE change_type = -1 ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2544,9 +2548,9 @@ fn test_cdc_update_or_replace_rowid_conflict_records_delete(db: TempDatabase) {
 /// A table with a virtual generated column: the upsert's before image must
 /// have the same shape as today's plain-UPDATE before image for that table
 /// (the virtual column `v` excluded, only stored columns `x`/`y` present).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_excludes_virtual_generated_column(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t (x INTEGER PRIMARY KEY, y, v GENERATED ALWAYS AS (y * 2) VIRTUAL)",
     )
@@ -2560,9 +2564,9 @@ fn test_cdc_upsert_before_image_excludes_virtual_generated_column(db: TempDataba
     // A plain UPDATE on the same, now-updated row, for comparison.
     conn.execute("UPDATE t SET y = 100 WHERE x = 1").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, before FROM turso_cdc WHERE change_type = 0 ORDER BY change_id",
+        "SELECT change_type, before FROM zefirdb_cdc WHERE change_type = 0 ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2582,9 +2586,9 @@ fn test_cdc_upsert_before_image_excludes_virtual_generated_column(db: TempDataba
 /// MVCC variant of the in-place repro, with the conflicting row still held
 /// in the in-memory MVCC version store (not checkpointed) when the upsert
 /// runs.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_in_place_mvcc(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'").unwrap();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -2595,7 +2599,7 @@ fn test_cdc_upsert_before_image_in_place_mvcc(db: TempDatabase) {
     conn.execute("INSERT INTO t VALUES (1, 'new') ON CONFLICT(x) DO UPDATE SET y = excluded.y")
         .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2613,9 +2617,9 @@ fn test_cdc_upsert_before_image_in_place_mvcc(db: TempDatabase) {
 }
 
 /// MVCC variant of the rowid-changing repro.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_upsert_before_image_rowid_change_mvcc(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'").unwrap();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -2628,7 +2632,7 @@ fn test_cdc_upsert_before_image_rowid_change_mvcc(db: TempDatabase) {
     )
     .unwrap();
 
-    let rows = normalize_cdc_v2_rows(limbo_exec_rows(&conn, "SELECT * FROM turso_cdc"));
+    let rows = normalize_cdc_v2_rows(zefirdb_exec_rows(&conn, "SELECT * FROM zefirdb_cdc"));
     assert_eq!(
         rows,
         vec![
@@ -2656,8 +2660,11 @@ fn test_cdc_upsert_before_image_rowid_change_mvcc(db: TempDatabase) {
 /// A trigger or FK action compiles as its own subprogram; it must never write its own CDC
 /// COMMIT record. Only the root statement writes the single COMMIT record for the whole
 /// statement, and it must be the last row (https://github.com/tursodatabase/turso/issues/10148).
-fn assert_single_trailing_commit(conn: &std::sync::Arc<turso_core::Connection>) {
-    let rows = limbo_exec_rows(conn, "SELECT change_type FROM turso_cdc ORDER BY change_id");
+fn assert_single_trailing_commit(conn: &std::sync::Arc<zefirdb_core::Connection>) {
+    let rows = zefirdb_exec_rows(
+        conn,
+        "SELECT change_type FROM zefirdb_cdc ORDER BY change_id",
+    );
     let commit_count = rows
         .iter()
         .filter(|row| row[0] == Value::Integer(2))
@@ -2673,9 +2680,9 @@ fn assert_single_trailing_commit(conn: &std::sync::Arc<turso_core::Connection>) 
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_trigger_after_insert_autocommit_single_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("CREATE TABLE audit(msg)").unwrap();
@@ -2691,9 +2698,9 @@ fn test_cdc_trigger_after_insert_autocommit_single_commit(db: TempDatabase) {
     assert_single_trailing_commit(&conn);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_fk_cascade_delete_autocommit_single_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -2711,10 +2718,10 @@ fn test_cdc_fk_cascade_delete_autocommit_single_commit(db: TempDatabase) {
     assert_single_trailing_commit(&conn);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_drop_table_with_foreign_keys_captures_deleted_rows(db: TempDatabase) {
     // GIVEN CDC on, and a parent row 1 that a CASCADE child row references
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -2731,9 +2738,9 @@ fn test_cdc_drop_table_with_foreign_keys_captures_deleted_rows(db: TempDatabase)
     conn.execute("DROP TABLE parent").unwrap();
 
     // THEN CDC records the deleted rows in write order, the schema row, and one COMMIT
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name, id FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name, id FROM zefirdb_cdc ORDER BY change_id",
     );
     let delete = |table: &str, id: i64| {
         vec![
@@ -2759,9 +2766,9 @@ fn test_cdc_drop_table_with_foreign_keys_captures_deleted_rows(db: TempDatabase)
 /// `cdc_cursor_id` is always `Some` here and the TEMP-root fallback path never runs. This
 /// passes with or without that fix; it only checks the single-commit invariant still holds
 /// for an explicit transaction.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_trigger_after_insert_explicit_transaction_single_commit_guard(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
     conn.execute("CREATE TABLE audit(msg)").unwrap();
@@ -2789,9 +2796,9 @@ fn test_cdc_trigger_after_insert_explicit_transaction_single_commit_guard(db: Te
 /// `NewRowid` path instead of the CDC table's AUTOINCREMENT sequence the root statement uses.
 /// See `test_cdc_trigger_after_insert_captures_trigger_row` for the single-row case and the
 /// underlying cause.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_trigger_temp_root_with_captured_write_single_commit(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE audit(msg)").unwrap();
     conn.execute("CREATE TEMP TABLE src(x)").unwrap();
     conn.execute(
@@ -2806,9 +2813,9 @@ fn test_cdc_trigger_temp_root_with_captured_write_single_commit(db: TempDatabase
     // one of them before the last row's own write.
     conn.execute("INSERT INTO src VALUES (1), (2)").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_type, table_name FROM turso_cdc ORDER BY change_id",
+        "SELECT change_type, table_name FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2824,9 +2831,9 @@ fn test_cdc_trigger_temp_root_with_captured_write_single_commit(db: TempDatabase
 /// Single-row variant of the above: a TEMP root statement whose trigger captures exactly one
 /// row on a main table. Regression test for
 /// https://github.com/tursodatabase/turso/issues/10154.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_trigger_temp_root_with_captured_write_single_row(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE audit(msg)").unwrap();
     conn.execute("CREATE TEMP TABLE src(x)").unwrap();
     conn.execute(
@@ -2838,9 +2845,9 @@ fn test_cdc_trigger_temp_root_with_captured_write_single_row(db: TempDatabase) {
 
     conn.execute("INSERT INTO src VALUES (1)").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_id, change_type, table_name FROM turso_cdc ORDER BY change_id",
+        "SELECT change_id, change_type, table_name FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2863,9 +2870,9 @@ fn test_cdc_trigger_temp_root_with_captured_write_single_row(db: TempDatabase) {
 /// MVCC flag and defaulted it to `false`. The trigger's audit row then landed on the same
 /// change id the root statement's own end-of-statement COMMIT record computed from the
 /// sequence, and the COMMIT's INSERT silently overwrote the audit row.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_trigger_after_insert_captures_trigger_row(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE audit(msg)").unwrap();
     conn.execute("CREATE TABLE t(x)").unwrap();
     conn.execute(
@@ -2877,9 +2884,9 @@ fn test_cdc_trigger_after_insert_captures_trigger_row(db: TempDatabase) {
 
     conn.execute("INSERT INTO t VALUES (1)").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_id, change_type, table_name FROM turso_cdc ORDER BY change_id",
+        "SELECT change_id, change_type, table_name FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2904,9 +2911,9 @@ fn test_cdc_trigger_after_insert_captures_trigger_row(db: TempDatabase) {
 /// ON DELETE CASCADE action subprogram instead of a trigger: `emit_fk_action_subprogram` built
 /// the cascade's `ProgramBuilder` the same way, without inheriting the parent's MVCC flag.
 /// Regression test for https://github.com/tursodatabase/turso/issues/10154.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_cdc_fk_cascade_delete_captures_child_row(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -2921,9 +2928,9 @@ fn test_cdc_fk_cascade_delete_captures_child_row(db: TempDatabase) {
 
     conn.execute("DELETE FROM parent WHERE id = 1").unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
-        "SELECT change_id, change_type, table_name, id FROM turso_cdc ORDER BY change_id",
+        "SELECT change_id, change_type, table_name, id FROM zefirdb_cdc ORDER BY change_id",
     );
     assert_eq!(
         rows,
@@ -2954,10 +2961,10 @@ fn test_cdc_fk_cascade_delete_captures_child_row(db: TempDatabase) {
 /// Non-COMMIT rows in `change_id` order, as (change_type, table_name, id). Each CDC row must
 /// appear in the order its write actually happened
 /// (https://github.com/tursodatabase/turso/issues/10149).
-fn cdc_change_order(conn: &std::sync::Arc<turso_core::Connection>) -> Vec<(i64, String, i64)> {
-    limbo_exec_rows(
+fn cdc_change_order(conn: &std::sync::Arc<zefirdb_core::Connection>) -> Vec<(i64, String, i64)> {
+    zefirdb_exec_rows(
         conn,
-        "SELECT change_type, table_name, id FROM turso_cdc WHERE change_type != 2 ORDER BY change_id",
+        "SELECT change_type, table_name, id FROM zefirdb_cdc WHERE change_type != 2 ORDER BY change_id",
     )
     .into_iter()
     .map(|row| {
@@ -2975,9 +2982,9 @@ fn cdc_change_order(conn: &std::sync::Arc<turso_core::Connection>) -> Vec<(i64, 
     .collect()
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_after_insert_trigger_follows_the_insert(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE audit(id INTEGER PRIMARY KEY, msg)")
@@ -2997,9 +3004,9 @@ fn test_cdc_order_after_insert_trigger_follows_the_insert(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_after_update_trigger_follows_the_update(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE audit(id INTEGER PRIMARY KEY, msg)")
@@ -3020,9 +3027,9 @@ fn test_cdc_order_after_update_trigger_follows_the_update(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_after_delete_trigger_follows_the_delete(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE audit(id INTEGER PRIMARY KEY, msg)")
@@ -3043,9 +3050,9 @@ fn test_cdc_order_after_delete_trigger_follows_the_delete(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_before_insert_trigger_precedes_the_insert(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE log(id INTEGER PRIMARY KEY, msg)")
@@ -3065,9 +3072,9 @@ fn test_cdc_order_before_insert_trigger_precedes_the_insert(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_before_update_trigger_precedes_the_update(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE log(id INTEGER PRIMARY KEY, msg)")
@@ -3088,9 +3095,9 @@ fn test_cdc_order_before_update_trigger_precedes_the_update(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_before_delete_trigger_precedes_the_delete(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE log(id INTEGER PRIMARY KEY, msg)")
@@ -3111,9 +3118,9 @@ fn test_cdc_order_before_delete_trigger_precedes_the_delete(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_fk_cascade_delete_parent_before_child(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -3134,9 +3141,9 @@ fn test_cdc_order_fk_cascade_delete_parent_before_child(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_fk_cascade_update_parent_before_child(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY, code TEXT UNIQUE)")
         .unwrap();
@@ -3158,9 +3165,9 @@ fn test_cdc_order_fk_cascade_update_parent_before_child(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cdc_order_upsert_do_update_fk_cascade_parent_before_child(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY, code TEXT UNIQUE)")
         .unwrap();
@@ -3185,9 +3192,9 @@ fn test_cdc_order_upsert_do_update_fk_cascade_parent_before_child(db: TempDataba
 }
 
 // TODO: cannot use mvcc, FK CASCADE writes are not captured by CDC under mvcc at all
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_order_update_rowid_change_fk_cascade_parent_before_child(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -3214,9 +3221,9 @@ fn test_cdc_order_update_rowid_change_fk_cascade_parent_before_child(db: TempDat
 }
 
 // TODO: cannot use mvcc, FK CASCADE writes are not captured by CDC under mvcc at all
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_cdc_order_upsert_do_update_rowid_change_fk_cascade_parent_before_child(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();

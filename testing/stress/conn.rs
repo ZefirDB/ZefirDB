@@ -1,14 +1,14 @@
 use crate::opts::TxMode;
 use crate::sql_logging::SqlLogger;
 use crate::ThreadRng;
-use turso::{Builder, Connection, IntoParams, Row, Rows};
-use turso_stress::sync::Arc;
-use turso_stress::sync::AsyncMutex as Mutex;
-use turso_stress::ThreadId;
+use zefirdb::{Builder, Connection, IntoParams, Row, Rows};
+use zefirdb_stress::sync::Arc;
+use zefirdb_stress::sync::AsyncMutex as Mutex;
+use zefirdb_stress::ThreadId;
 
 /// A wrapper around `Database` that simplifies dropping the db.
 pub(crate) struct StressDb {
-    db: Option<turso::Database>,
+    db: Option<zefirdb::Database>,
     db_file: String,
     vfs: Option<String>,
     sql_logger: Arc<SqlLogger>,
@@ -31,7 +31,7 @@ impl StressDb {
         }
     }
 
-    async fn get_or_init(&mut self) -> turso::Result<&turso::Database> {
+    async fn get_or_init(&mut self) -> zefirdb::Result<&zefirdb::Database> {
         if self.db.is_none() {
             let mut builder = Builder::new_local(&self.db_file).experimental_index_method(self.fts);
             if let Some(ref vfs) = self.vfs {
@@ -53,7 +53,7 @@ impl StressDb {
         this: &Arc<Mutex<Self>>,
         thread: ThreadId,
         busy_timeout: u64,
-    ) -> turso::Result<StressConn> {
+    ) -> zefirdb::Result<StressConn> {
         let conn = {
             let mut db = this.lock().await;
             let raw_conn = db.get_or_init().await?.connect()?;
@@ -85,7 +85,7 @@ impl StressConn {
         &self,
         sql: &str,
         params: impl IntoParams,
-    ) -> turso::connection::Result<u64> {
+    ) -> zefirdb::connection::Result<u64> {
         let result = self.conn.execute(sql, params).await;
         self.sql_logger.log_result(&self.thread, sql, &result);
         if let Err(error) = &result {
@@ -96,7 +96,7 @@ impl StressConn {
 
     /// Run a query and read all of its rows, so that errors hit while
     /// scanning are seen too.
-    pub(crate) async fn query_all(&self, sql: &str) -> turso::Result<()> {
+    pub(crate) async fn query_all(&self, sql: &str) -> zefirdb::Result<()> {
         let result = async {
             let mut rows = self.conn.query(sql, ()).await?;
             while rows.next().await?.is_some() {}
@@ -117,7 +117,7 @@ impl StressConn {
         &self,
         rng: &mut ThreadRng,
         tx_mode: TxMode,
-    ) -> turso::Result<()> {
+    ) -> zefirdb::Result<()> {
         let cache_size = rng.choose(&[10, 100, 1000, -2000]);
         self.pragma_update("cache_size", cache_size).await?;
         match tx_mode {
@@ -134,7 +134,7 @@ impl StressConn {
         Ok(())
     }
 
-    pub(crate) async fn rollback_if_open(&self) -> turso::Result<()> {
+    pub(crate) async fn rollback_if_open(&self) -> zefirdb::Result<()> {
         if !self.conn.is_autocommit()? {
             self.execute("ROLLBACK", ()).await?;
         }
@@ -145,14 +145,14 @@ impl StressConn {
         &self,
         pragma_name: &str,
         pragma_value: V,
-    ) -> turso::connection::Result<Vec<Row>> {
+    ) -> zefirdb::connection::Result<Vec<Row>> {
         self.conn.pragma_update(pragma_name, pragma_value).await
     }
 
     pub(crate) fn busy_timeout(
         &self,
         duration: std::time::Duration,
-    ) -> turso::connection::Result<()> {
+    ) -> zefirdb::connection::Result<()> {
         self.conn.busy_timeout(duration)
     }
 
@@ -160,23 +160,23 @@ impl StressConn {
         &self,
         sql: impl AsRef<str>,
         params: impl IntoParams,
-    ) -> turso::connection::Result<Rows> {
+    ) -> zefirdb::connection::Result<Rows> {
         self.conn.query(sql, params).await
     }
 }
 
 /// Fail the run on errors that only a broken engine returns. Busy, constraint,
 /// conflict and I/O errors are normal under this workload and pass through.
-pub(crate) fn assert_not_engine_bug(thread: &ThreadId, sql: &str, error: &turso::Error) {
+pub(crate) fn assert_not_engine_bug(thread: &ThreadId, sql: &str, error: &zefirdb::Error) {
     if is_engine_bug(error) {
-        turso_macros::turso_assert_unreachable!("statement failed with an engine bug error", { "thread": thread, "sql": sql, "error": error });
+        zefirdb_macros::zefirdb_assert_unreachable!("statement failed with an engine bug error", { "thread": thread, "sql": sql, "error": error });
     }
 }
 
-fn is_engine_bug(error: &turso::Error) -> bool {
+fn is_engine_bug(error: &zefirdb::Error) -> bool {
     match error {
-        turso::Error::Corrupt(_) | turso::Error::NotAdb(_) => true,
-        turso::Error::Error(message) => message.starts_with("Internal error:"),
+        zefirdb::Error::Corrupt(_) | zefirdb::Error::NotAdb(_) => true,
+        zefirdb::Error::Error(message) => message.starts_with("Internal error:"),
         _ => false,
     }
 }
@@ -187,29 +187,29 @@ mod tests {
 
     #[test]
     fn internal_and_corruption_errors_are_engine_bugs() {
-        assert!(is_engine_bug(&turso::Error::Error(
+        assert!(is_engine_bug(&zefirdb::Error::Error(
             "Internal error: page not loaded".into()
         )));
-        assert!(is_engine_bug(&turso::Error::Corrupt(
+        assert!(is_engine_bug(&zefirdb::Error::Corrupt(
             "Invalid page type: 0".into()
         )));
-        assert!(is_engine_bug(&turso::Error::NotAdb(
+        assert!(is_engine_bug(&zefirdb::Error::NotAdb(
             "file is not a database".into()
         )));
     }
 
     #[test]
     fn errors_the_workload_expects_are_not_engine_bugs() {
-        assert!(!is_engine_bug(&turso::Error::Busy(
+        assert!(!is_engine_bug(&zefirdb::Error::Busy(
             "database is locked".into()
         )));
-        assert!(!is_engine_bug(&turso::Error::Constraint(
+        assert!(!is_engine_bug(&zefirdb::Error::Constraint(
             "UNIQUE constraint failed".into()
         )));
-        assert!(!is_engine_bug(&turso::Error::Error(
+        assert!(!is_engine_bug(&zefirdb::Error::Error(
             "Write-write conflict".into()
         )));
-        assert!(!is_engine_bug(&turso::Error::Error(
+        assert!(!is_engine_bug(&zefirdb::Error::Error(
             "Transaction error: cannot start a transaction within a transaction".into()
         )));
     }

@@ -1,6 +1,6 @@
 # FTS search latency and throughput
 
-Two separate benchmarks compare SQLite FTS5/WAL, Turso/WAL, and Turso/MVCC.
+Two separate benchmarks compare SQLite FTS5/WAL, ZefirDB/WAL, and ZefirDB/MVCC.
 Both use the same deterministic document generator from `perf/memory/src/fts.rs`.
 Both are read-only during measurement, not ingestion or mixed read/write benchmarks.
 
@@ -56,8 +56,8 @@ There are no explicit transactions or concurrent writes in either benchmark.
 
 ## Engines, fixtures, and build configuration
 
-Every invocation runs `sqlite-wal,turso-wal,turso-mvcc` unless `--targets` selects a subset.
-SQLite has no Turso MVCC journal mode, so there is no `sqlite-mvcc` target.
+Every invocation runs `sqlite-wal,zefirdb-wal,zefirdb-mvcc` unless `--targets` selects a subset.
+SQLite has no ZefirDB MVCC journal mode, so there is no `sqlite-mvcc` target.
 The target order rotates after each repetition to reduce systematic order effects.
 The six cases are `rare`, `common`, `and`, `or`, `phrase`, and BM25-ranked top ten.
 
@@ -70,14 +70,14 @@ See [the shared workload documentation](../memory/README.md) for the corpus deta
 
 SQLite uses bundled SQLite through `rusqlite`, external-content FTS5, and the `unicode61` tokenizer.
 Both engines load documents in 500-row transactions, then build the full-text index outside measurement.
-SQLite returns matching FTS5 `rowid` values, equivalent to Turso document IDs.
-Ranked queries use each engine's BM25 implementation, ascending SQLite scores and descending Turso scores.
+SQLite returns matching FTS5 `rowid` values, equivalent to ZefirDB document IDs.
+Ranked queries use each engine's BM25 implementation, ascending SQLite scores and descending ZefirDB scores.
 Score magnitudes and tied result order can differ.
 
-Turso connections share a reopened database handle.
+ZefirDB connections share a reopened database handle.
 SQLite opens a separate connection to the same file for each worker, with default private page caches.
-For search latency, each connection has a dedicated OS thread and Turso uses a current-thread Tokio runtime there.
-For throughput, Turso uses one Tokio worker per connection and SQLite uses Tokio's blocking pool,
+For search latency, each connection has a dedicated OS thread and ZefirDB uses a current-thread Tokio runtime there.
+For throughput, ZefirDB uses one Tokio worker per connection and SQLite uses Tokio's blocking pool,
 limited to one blocking worker per connection; one-connection runs execute directly on the calling task.
 Each engine uses its default page cache, and no command clears the OS cache or requires privileged access.
 
@@ -105,13 +105,13 @@ uv run perf/fts/plot/plot-fts.py --sweep --relative /tmp/fts-latency-sweep/c*/re
 ```
 
 Figures use the existing SciencePlots serif style and Okabe-Ito palette, with PNG, PDF, and SVG output.
-SQLite is orange, Turso WAL is blue, and Turso MVCC uses stripes or hollow dashed markers.
+SQLite is orange, ZefirDB WAL is blue, and ZefirDB MVCC uses stripes or hollow dashed markers.
 The grouped-bar layout follows TPC-H.
 Connection sweeps use six panels, linear measurement axes starting at zero, and logarithmic connection axes.
 Each panel has a table of rounded values, with thousands separators for large numbers; CSV files retain full precision.
 Timing sweeps also produce `*-speedup` figures: 1× equals SQLite, 2× means faster, and 0.5× means slower.
-For latency, the ratio is SQLite's median run-level percentile divided by Turso's; for throughput, it is Turso's median divided by SQLite's.
-Relative whiskers transform the observed Turso range using the fixed SQLite median, not paired runs or confidence intervals.
+For latency, the ratio is SQLite's median run-level percentile divided by ZefirDB's; for throughput, it is ZefirDB's median divided by SQLite's.
+Relative whiskers transform the observed ZefirDB range using the fixed SQLite median, not paired runs or confidence intervals.
 Older CSV files containing only amortized wall time are not search-latency results and are rejected by this plotter.
 
 ## Peak query heap
@@ -127,7 +127,7 @@ python3 perf/memory/analyze-dhat.py /tmp/fts-heap/c4/wal-common-run1.dhat.json -
 ```
 
 This reuses `perf/memory`'s `fts-memory` binary with optimized `bench-profile` builds.
-It measures all six query cases under Turso WAL and MVCC, using a fresh process and fixture for each sample.
+It measures all six query cases under ZefirDB WAL and MVCC, using a fresh process and fixture for each sample.
 The default is three queries per connection and three repetitions at each connection count.
 Queries execute in synchronized batches, one query per connection, using one Tokio worker per connection.
 This does not include the latency runner's sample buffers or independent client loops.
@@ -165,10 +165,10 @@ Select the journal modes, query cases, and connection count you want to investig
 
 ```sh
 FLAMEGRAPH=1 bash perf/fts/scripts/run.sh /tmp/fts-cpu \
-  --benchmark throughput --targets turso-wal,turso-mvcc --cases common,ranked \
+  --benchmark throughput --targets zefirdb-wal,zefirdb-mvcc --cases common,ranked \
   --documents 10000 --connections 4 --seconds 30 --runs 1
 FLAMEGRAPH=1 bash perf/fts/scripts/run.sh /tmp/fts-search-cpu \
-  --benchmark search --targets turso-wal --cases common \
+  --benchmark search --targets zefirdb-wal --cases common \
   --documents 10000 --connections 8 --queries 10000 --runs 1
 ```
 

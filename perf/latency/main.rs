@@ -13,7 +13,7 @@
 //! this benchmark exists to measure.
 
 mod sqlite_engine;
-mod turso_engine;
+mod zefirdb_engine;
 
 use clap::{Parser, ValueEnum};
 use std::{
@@ -27,7 +27,7 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Engine {
     Sqlite,
-    Turso,
+    ZefirDB,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -67,8 +67,8 @@ enum CheckpointMode {
 }
 
 #[derive(Parser)]
-#[command(name = "turso-txn-latency")]
-#[command(about = "Write transaction latency benchmark for SQLite and Turso")]
+#[command(name = "zefirdb-txn-latency")]
+#[command(about = "Write transaction latency benchmark for SQLite and ZefirDB")]
 struct Args {
     #[arg(short = 'e', long = "engine")]
     engine: Engine,
@@ -146,7 +146,7 @@ struct Args {
     #[arg(
         short = 'm',
         long = "mode",
-        help = "Defaults to immediate for SQLite and concurrent for Turso"
+        help = "Defaults to immediate for SQLite and concurrent for ZefirDB"
     )]
     mode: Option<TxnMode>,
 
@@ -162,13 +162,13 @@ struct Args {
     #[arg(
         long = "checkpoint-mode",
         default_value = "passive",
-        help = "Turso MVCC auto-checkpoint mode in concurrent mode. SQLite ignores this"
+        help = "ZefirDB MVCC auto-checkpoint mode in concurrent mode. SQLite ignores this"
     )]
     checkpoint_mode: CheckpointMode,
 
     #[arg(
         long = "mvcc-checkpoint-threshold",
-        help = "Bytes of logical log between Turso MVCC auto-checkpoints (default 4120000). SQLite ignores this"
+        help = "Bytes of logical log between ZefirDB MVCC auto-checkpoints (default 4120000). SQLite ignores this"
     )]
     mvcc_checkpoint_threshold: Option<i64>,
 
@@ -184,7 +184,7 @@ struct Args {
 
     #[arg(
         long = "no-group-commit",
-        help = "Turn off Turso MVCC group commit, so every transaction writes and syncs the \
+        help = "Turn off ZefirDB MVCC group commit, so every transaction writes and syncs the \
                 logical log on its own. SQLite ignores this"
     )]
     no_group_commit: bool,
@@ -208,7 +208,7 @@ struct Args {
     #[arg(
         long = "io",
         default_value = DEFAULT_IO,
-        help = "Turso IO backend: io_uring (default on Linux) or syscall. SQLite ignores this"
+        help = "ZefirDB IO backend: io_uring (default on Linux) or syscall. SQLite ignores this"
     )]
     io: String,
 }
@@ -247,7 +247,7 @@ struct Config {
     duration: Duration,
     timeout: Duration,
     mode: TxnMode,
-    /// Turso IO backend name, as accepted by `turso::Builder::with_io`.
+    /// ZefirDB IO backend name, as accepted by `zefirdb::Builder::with_io`.
     io: String,
     checkpoint_mode: CheckpointMode,
     mvcc_checkpoint_threshold: Option<i64>,
@@ -415,7 +415,7 @@ fn main() {
 
     let mode = args.mode.unwrap_or(match args.engine {
         Engine::Sqlite => TxnMode::Immediate,
-        Engine::Turso => TxnMode::Concurrent,
+        Engine::ZefirDB => TxnMode::Concurrent,
     });
     assert!(
         args.engine != Engine::Sqlite || mode == TxnMode::Immediate,
@@ -445,7 +445,7 @@ fn main() {
 
     let engine_label = match args.engine {
         Engine::Sqlite => "sqlite",
-        Engine::Turso => "turso",
+        Engine::ZefirDB => "zefirdb",
     };
     let tag = format!("{engine_label}/{}", config.mode.label());
 
@@ -473,7 +473,7 @@ fn main() {
         let disk_before = DiskStats::for_path(&args.db_dir);
         let run = match args.engine {
             Engine::Sqlite => sqlite_engine::run(&config),
-            Engine::Turso => turso_engine::run(&config),
+            Engine::ZefirDB => zefirdb_engine::run(&config),
         };
         let cpu = CpuTime::now().zip(cpu_before).map(|(a, b)| a - b);
         let disk = DiskStats::for_path(&args.db_dir)

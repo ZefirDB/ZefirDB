@@ -1,9 +1,13 @@
-Turso
-=====
+ZefirDB
+=======
 
-Please visit our GitHub for more information:
+Copyright (c) 2026 iikno (Grupo iikno) and ZefirDB Contributors
 
-* https://github.com/tursodatabase/turso
+Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+
+ZefirDB is derived from Turso (https://github.com/tursodatabase/turso), upstream
+commit 747ca8e1070a703dcc189258d8da7cf7746a065f, distributed under the MIT
+License (see [LICENSE-MIT-TURSO](LICENSE-MIT-TURSO)).
 
 Dependencies
 ============
@@ -47,8 +51,7 @@ This project depends on ipnetwork, distributed by the ipnetwork project:
 
 This project depends on libm, distributed by the rust-lang project:
 
-* License: licenses/extensions/libm-apache-license.md (Apache License v2.0)
-* License: licenses/extensions/libm-mit-license.md (MIT License)
+* License: licenses/core/libm-mit-license.md (MIT License)
 * Homepage: https://github.com/rust-lang/libm
 
 This project depends on memchr, distributed by Andrew Gallant:
@@ -56,7 +59,7 @@ This project depends on memchr, distributed by Andrew Gallant:
 * License: licenses/core/memchr-mit-license.md (MIT License)
 * Homepage: https://github.com/BurntSushi/memchr
 
-This project includes a vendored copy of crossbeam-skiplist (in `core/skiplist`), distributed by the Crossbeam project developers:
+This project includes a vendored copy of crossbeam-skiplist (in `crates/zefirdb-core/skiplist`), distributed by the Crossbeam project developers:
 
 * License: licenses/core/crossbeam-skiplist-apache-license.md (Apache License v2.0)
 * License: licenses/core/crossbeam-skiplist-mit-license.md (MIT License)
@@ -116,7 +119,7 @@ The CLI and the differential fuzzer use comfy-table, distributed by its authors:
 * License: licenses/testing/comfy-table-mit-license.md (MIT License)
 * Homepage: https://github.com/nukesor/comfy-table
 
-The numeric type in core/numeric/decimal.rs and core/numeric/decimal/ is a
+The numeric type in crates/zefirdb-core/numeric/decimal.rs and crates/zefirdb-core/numeric/decimal/ is a
 port to Rust of parts of src/backend/utils/adt/numeric.c of PostgreSQL:
 
 * License: licenses/postgres-license.md (PostgreSQL License)

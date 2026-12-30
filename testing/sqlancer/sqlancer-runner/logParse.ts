@@ -284,20 +284,20 @@ function extractNextMatch(lines: string[], startIndex: number, pattern: RegExp):
 
 /** Extract reproduction SQL from SQLancer log directory. */
 function extractReproductionSql(logDir: string): string | undefined {
-	// SQLancer writes logs to logs/limbo/database*-cur.log
+	// SQLancer writes logs to logs/zefirdb/database*-cur.log
 	// Try to read the most recent log file
 	try {
 		const fs = require('fs');
 		const path = require('path');
 
-		const limboLogDir = path.join(logDir, 'limbo');
-		if (!fs.existsSync(limboLogDir)) {
+		const zefirdbLogDir = path.join(logDir, 'zefirdb');
+		if (!fs.existsSync(zefirdbLogDir)) {
 			return undefined;
 		}
 
-		const files = fs.readdirSync(limboLogDir)
+		const files = fs.readdirSync(zefirdbLogDir)
 			.filter((f: string) => f.endsWith('-cur.log'))
-			.map((f: string) => path.join(limboLogDir, f));
+			.map((f: string) => path.join(zefirdbLogDir, f));
 
 		if (files.length === 0) {
 			return undefined;

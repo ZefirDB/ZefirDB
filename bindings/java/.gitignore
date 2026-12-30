@@ -39,7 +39,7 @@ bin/
 ### Mac OS ###
 .DS_Store
 
-### turso builds ###
+### zefirdb builds ###
 libs
 temp
 

@@ -3,10 +3,10 @@
 use divan::{black_box, black_box_drop, AllocProfiler};
 use mimalloc::MiMalloc;
 use rustc_hash::FxBuildHasher;
-use turso_benches::Bencher;
-use turso_core::alloc::{
-    self, TryClone, TursoBinaryHeapExt, TursoFromIterator, TursoHashMapExt, TursoHashSetExt,
-    TursoIteratorExt, TursoTryWithCapacityExt, TursoVecDequeExt, TursoVecExt,
+use zefirdb_benches::Bencher;
+use zefirdb_core::alloc::{
+    self, TryClone, ZefirBinaryHeapExt, ZefirFromIterator, ZefirHashMapExt, ZefirHashSetExt,
+    ZefirIteratorExt, ZefirTryWithCapacityExt, ZefirVecDequeExt, ZefirVecExt,
 };
 
 #[global_allocator]
@@ -31,7 +31,7 @@ struct NonCopyValue {
     payload: [usize; 4],
 }
 
-impl turso_core::alloc::TryClone for NonCopyValue {
+impl zefirdb_core::alloc::TryClone for NonCopyValue {
     type Error = std::convert::Infallible;
 
     #[inline(always)]
@@ -54,7 +54,7 @@ impl NonCopyValue {
     }
 }
 
-fn copy_values_turso(len: usize) -> alloc::Vec<usize> {
+fn copy_values_zefirdb(len: usize) -> alloc::Vec<usize> {
     (0..len).try_collect().unwrap()
 }
 
@@ -62,7 +62,7 @@ fn copy_values_std(len: usize) -> std::vec::Vec<usize> {
     (0..len).collect()
 }
 
-fn non_copy_values_turso(len: usize) -> alloc::Vec<NonCopyValue> {
+fn non_copy_values_zefirdb(len: usize) -> alloc::Vec<NonCopyValue> {
     (0..len).map(NonCopyValue::new).try_collect().unwrap()
 }
 
@@ -78,8 +78,8 @@ struct FallibleValue {
     inner: alloc::Vec<usize>,
 }
 
-impl turso_core::alloc::TryClone for FallibleValue {
-    type Error = turso_core::alloc::TryReserveError;
+impl zefirdb_core::alloc::TryClone for FallibleValue {
+    type Error = zefirdb_core::alloc::TryReserveError;
 
     fn try_clone(&self) -> Result<Self, Self::Error> {
         Ok(Self {
@@ -88,7 +88,7 @@ impl turso_core::alloc::TryClone for FallibleValue {
     }
 }
 
-fn fallible_values_turso(len: usize) -> alloc::Vec<FallibleValue> {
+fn fallible_values_zefirdb(len: usize) -> alloc::Vec<FallibleValue> {
     (0..len)
         .map(|id| FallibleValue {
             inner: (id..id + 4).try_collect().unwrap(),
@@ -97,7 +97,7 @@ fn fallible_values_turso(len: usize) -> alloc::Vec<FallibleValue> {
         .unwrap()
 }
 
-fn string_values_turso(len: usize) -> alloc::Vec<alloc::String> {
+fn string_values_zefirdb(len: usize) -> alloc::Vec<alloc::String> {
     (0..len)
         .map(|id| format!("value-{id:08}"))
         .try_collect()
@@ -133,11 +133,11 @@ where
     }
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_push_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_push_zefirdb(bencher: Bencher, len: usize) {
     bencher
         .with_inputs(|| {
-            <alloc::Vec<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len).unwrap()
+            <alloc::Vec<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len).unwrap()
         })
         .bench_local_values(|mut values| {
             for value in 0..len {
@@ -147,7 +147,7 @@ fn vec_push_turso(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_push_std(bencher: Bencher, len: usize) {
     bencher
         .with_inputs(|| std::vec::Vec::with_capacity(len))
@@ -159,8 +159,8 @@ fn vec_push_std(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(black_box)
@@ -170,7 +170,7 @@ fn vec_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len).map(black_box).collect::<std::vec::Vec<_>>();
@@ -179,8 +179,8 @@ fn vec_collect_std(bencher: Bencher, len: usize) {
 }
 
 #[cfg(nightly)]
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_result_collect_trusted_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_result_collect_trusted_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| Ok::<_, alloc::TryReserveError>(black_box(value)))
@@ -192,8 +192,8 @@ fn vec_result_collect_trusted_turso(bencher: Bencher, len: usize) {
 }
 
 #[cfg(nightly)]
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_result_collect_map_while_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_result_collect_map_while_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| Ok::<_, alloc::TryReserveError>(black_box(value)))
@@ -204,17 +204,17 @@ fn vec_result_collect_map_while_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::Vec<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len).unwrap();
-        TursoFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
+            <alloc::Vec<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len).unwrap();
+        ZefirFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::vec::Vec::with_capacity(len);
@@ -223,7 +223,7 @@ fn vec_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_clone_std(bencher: Bencher, len: usize) {
     #[expect(clippy::redundant_clone)]
     bencher
@@ -231,26 +231,26 @@ fn vec_clone_std(bencher: Bencher, len: usize) {
         .bench_local_values(|values| black_box(values).clone());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_clone_zefirdb(bencher: Bencher, len: usize) {
     #[expect(clippy::redundant_clone)]
     bencher
-        .with_inputs(|| copy_values_turso(len))
+        .with_inputs(|| copy_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).clone());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_try_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_try_clone_zefirdb(bencher: Bencher, len: usize) {
     bencher
-        .with_inputs(|| copy_values_turso(len))
+        .with_inputs(|| copy_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).try_clone().unwrap());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_push_back_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_push_back_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::VecDeque<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::VecDeque<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
         for value in 0..len {
             values.try_push_back(black_box(value)).unwrap();
@@ -259,7 +259,7 @@ fn vec_deque_push_back_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_push_back_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::VecDeque::with_capacity(len);
@@ -270,8 +270,8 @@ fn vec_deque_push_back_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(black_box)
@@ -281,7 +281,7 @@ fn vec_deque_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -291,18 +291,18 @@ fn vec_deque_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::VecDeque<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::VecDeque<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
+        ZefirFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::VecDeque::with_capacity(len);
@@ -311,11 +311,11 @@ fn vec_deque_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_push_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_push_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::BinaryHeap<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::BinaryHeap<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
         for value in 0..len {
             values.try_push(black_box(value)).unwrap();
@@ -324,7 +324,7 @@ fn binary_heap_push_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_push_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::BinaryHeap::with_capacity(len);
@@ -335,8 +335,8 @@ fn binary_heap_push_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(black_box)
@@ -346,7 +346,7 @@ fn binary_heap_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -356,18 +356,18 @@ fn binary_heap_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::BinaryHeap<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::BinaryHeap<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
+        ZefirFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::BinaryHeap::with_capacity(len);
@@ -376,22 +376,22 @@ fn binary_heap_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_insert_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_insert_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashSet<usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashSet<usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
         for value in 0..len {
-            TursoHashSetExt::try_insert(&mut values, black_box(value)).unwrap();
+            ZefirHashSetExt::try_insert(&mut values, black_box(value)).unwrap();
         }
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_insert_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashSet::with_capacity_and_hasher(len, FxBuildHasher);
@@ -402,8 +402,8 @@ fn hash_set_insert_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(black_box)
@@ -413,7 +413,7 @@ fn hash_set_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -423,20 +423,20 @@ fn hash_set_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashSet<usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashSet<usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
+        ZefirFromIterator::try_extend(&mut values, (0..len).map(black_box)).unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashSet::with_capacity_and_hasher(len, FxBuildHasher);
@@ -445,23 +445,23 @@ fn hash_set_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_insert_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_insert_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashMap<usize, usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashMap<usize, usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
         for value in 0..len {
-            TursoHashMapExt::try_insert(&mut values, black_box(value), black_box(value)).unwrap();
+            ZefirHashMapExt::try_insert(&mut values, black_box(value), black_box(value)).unwrap();
         }
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| (black_box(value), black_box(value)))
@@ -471,7 +471,7 @@ fn hash_map_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -481,15 +481,15 @@ fn hash_map_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashMap<usize, usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashMap<usize, usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| (black_box(value), black_box(value))),
         )
@@ -498,7 +498,7 @@ fn hash_map_extend_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashMap::with_capacity_and_hasher(len, FxBuildHasher);
@@ -507,7 +507,7 @@ fn hash_map_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_insert_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashMap::with_capacity_and_hasher(len, FxBuildHasher);
@@ -518,7 +518,7 @@ fn hash_map_insert_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box)).collect::<std::vec::Vec<_>>();
@@ -526,8 +526,8 @@ fn vec_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_collect_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
             .try_collect::<alloc::Vec<_>>()
@@ -537,8 +537,8 @@ fn vec_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
 }
 
 #[cfg(nightly)]
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_collect_unknown_upper_global_turso_traits(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_collect_unknown_upper_global_zefirdb_traits(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
             .try_collect_in::<alloc::Vec<_, alloc::Global>, _>(alloc::Global)
@@ -547,7 +547,7 @@ fn vec_collect_unknown_upper_global_turso_traits(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::vec::Vec::with_capacity(len);
@@ -556,29 +556,29 @@ fn vec_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_extend_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::Vec<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len).unwrap();
-        TursoFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
+            <alloc::Vec<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len).unwrap();
+        ZefirFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
             .unwrap();
         black_box(values)
     });
 }
 
 #[cfg(nightly)]
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_extend_unknown_upper_global_turso_traits(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_extend_unknown_upper_global_zefirdb_traits(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = alloc::Vec::with_capacity_in(len, alloc::Global);
-        TursoFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
+        ZefirFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
             .unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values =
@@ -587,8 +587,8 @@ fn vec_deque_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_collect_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
             .try_collect::<alloc::VecDeque<_>>()
@@ -597,7 +597,7 @@ fn vec_deque_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::VecDeque::with_capacity(len);
@@ -606,19 +606,19 @@ fn vec_deque_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_extend_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::VecDeque<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::VecDeque<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
+        ZefirFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
             .unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
@@ -627,8 +627,8 @@ fn binary_heap_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_collect_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
             .try_collect::<alloc::BinaryHeap<_>>()
@@ -637,7 +637,7 @@ fn binary_heap_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::BinaryHeap::with_capacity(len);
@@ -646,19 +646,19 @@ fn binary_heap_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_extend_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::BinaryHeap<usize> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::BinaryHeap<usize> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
+        ZefirFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
             .unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
@@ -667,8 +667,8 @@ fn hash_set_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_collect_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = LowerBoundOnly::new((0..len).map(black_box))
             .try_collect::<alloc::HashSet<_, FxBuildHasher>>()
@@ -677,7 +677,7 @@ fn hash_set_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashSet::with_capacity_and_hasher(len, FxBuildHasher);
@@ -686,21 +686,21 @@ fn hash_set_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_extend_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashSet<usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashSet<usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
+        ZefirFromIterator::try_extend(&mut values, LowerBoundOnly::new((0..len).map(black_box)))
             .unwrap();
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values =
@@ -710,8 +710,8 @@ fn hash_map_collect_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_collect_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values =
             LowerBoundOnly::new((0..len).map(|value| (black_box(value), black_box(value))))
@@ -721,7 +721,7 @@ fn hash_map_collect_unknown_upper_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashMap::with_capacity_and_hasher(len, FxBuildHasher);
@@ -732,15 +732,15 @@ fn hash_map_extend_unknown_upper_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_extend_unknown_upper_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashMap<usize, usize, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashMap<usize, usize, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             LowerBoundOnly::new((0..len).map(|value| (black_box(value), black_box(value)))),
         )
@@ -749,7 +749,7 @@ fn hash_map_extend_unknown_upper_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_non_copy_push_std(bencher: Bencher, len: usize) {
     bencher
         .with_inputs(|| std::vec::Vec::with_capacity(len))
@@ -761,11 +761,11 @@ fn vec_non_copy_push_std(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_non_copy_push_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_non_copy_push_zefirdb(bencher: Bencher, len: usize) {
     bencher
         .with_inputs(|| {
-            <alloc::Vec<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::Vec<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap()
         })
         .bench_local_values(|mut values| {
@@ -778,7 +778,7 @@ fn vec_non_copy_push_turso(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_non_copy_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -788,8 +788,8 @@ fn vec_non_copy_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_non_copy_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_non_copy_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| black_box(NonCopyValue::new(value)))
@@ -799,7 +799,7 @@ fn vec_non_copy_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_non_copy_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::vec::Vec::with_capacity(len);
@@ -808,13 +808,13 @@ fn vec_non_copy_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_non_copy_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_non_copy_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::Vec<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::Vec<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| black_box(NonCopyValue::new(value))),
         )
@@ -823,7 +823,7 @@ fn vec_non_copy_extend_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_non_copy_clone_std(bencher: Bencher, len: usize) {
     bencher
         .with_inputs(|| non_copy_values_std(len))
@@ -835,10 +835,10 @@ fn vec_non_copy_clone_std(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_non_copy_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_non_copy_clone_zefirdb(bencher: Bencher, len: usize) {
     bencher
-        .with_inputs(|| non_copy_values_turso(len))
+        .with_inputs(|| non_copy_values_zefirdb(len))
         .bench_local_values(|values| {
             let values = black_box(values);
             let cloned = values.clone();
@@ -847,44 +847,44 @@ fn vec_non_copy_clone_turso(bencher: Bencher, len: usize) {
         });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_non_copy_try_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_non_copy_try_clone_zefirdb(bencher: Bencher, len: usize) {
     bencher
-        .with_inputs(|| non_copy_values_turso(len))
+        .with_inputs(|| non_copy_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).try_clone().unwrap());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_string_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_string_clone_zefirdb(bencher: Bencher, len: usize) {
     #[expect(clippy::redundant_clone)]
     bencher
-        .with_inputs(|| string_values_turso(len))
+        .with_inputs(|| string_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).clone());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_string_try_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_string_try_clone_zefirdb(bencher: Bencher, len: usize) {
     bencher
-        .with_inputs(|| string_values_turso(len))
+        .with_inputs(|| string_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).try_clone().unwrap());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_fallible_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_fallible_clone_zefirdb(bencher: Bencher, len: usize) {
     #[expect(clippy::redundant_clone)]
     bencher
-        .with_inputs(|| fallible_values_turso(len))
+        .with_inputs(|| fallible_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).clone());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_fallible_try_clone_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_fallible_try_clone_zefirdb(bencher: Bencher, len: usize) {
     bencher
-        .with_inputs(|| fallible_values_turso(len))
+        .with_inputs(|| fallible_values_zefirdb(len))
         .bench_local_values(|values| black_box(values).try_clone().unwrap());
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_non_copy_push_back_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::VecDeque::with_capacity(len);
@@ -895,11 +895,11 @@ fn vec_deque_non_copy_push_back_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_non_copy_push_back_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_non_copy_push_back_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::VecDeque<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::VecDeque<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
         for value in 0..len {
             values
@@ -910,7 +910,7 @@ fn vec_deque_non_copy_push_back_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_non_copy_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -920,8 +920,8 @@ fn vec_deque_non_copy_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_non_copy_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_non_copy_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| black_box(NonCopyValue::new(value)))
@@ -931,7 +931,7 @@ fn vec_deque_non_copy_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn vec_deque_non_copy_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::VecDeque::with_capacity(len);
@@ -940,13 +940,13 @@ fn vec_deque_non_copy_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn vec_deque_non_copy_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn vec_deque_non_copy_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::VecDeque<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(len)
+            <alloc::VecDeque<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(len)
                 .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| black_box(NonCopyValue::new(value))),
         )
@@ -955,7 +955,7 @@ fn vec_deque_non_copy_extend_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_non_copy_push_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::BinaryHeap::with_capacity(len);
@@ -966,11 +966,11 @@ fn binary_heap_non_copy_push_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_non_copy_push_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_non_copy_push_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::BinaryHeap<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::BinaryHeap<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
@@ -983,7 +983,7 @@ fn binary_heap_non_copy_push_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_non_copy_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -993,8 +993,8 @@ fn binary_heap_non_copy_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_non_copy_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_non_copy_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| black_box(NonCopyValue::new(value)))
@@ -1004,7 +1004,7 @@ fn binary_heap_non_copy_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn binary_heap_non_copy_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::BinaryHeap::with_capacity(len);
@@ -1013,15 +1013,15 @@ fn binary_heap_non_copy_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn binary_heap_non_copy_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn binary_heap_non_copy_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::BinaryHeap<NonCopyValue> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::BinaryHeap<NonCopyValue> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| black_box(NonCopyValue::new(value))),
         )
@@ -1030,7 +1030,7 @@ fn binary_heap_non_copy_extend_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_non_copy_insert_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashSet::with_capacity_and_hasher(len, FxBuildHasher);
@@ -1041,22 +1041,22 @@ fn hash_set_non_copy_insert_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_non_copy_insert_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_non_copy_insert_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashSet<NonCopyValue, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashSet<NonCopyValue, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
         for value in 0..len {
-            TursoHashSetExt::try_insert(&mut values, black_box(NonCopyValue::new(value))).unwrap();
+            ZefirHashSetExt::try_insert(&mut values, black_box(NonCopyValue::new(value))).unwrap();
         }
         black_box(values)
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_non_copy_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -1066,8 +1066,8 @@ fn hash_set_non_copy_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_non_copy_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_non_copy_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| black_box(NonCopyValue::new(value)))
@@ -1077,7 +1077,7 @@ fn hash_set_non_copy_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_set_non_copy_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashSet::with_capacity_and_hasher(len, FxBuildHasher);
@@ -1086,15 +1086,15 @@ fn hash_set_non_copy_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_set_non_copy_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_set_non_copy_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashSet<NonCopyValue, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashSet<NonCopyValue, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| black_box(NonCopyValue::new(value))),
         )
@@ -1103,7 +1103,7 @@ fn hash_set_non_copy_extend_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_non_copy_insert_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashMap::with_capacity_and_hasher(len, FxBuildHasher);
@@ -1117,16 +1117,16 @@ fn hash_map_non_copy_insert_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_non_copy_insert_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_non_copy_insert_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashMap<NonCopyValue, NonCopyValue, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashMap<NonCopyValue, NonCopyValue, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
         for value in 0..len {
-            TursoHashMapExt::try_insert(
+            ZefirHashMapExt::try_insert(
                 &mut values,
                 black_box(NonCopyValue::new(value)),
                 black_box(NonCopyValue::new(value.wrapping_mul(3))),
@@ -1137,7 +1137,7 @@ fn hash_map_non_copy_insert_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_non_copy_collect_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
@@ -1152,8 +1152,8 @@ fn hash_map_non_copy_collect_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_non_copy_collect_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_non_copy_collect_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let values = (0..len)
             .map(|value| {
@@ -1168,7 +1168,7 @@ fn hash_map_non_copy_collect_turso(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
 fn hash_map_non_copy_extend_std(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values = std::collections::HashMap::with_capacity_and_hasher(len, FxBuildHasher);
@@ -1182,15 +1182,15 @@ fn hash_map_non_copy_extend_std(bencher: Bencher, len: usize) {
     });
 }
 
-#[turso_macros::divan_bench(args = [64, 1_024, 16_384])]
-fn hash_map_non_copy_extend_turso(bencher: Bencher, len: usize) {
+#[zefirdb_macros::divan_bench(args = [64, 1_024, 16_384])]
+fn hash_map_non_copy_extend_zefirdb(bencher: Bencher, len: usize) {
     bencher.bench_local(|| {
         let mut values =
-            <alloc::HashMap<NonCopyValue, NonCopyValue, FxBuildHasher> as TursoTryWithCapacityExt>::try_with_capacity_ext(
+            <alloc::HashMap<NonCopyValue, NonCopyValue, FxBuildHasher> as ZefirTryWithCapacityExt>::try_with_capacity_ext(
                 len,
             )
             .unwrap();
-        TursoFromIterator::try_extend(
+        ZefirFromIterator::try_extend(
             &mut values,
             (0..len).map(|value| {
                 (

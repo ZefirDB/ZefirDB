@@ -23,7 +23,7 @@ convert() {
   # Determine depth: files in subdirs need ../ prefix for top-level pages
   local depth=""
   case "$in" in
-    statements/*|functions/*|cli/*) depth="../" ;;
+    statements/*|functions/*|crates/zefirdb-cli/*) depth="../" ;;
   esac
   sed -E \
     -e 's/^<Info>$/> **Note**/g' \
@@ -44,7 +44,7 @@ done
 for f in functions/*.mdx; do
   convert "$f" "src/${f%.mdx}.md"
 done
-for f in cli/*.mdx; do
+for f in crates/zefirdb-cli/*.mdx; do
   convert "$f" "src/${f%.mdx}.md"
 done
 
@@ -54,9 +54,9 @@ cat > src/SUMMARY.md << 'EOF'
 
 # CLI
 
-- [Getting Started](cli/getting-started.md)
-- [Command-Line Options](cli/command-line-options.md)
-- [Shell Commands](cli/shell-commands.md)
+- [Getting Started](crates/zefirdb-cli/getting-started.md)
+- [Command-Line Options](crates/zefirdb-cli/command-line-options.md)
+- [Shell Commands](crates/zefirdb-cli/shell-commands.md)
 
 # SQL Language
 

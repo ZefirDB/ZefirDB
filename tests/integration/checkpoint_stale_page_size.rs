@@ -1,11 +1,11 @@
-use turso_core::CheckpointMode;
+use zefirdb_core::CheckpointMode;
 
 use crate::common::TempDatabase;
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_checkpoint_uses_database_page_size(db: TempDatabase) {
-    let stale = db.connect_limbo();
-    let writer = db.connect_limbo();
+    let stale = db.connect_zefirdb();
+    let writer = db.connect_zefirdb();
 
     stale.execute("PRAGMA page_size=1024").unwrap();
     writer.execute("CREATE TABLE t(x)").unwrap();
@@ -22,10 +22,10 @@ fn test_checkpoint_uses_database_page_size(db: TempDatabase) {
     assert_sqlite_reads(&db, 1024);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_checkpoint_from_connection_with_default_page_size(db: TempDatabase) {
-    let stale = db.connect_limbo();
-    let writer = db.connect_limbo();
+    let stale = db.connect_zefirdb();
+    let writer = db.connect_zefirdb();
 
     writer.execute("PRAGMA page_size=1024").unwrap();
     writer.execute("CREATE TABLE t(x)").unwrap();

@@ -6,7 +6,7 @@ sidebarTitle: SELECT
 
 # SELECT
 
-Retrieves rows from one or more tables. SELECT is the primary way to read data in Turso and supports filtering, joining, aggregation, sorting, subqueries, and set operations.
+Retrieves rows from one or more tables. SELECT is the primary way to read data in ZefirDB and supports filtering, joining, aggregation, sorting, subqueries, and set operations.
 
 ## Syntax
 
@@ -245,7 +245,7 @@ With SQLite syntax a comma is one more join operator, so the `ON`, `USING` or `N
 
 ### LATERAL Joins
 
-**Turso Extension**: SQLite does not support `LATERAL`.
+**ZefirDB Extension**: SQLite does not support `LATERAL`.
 
 A subquery in the FROM clause cannot normally read columns of the other tables in the FROM clause. With the `LATERAL` keyword, the subquery can read columns of every table that comes before it.
 
@@ -328,7 +328,7 @@ Text values are compared with the collation of their result column. A column wit
 
 ### DISTINCT ON
 
-`DISTINCT ON (expression [, ...])` returns one row for each distinct value of the listed expressions: the first row of each group in ORDER BY order. It is a Turso extension that follows PostgreSQL.
+`DISTINCT ON (expression [, ...])` returns one row for each distinct value of the listed expressions: the first row of each group in ORDER BY order. It is a ZefirDB extension that follows PostgreSQL.
 
 ```sql
 -- The highest-paid employee of each department
@@ -503,7 +503,7 @@ GROUP BY ac.name;
 A CTE can read every CTE of the same WITH clause, also one that comes later.
 
 <Info>
-CTEs in Turso are SELECT-only. Recursive CTEs (`WITH RECURSIVE`) are in beta. The MATERIALIZED/NOT MATERIALIZED hints are not supported.
+CTEs in ZefirDB are SELECT-only. Recursive CTEs (`WITH RECURSIVE`) are in beta. The MATERIALIZED/NOT MATERIALIZED hints are not supported.
 </Info>
 
 ## Window Functions
@@ -548,7 +548,7 @@ function_name() OVER (
 Standard aggregate functions (`SUM`, `AVG`, `COUNT`, `MIN`, `MAX`, `TOTAL`, `GROUP_CONCAT`) can all be used as window functions.
 
 <Info>
-Turso implements the SQLite window function feature set: the default frame (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) plus custom `ROWS`, `RANGE`, and `GROUPS` frames with the `EXCLUDE` clause; the ranking functions `row_number()`, `rank()`, `dense_rank()`, `percent_rank()`, `cume_dist()`, and `ntile()`; the value functions `first_value()`, `last_value()`, and `nth_value()`; the navigational functions `lag()` and `lead()`; and the `FILTER (WHERE ...)` clause. See [Window Functions](/docs/sql-reference/functions/window) for details.
+ZefirDB implements the SQLite window function feature set: the default frame (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) plus custom `ROWS`, `RANGE`, and `GROUPS` frames with the `EXCLUDE` clause; the ranking functions `row_number()`, `rank()`, `dense_rank()`, `percent_rank()`, `cume_dist()`, and `ntile()`; the value functions `first_value()`, `last_value()`, and `nth_value()`; the navigational functions `lag()` and `lead()`; and the `FILTER (WHERE ...)` clause. See [Window Functions](/docs/sql-reference/functions/window) for details.
 </Info>
 
 ## Set Operations

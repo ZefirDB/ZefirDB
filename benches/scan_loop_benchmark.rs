@@ -5,7 +5,7 @@
 //! per-instruction dispatch and cursor-advance overhead with no decode
 //! work. `SELECT * FROM t` adds column decoding on top.
 //!
-//! Run:  cargo bench -p turso_core --bench scan_loop_benchmark
+//! Run:  cargo bench -p zefirdb-core --bench scan_loop_benchmark
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{black_box, criterion_group, criterion_main, Criterion};
@@ -15,10 +15,10 @@ use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, PlatformIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -93,7 +93,7 @@ fn drive_stmt_to_completion(db: &Database, stmt: &mut Statement) -> usize {
     rows
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_scan_loop(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("scan_loop");
     group.sample_size(30);

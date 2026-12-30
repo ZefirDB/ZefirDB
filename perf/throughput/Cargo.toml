@@ -8,7 +8,7 @@ name = "txn-throughput"
 path = "main.rs"
 
 [dependencies]
-turso = { workspace = true }
+zefirdb = { workspace = true }
 rusqlite = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, default-features = true, features = ["full"] }

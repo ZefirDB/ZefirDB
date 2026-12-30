@@ -122,7 +122,7 @@ fn expand_delegatable(attr: TokenStream, item: TokenStream) -> syn::Result<Token
         #[macro_export]
         macro_rules! #macro_name {
             ($($input:tt)*) => {
-                ::turso_macros::__delegate_impl! {
+                ::zefirdb_macros::__delegate_impl! {
                     methods { #(#methods)* }
                     cannot { #(#cannot)* }
                     $($input)*

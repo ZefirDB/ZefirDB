@@ -17,20 +17,20 @@ pub(crate) type TextRows = Vec<Vec<Option<String>>>;
 /// differ, or `None` when they match. The foreign keys of a table are
 /// compared as a set: the engines may number them differently, and the
 /// numbers are not part of a foreign key.
-pub(crate) fn foreign_key_mismatch(turso: &Schema, sqlite: &Schema) -> Option<String> {
-    for turso_table in &turso.tables {
+pub(crate) fn foreign_key_mismatch(zefirdb: &Schema, sqlite: &Schema) -> Option<String> {
+    for zefirdb_table in &zefirdb.tables {
         let Some(sqlite_table) =
-            sqlite.table_in_database(&turso_table.name, turso_table.database.as_deref())
+            sqlite.table_in_database(&zefirdb_table.name, zefirdb_table.database.as_deref())
         else {
             continue;
         };
-        let turso_keys: HashSet<&ForeignKey> = turso_table.foreign_keys.iter().collect();
+        let zefirdb_keys: HashSet<&ForeignKey> = zefirdb_table.foreign_keys.iter().collect();
         let sqlite_keys: HashSet<&ForeignKey> = sqlite_table.foreign_keys.iter().collect();
-        if turso_keys != sqlite_keys {
+        if zefirdb_keys != sqlite_keys {
             return Some(format!(
-                "Foreign key mismatch in table '{}': Turso has {:?}, SQLite has {:?}",
-                turso_table.qualified_name(),
-                turso_table.foreign_keys,
+                "Foreign key mismatch in table '{}': ZefirDB has {:?}, SQLite has {:?}",
+                zefirdb_table.qualified_name(),
+                zefirdb_table.foreign_keys,
                 sqlite_table.foreign_keys
             ));
         }
@@ -51,9 +51,9 @@ pub(crate) enum Keys {
 pub struct SchemaIntrospector;
 
 impl SchemaIntrospector {
-    /// Introspect schema from a Turso connection.
-    pub fn from_turso(conn: &Arc<turso_core::Connection>) -> Result<Schema> {
-        Self::populate_turso_schema(conn, SchemaBuilder::new(), None, Keys::Read)
+    /// Introspect schema from a ZefirDB connection.
+    pub fn from_zefirdb(conn: &Arc<zefirdb_core::Connection>) -> Result<Schema> {
+        Self::populate_zefirdb_schema(conn, SchemaBuilder::new(), None, Keys::Read)
             .map(SchemaBuilder::build)
     }
 
@@ -64,10 +64,10 @@ impl SchemaIntrospector {
     }
 
     /// Get table names and their stored CREATE TABLE statements from a
-    /// Turso connection. If `db_name` is Some, queries that attached
+    /// ZefirDB connection. If `db_name` is Some, queries that attached
     /// database; otherwise queries `sqlite_master`.
-    fn get_table_info_turso(
-        conn: &Arc<turso_core::Connection>,
+    fn get_table_info_zefirdb(
+        conn: &Arc<zefirdb_core::Connection>,
         db_name: Option<&str>,
     ) -> Result<Vec<(String, Option<String>)>> {
         let mut tables = Vec::new();
@@ -76,7 +76,7 @@ impl SchemaIntrospector {
             None => String::new(),
         };
         let query = format!(
-            "SELECT name, sql FROM {prefix}sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__turso_internal_%' ORDER BY name"
+            "SELECT name, sql FROM {prefix}sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__zefirdb_internal_%' ORDER BY name"
         );
         let mut rows = conn
             .query(&query)
@@ -84,9 +84,9 @@ impl SchemaIntrospector {
             .context("Expected rows from query")?;
 
         rows.run_with_row_callback(|row| {
-            if let turso_core::Value::Text(name) = row.get_value(0) {
+            if let zefirdb_core::Value::Text(name) = row.get_value(0) {
                 let sql = match row.get_value(1) {
-                    turso_core::Value::Text(sql) => Some(sql.as_str().to_string()),
+                    zefirdb_core::Value::Text(sql) => Some(sql.as_str().to_string()),
                     _ => None,
                 };
                 tables.push((name.as_str().to_string(), sql));
@@ -110,7 +110,7 @@ impl SchemaIntrospector {
             None => String::new(),
         };
         let query = format!(
-            "SELECT name, sql FROM {prefix}sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__turso_internal_%' ORDER BY name"
+            "SELECT name, sql FROM {prefix}sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__zefirdb_internal_%' ORDER BY name"
         );
         let mut stmt = conn
             .prepare(&query)
@@ -125,8 +125,8 @@ impl SchemaIntrospector {
         Ok(tables)
     }
 
-    fn get_triggers_turso(
-        conn: &Arc<turso_core::Connection>,
+    fn get_triggers_zefirdb(
+        conn: &Arc<zefirdb_core::Connection>,
         db_name: Option<&str>,
     ) -> Result<Vec<Trigger>> {
         let prefix = db_name.map_or_else(String::new, |db| format!("{db}."));
@@ -141,9 +141,9 @@ impl SchemaIntrospector {
 
         rows.run_with_row_callback(|row| {
             let (
-                turso_core::Value::Text(name),
-                turso_core::Value::Text(table_name),
-                turso_core::Value::Text(sql),
+                zefirdb_core::Value::Text(name),
+                zefirdb_core::Value::Text(table_name),
+                zefirdb_core::Value::Text(sql),
             ) = (row.get_value(0), row.get_value(1), row.get_value(2))
             else {
                 return Ok(());
@@ -202,20 +202,20 @@ impl SchemaIntrospector {
         }
     }
 
-    /// Introspect schema from a Turso connection, including attached databases.
-    pub(crate) fn from_turso_with_attached(
-        conn: &Arc<turso_core::Connection>,
+    /// Introspect schema from a ZefirDB connection, including attached databases.
+    pub(crate) fn from_zefirdb_with_attached(
+        conn: &Arc<zefirdb_core::Connection>,
         keys: Keys,
     ) -> Result<Schema> {
         let mut builder = SchemaBuilder::new();
-        builder = Self::populate_turso_schema(conn, builder, None, keys)?;
-        builder = Self::populate_turso_schema(conn, builder, Some("temp"), keys)?;
+        builder = Self::populate_zefirdb_schema(conn, builder, None, keys)?;
+        builder = Self::populate_zefirdb_schema(conn, builder, Some("temp"), keys)?;
 
-        for db_name in Self::get_attached_databases_turso(conn)? {
+        for db_name in Self::get_attached_databases_zefirdb(conn)? {
             if db_name == "temp" {
                 continue;
             }
-            builder = Self::populate_turso_schema(conn, builder, Some(&db_name), keys)?;
+            builder = Self::populate_zefirdb_schema(conn, builder, Some(&db_name), keys)?;
         }
 
         Ok(builder.build())
@@ -240,8 +240,8 @@ impl SchemaIntrospector {
         Ok(builder.build())
     }
 
-    /// Get names of non-main databases, including `temp`, from Turso.
-    fn get_attached_databases_turso(conn: &Arc<turso_core::Connection>) -> Result<Vec<String>> {
+    /// Get names of non-main databases, including `temp`, from ZefirDB.
+    fn get_attached_databases_zefirdb(conn: &Arc<zefirdb_core::Connection>) -> Result<Vec<String>> {
         let mut databases = Vec::new();
         let mut rows = conn
             .query("PRAGMA database_list")
@@ -249,7 +249,7 @@ impl SchemaIntrospector {
             .context("Expected rows from PRAGMA database_list")?;
 
         rows.run_with_row_callback(|row| {
-            if let turso_core::Value::Text(name) = row.get_value(1) {
+            if let zefirdb_core::Value::Text(name) = row.get_value(1) {
                 let name = name.as_str();
                 if name != "main" {
                     databases.push(name.to_string());
@@ -278,9 +278,9 @@ impl SchemaIntrospector {
         Ok(databases)
     }
 
-    /// Get columns from a Turso connection using a custom PRAGMA query.
-    fn get_columns_turso_query(
-        conn: &Arc<turso_core::Connection>,
+    /// Get columns from a ZefirDB connection using a custom PRAGMA query.
+    fn get_columns_zefirdb_query(
+        conn: &Arc<zefirdb_core::Connection>,
         query: &str,
     ) -> Result<Vec<ColumnDef>> {
         let mut columns = Vec::new();
@@ -291,12 +291,12 @@ impl SchemaIntrospector {
 
         rows.run_with_row_callback(|row| {
             let name = match row.get_value(1) {
-                turso_core::Value::Text(s) => s.as_str().to_string(),
+                zefirdb_core::Value::Text(s) => s.as_str().to_string(),
                 _ => return Ok(()),
             };
 
             let declared_type = match row.get_value(2) {
-                turso_core::Value::Text(s) => Some(s.as_str().to_string()),
+                zefirdb_core::Value::Text(s) => Some(s.as_str().to_string()),
                 _ => None,
             };
             let type_str = declared_type
@@ -304,12 +304,12 @@ impl SchemaIntrospector {
                 .map_or_else(|| "TEXT".to_string(), str::to_uppercase);
 
             let notnull = match row.get_value(3) {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => *i != 0,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i != 0,
                 _ => false,
             };
 
             let pk = match row.get_value(5) {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => *i != 0,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i != 0,
                 _ => false,
             };
 
@@ -334,8 +334,8 @@ impl SchemaIntrospector {
         Ok(columns)
     }
 
-    fn populate_turso_schema(
-        conn: &Arc<turso_core::Connection>,
+    fn populate_zefirdb_schema(
+        conn: &Arc<zefirdb_core::Connection>,
         mut builder: SchemaBuilder,
         db_name: Option<&str>,
         keys: Keys,
@@ -344,14 +344,14 @@ impl SchemaIntrospector {
             builder = builder.database(db_name.to_string());
         }
 
-        for (table_name, sql) in Self::get_table_info_turso(conn, db_name)? {
+        for (table_name, sql) in Self::get_table_info_zefirdb(conn, db_name)? {
             let columns_query = match db_name {
                 Some(db_name) => format!("PRAGMA {db_name}.table_info(\"{table_name}\")"),
                 None => format!("PRAGMA table_info(\"{table_name}\")"),
             };
-            let columns = Self::get_columns_turso_query(conn, &columns_query)?;
+            let columns = Self::get_columns_zefirdb_query(conn, &columns_query)?;
             if !columns.is_empty() {
-                let query = |sql: &str| Self::turso_text_query(conn, sql);
+                let query = |sql: &str| Self::zefirdb_text_query(conn, sql);
                 let (foreign_keys, unique_keys) = match keys {
                     Keys::Read => {
                         Self::table_keys(&query, db_name, &table_name, &columns, sql.as_deref())?
@@ -372,12 +372,12 @@ impl SchemaIntrospector {
                 builder = builder.table(table);
             }
 
-            for index in Self::get_indexes_turso(conn, db_name, &table_name)? {
+            for index in Self::get_indexes_zefirdb(conn, db_name, &table_name)? {
                 builder = builder.index(index);
             }
         }
 
-        for trigger in Self::get_triggers_turso(conn, db_name)? {
+        for trigger in Self::get_triggers_zefirdb(conn, db_name)? {
             builder = builder.trigger(trigger);
         }
 
@@ -430,9 +430,9 @@ impl SchemaIntrospector {
         Ok(builder)
     }
 
-    /// Run `sql` on Turso and return its rows as text.
-    pub(crate) fn turso_text_query(
-        conn: &Arc<turso_core::Connection>,
+    /// Run `sql` on ZefirDB and return its rows as text.
+    pub(crate) fn zefirdb_text_query(
+        conn: &Arc<zefirdb_core::Connection>,
         sql: &str,
     ) -> Result<TextRows> {
         let mut out = Vec::new();
@@ -443,8 +443,8 @@ impl SchemaIntrospector {
         rows.run_with_row_callback(|row| {
             let values = (0..row.len())
                 .map(|i| match row.get_value(i) {
-                    turso_core::Value::Null => None,
-                    turso_core::Value::Text(s) => Some(s.as_str().to_string()),
+                    zefirdb_core::Value::Null => None,
+                    zefirdb_core::Value::Text(s) => Some(s.as_str().to_string()),
                     other => Some(other.to_string()),
                 })
                 .collect();
@@ -666,8 +666,8 @@ impl SchemaIntrospector {
         }
     }
 
-    fn get_indexes_turso(
-        conn: &Arc<turso_core::Connection>,
+    fn get_indexes_zefirdb(
+        conn: &Arc<zefirdb_core::Connection>,
         db_name: Option<&str>,
         table_name: &str,
     ) -> Result<Vec<Index>> {
@@ -683,15 +683,15 @@ impl SchemaIntrospector {
 
         rows.run_with_row_callback(|row| {
             let name = match row.get_value(1) {
-                turso_core::Value::Text(s) => s.as_str().to_string(),
+                zefirdb_core::Value::Text(s) => s.as_str().to_string(),
                 _ => return Ok(()),
             };
             let unique = match row.get_value(2) {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => *i != 0,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i != 0,
                 _ => false,
             };
             let origin = match row.get_value(3) {
-                turso_core::Value::Text(s) => Some(s.as_str().to_string()),
+                zefirdb_core::Value::Text(s) => Some(s.as_str().to_string()),
                 _ => None,
             };
             if origin.as_deref().is_some_and(|origin| origin != "c")
@@ -700,8 +700,8 @@ impl SchemaIntrospector {
                 return Ok(());
             }
 
-            let columns = Self::get_index_columns_turso(conn, db_name, &name).map_err(|err| {
-                turso_core::LimboError::InternalError(format!(
+            let columns = Self::get_index_columns_zefirdb(conn, db_name, &name).map_err(|err| {
+                zefirdb_core::ZefirError::InternalError(format!(
                     "Failed to introspect index columns for {name}: {err}"
                 ))
             })?;
@@ -762,8 +762,8 @@ impl SchemaIntrospector {
         Ok(indexes)
     }
 
-    fn get_index_columns_turso(
-        conn: &Arc<turso_core::Connection>,
+    fn get_index_columns_zefirdb(
+        conn: &Arc<zefirdb_core::Connection>,
         db_name: Option<&str>,
         index_name: &str,
     ) -> Result<Vec<String>> {
@@ -781,13 +781,13 @@ impl SchemaIntrospector {
             // Expression index columns have cid < 0 (typically -2).
             // Skip them since they don't map to a named column.
             let cid = match row.get_value(1) {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => *i,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => *i,
                 _ => return Ok(()),
             };
             if cid < 0 {
                 return Ok(());
             }
-            if let turso_core::Value::Text(name) = row.get_value(2) {
+            if let zefirdb_core::Value::Text(name) = row.get_value(2) {
                 columns.push(name.as_str().to_string());
             }
             Ok(())
@@ -845,7 +845,7 @@ impl SchemaIntrospector {
 /// a stored CREATE TABLE statement, parsed with the SQLite parser.
 /// `DEFERRABLE` alone, or with `INITIALLY IMMEDIATE`, is checked at once.
 fn deferred_foreign_keys(create_sql: &str) -> Result<Vec<Vec<String>>> {
-    use turso_core::ast::{
+    use zefirdb_core::ast::{
         Cmd, ColumnConstraint, CreateTableBody, DeferSubclause, InitDeferredPred, Stmt,
         TableConstraint,
     };
@@ -854,7 +854,7 @@ fn deferred_foreign_keys(create_sql: &str) -> Result<Vec<Vec<String>>> {
             clause.deferrable && clause.init_deferred == Some(InitDeferredPred::InitiallyDeferred)
         })
     };
-    let mut parser = turso_parser::parser::Parser::new(create_sql.as_bytes());
+    let mut parser = zefirdb_parser::parser::Parser::new(create_sql.as_bytes());
     let cmd = parser
         .next()
         .context("the statement is empty")?
@@ -911,9 +911,9 @@ fn trigger_from_sql(
     sql: &str,
     db_name: Option<&str>,
 ) -> Result<Trigger> {
-    use turso_core::ast::{Cmd, Stmt, TriggerCmd};
+    use zefirdb_core::ast::{Cmd, Stmt, TriggerCmd};
     let context = || format!("Failed to parse the CREATE TRIGGER of {name}");
-    let mut parser = turso_parser::parser::Parser::new(sql.as_bytes());
+    let mut parser = zefirdb_parser::parser::Parser::new(sql.as_bytes());
     let cmd = parser
         .next()
         .context("the statement is empty")
@@ -1099,23 +1099,25 @@ mod tests {
         );
     }
 
-    /// An in-memory Turso connection with foreign keys on, to the database
-    /// `path`. Turso shares a database between opens of one path in a
+    /// An in-memory ZefirDB connection with foreign keys on, to the database
+    /// `path`. ZefirDB shares a database between opens of one path in a
     /// process, so each test needs its own path. The database must outlive
     /// the connection.
-    fn turso_connection(path: &str) -> (Arc<turso_core::Database>, Arc<turso_core::Connection>) {
-        let db = turso_core::Database::open_file_with_flags(
+    fn zefirdb_connection(
+        path: &str,
+    ) -> (Arc<zefirdb_core::Database>, Arc<zefirdb_core::Connection>) {
+        let db = zefirdb_core::Database::open_file_with_flags(
             Arc::new(crate::memory::MemorySimIO::new(0)),
             path,
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
-            Arc::new(turso_sqlite::SqliteDialect),
+            Arc::new(zefirdb_sqlite::SqliteDialect),
         )
         .unwrap();
         let conn = db
-            .connect(turso_core::ConnectOpts::new(
-                turso_core::SessionRole::Superuser,
+            .connect(zefirdb_core::ConnectOpts::new(
+                zefirdb_core::SessionRole::Superuser,
             ))
             .unwrap();
         conn.execute("PRAGMA foreign_keys=ON").unwrap();
@@ -1134,18 +1136,18 @@ mod tests {
              FOREIGN KEY (x, y) REFERENCES p ON DELETE CASCADE)",
             "CREATE TABLE later (id INTEGER PRIMARY KEY, cid REFERENCES c)",
         ];
-        let (_db, turso) = turso_connection("schema-test.db");
+        let (_db, zefirdb) = zefirdb_connection("schema-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         sqlite.execute("PRAGMA foreign_keys=ON", []).unwrap();
         for sql in statements {
-            turso.execute(sql).unwrap();
+            zefirdb.execute(sql).unwrap();
             sqlite.execute(sql, []).unwrap();
         }
 
-        let turso = SchemaIntrospector::from_turso_with_attached(&turso, Keys::Read).unwrap();
+        let zefirdb = SchemaIntrospector::from_zefirdb_with_attached(&zefirdb, Keys::Read).unwrap();
         let sqlite = SchemaIntrospector::from_sqlite_with_attached(&sqlite, Keys::Read).unwrap();
-        assert_eq!(foreign_key_mismatch(&turso, &sqlite), None);
-        for schema in [&turso, &sqlite] {
+        assert_eq!(foreign_key_mismatch(&zefirdb, &sqlite), None);
+        for schema in [&zefirdb, &sqlite] {
             let parent = schema.table_in_database("p", None).unwrap();
             assert_eq!(parent.primary_key_columns(), ["a", "b"]);
             assert_eq!(parent.unique_keys, [["a", "b"]]);
@@ -1177,16 +1179,16 @@ mod tests {
              SELECT 1; INSERT INTO log VALUES (NEW.x); UPDATE p SET id = id WHERE 0; \
              DELETE FROM log; END",
         ];
-        let (_db, turso) = turso_connection("trigger-writes-test.db");
+        let (_db, zefirdb) = zefirdb_connection("trigger-writes-test.db");
         let sqlite = rusqlite::Connection::open_in_memory().unwrap();
         for sql in statements {
-            turso.execute(sql).unwrap();
+            zefirdb.execute(sql).unwrap();
             sqlite.execute(sql, []).unwrap();
         }
 
-        let turso = SchemaIntrospector::from_turso_with_attached(&turso, Keys::Read).unwrap();
+        let zefirdb = SchemaIntrospector::from_zefirdb_with_attached(&zefirdb, Keys::Read).unwrap();
         let sqlite = SchemaIntrospector::from_sqlite_with_attached(&sqlite, Keys::Read).unwrap();
-        for schema in [&turso, &sqlite] {
+        for schema in [&zefirdb, &sqlite] {
             let [trigger] = schema.triggers.as_slice() else {
                 panic!("expected one trigger: {:?}", schema.triggers);
             };

@@ -1,7 +1,7 @@
 //! JSON-line protocol for coordinator-worker communication in multiprocess mode.
 
 use serde::{Deserialize, Serialize};
-use turso_core::{LimboError, Value};
+use zefirdb_core::{Value, ZefirError};
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkerCoordinationOpenMode {
@@ -83,128 +83,128 @@ pub(crate) enum WorkerResponse {
 
 impl WorkerResponse {
     /// Convert this response into an `OpResult` for the property system.
-    pub(crate) fn into_op_result(self) -> Result<Vec<Vec<Value>>, LimboError> {
+    pub(crate) fn into_op_result(self) -> Result<Vec<Vec<Value>>, ZefirError> {
         match self {
             WorkerResponse::Ok { rows } => Ok(rows),
             WorkerResponse::Error {
                 error_kind,
                 message,
-            } => Err(error_kind_to_limbo_error(&error_kind, &message)),
+            } => Err(error_kind_to_zefir_error(&error_kind, &message)),
             WorkerResponse::Ready { .. }
             | WorkerResponse::Ack
             | WorkerResponse::SharedWalSnapshot { .. }
-            | WorkerResponse::FrameLookup { .. } => Err(LimboError::InternalError(
+            | WorkerResponse::FrameLookup { .. } => Err(ZefirError::InternalError(
                 "worker returned a non-SQL response to SQL execution".into(),
             )),
         }
     }
 }
 
-/// Extract the wire payload for a `LimboError`'s message field. For
+/// Extract the wire payload for a `ZefirError`'s message field. For
 /// variants that carry an inner `String`, return that string directly
-/// (so it round-trips through `error_kind_to_limbo_error` unchanged).
+/// (so it round-trips through `error_kind_to_zefir_error` unchanged).
 /// For unit variants, return the Display form. Using `Display` for
 /// inner-string variants would prepend the Display prefix
 /// (e.g. `"Corrupt database: {0}"`); the receiver would then
-/// reconstruct `LimboError::Corrupt("Corrupt database: ...")`. A
+/// reconstruct `ZefirError::Corrupt("Corrupt database: ...")`. A
 /// `SequenceExhausted` sends its sequence name and its limit, on two lines;
 /// the direction rides in the error kind. `DependentObjects` sends what was dropped and then each
 /// dependent object, one per line.
-pub(crate) fn limbo_error_to_message(err: &LimboError) -> String {
+pub(crate) fn zefir_error_to_message(err: &ZefirError) -> String {
     match err {
-        LimboError::SequenceExhausted(exhausted) => {
+        ZefirError::SequenceExhausted(exhausted) => {
             format!("{}\n{}", exhausted.name, exhausted.limit)
         }
-        LimboError::DependentObjects(refusal) => std::iter::once(&refusal.dropped)
+        ZefirError::DependentObjects(refusal) => std::iter::once(&refusal.dropped)
             .chain(&refusal.dependents)
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join("\n"),
-        LimboError::Corrupt(s)
-        | LimboError::InternalError(s)
-        | LimboError::ParseError(s)
-        | LimboError::TxError(s)
-        | LimboError::InvalidArgument(s)
-        | LimboError::Constraint(s)
-        | LimboError::Conflict(s)
-        | LimboError::CheckpointFailed(s) => s.clone(),
+        ZefirError::Corrupt(s)
+        | ZefirError::InternalError(s)
+        | ZefirError::ParseError(s)
+        | ZefirError::TxError(s)
+        | ZefirError::InvalidArgument(s)
+        | ZefirError::Constraint(s)
+        | ZefirError::Conflict(s)
+        | ZefirError::CheckpointFailed(s) => s.clone(),
         other => other.to_string(),
     }
 }
 
-/// Classify a `LimboError` into an error_kind string for the protocol.
-pub(crate) fn limbo_error_to_kind(err: &LimboError) -> &'static str {
+/// Classify a `ZefirError` into an error_kind string for the protocol.
+pub(crate) fn zefir_error_to_kind(err: &ZefirError) -> &'static str {
     match err {
-        LimboError::Busy => "Busy",
-        LimboError::BusySnapshot => "BusySnapshot",
-        LimboError::WriteWriteConflict => "WriteWriteConflict",
-        LimboError::CommitDependencyAborted => "CommitDependencyAborted",
-        LimboError::SchemaUpdated => "SchemaUpdated",
-        LimboError::SchemaConflict => "SchemaConflict",
-        LimboError::TableLocked => "TableLocked",
-        LimboError::InvalidArgument(_)
-        | LimboError::UndefinedIndex { .. }
-        | LimboError::UndefinedDatabase { .. } => "InvalidArgument",
-        LimboError::Constraint(_) => "Constraint",
-        LimboError::Corrupt(_) => "Corrupt",
-        LimboError::ReadOnly => "ReadOnly",
-        LimboError::Interrupt => "Interrupt",
-        LimboError::InternalError(_) => "InternalError",
-        LimboError::Conflict(_) => "Conflict",
-        LimboError::CheckpointFailed(_) => "CheckpointFailed",
+        ZefirError::Busy => "Busy",
+        ZefirError::BusySnapshot => "BusySnapshot",
+        ZefirError::WriteWriteConflict => "WriteWriteConflict",
+        ZefirError::CommitDependencyAborted => "CommitDependencyAborted",
+        ZefirError::SchemaUpdated => "SchemaUpdated",
+        ZefirError::SchemaConflict => "SchemaConflict",
+        ZefirError::TableLocked => "TableLocked",
+        ZefirError::InvalidArgument(_)
+        | ZefirError::UndefinedIndex { .. }
+        | ZefirError::UndefinedDatabase { .. } => "InvalidArgument",
+        ZefirError::Constraint(_) => "Constraint",
+        ZefirError::Corrupt(_) => "Corrupt",
+        ZefirError::ReadOnly => "ReadOnly",
+        ZefirError::Interrupt => "Interrupt",
+        ZefirError::InternalError(_) => "InternalError",
+        ZefirError::Conflict(_) => "Conflict",
+        ZefirError::CheckpointFailed(_) => "CheckpointFailed",
         err if err.is_parse_error() => "ParseError",
-        LimboError::DependentObjects(_) => "DependentObjects",
-        LimboError::TxError(_) | LimboError::UndefinedSavepoint { .. } => "TxError",
-        LimboError::TransactionAlreadyActive => "TransactionAlreadyActive",
-        LimboError::NoActiveTransaction { op: "commit" } => "NoActiveTransactionCommit",
-        LimboError::NoActiveTransaction { .. } => "NoActiveTransactionRollback",
-        LimboError::DatabaseFull => "DatabaseFull",
-        LimboError::SequenceExhausted(exhausted) if exhausted.ascending => "SequenceExhaustedMax",
-        LimboError::SequenceExhausted(_) => "SequenceExhaustedMin",
-        LimboError::OutOfMemory => "OutOfMemory",
+        ZefirError::DependentObjects(_) => "DependentObjects",
+        ZefirError::TxError(_) | ZefirError::UndefinedSavepoint { .. } => "TxError",
+        ZefirError::TransactionAlreadyActive => "TransactionAlreadyActive",
+        ZefirError::NoActiveTransaction { op: "commit" } => "NoActiveTransactionCommit",
+        ZefirError::NoActiveTransaction { .. } => "NoActiveTransactionRollback",
+        ZefirError::DatabaseFull => "DatabaseFull",
+        ZefirError::SequenceExhausted(exhausted) if exhausted.ascending => "SequenceExhaustedMax",
+        ZefirError::SequenceExhausted(_) => "SequenceExhaustedMin",
+        ZefirError::OutOfMemory => "OutOfMemory",
         _ => "Other",
     }
 }
 
-/// Map an error_kind string back to a `LimboError`.
-fn error_kind_to_limbo_error(kind: &str, message: &str) -> LimboError {
+/// Map an error_kind string back to a `ZefirError`.
+fn error_kind_to_zefir_error(kind: &str, message: &str) -> ZefirError {
     match kind {
-        "Busy" => LimboError::Busy,
-        "BusySnapshot" => LimboError::BusySnapshot,
-        "WriteWriteConflict" => LimboError::WriteWriteConflict,
-        "CommitDependencyAborted" => LimboError::CommitDependencyAborted,
-        "SchemaUpdated" => LimboError::SchemaUpdated,
-        "SchemaConflict" => LimboError::SchemaConflict,
-        "TableLocked" => LimboError::TableLocked,
-        "InvalidArgument" => LimboError::InvalidArgument(message.to_string()),
-        "Constraint" => LimboError::Constraint(message.to_string()),
-        "Corrupt" => LimboError::Corrupt(message.to_string()),
-        "ReadOnly" => LimboError::ReadOnly,
-        "Interrupt" => LimboError::Interrupt,
-        "InternalError" => LimboError::InternalError(message.to_string()),
-        "Conflict" => LimboError::Conflict(message.to_string()),
-        "CheckpointFailed" => LimboError::CheckpointFailed(message.to_string()),
-        "ParseError" => LimboError::ParseError(message.to_string()),
+        "Busy" => ZefirError::Busy,
+        "BusySnapshot" => ZefirError::BusySnapshot,
+        "WriteWriteConflict" => ZefirError::WriteWriteConflict,
+        "CommitDependencyAborted" => ZefirError::CommitDependencyAborted,
+        "SchemaUpdated" => ZefirError::SchemaUpdated,
+        "SchemaConflict" => ZefirError::SchemaConflict,
+        "TableLocked" => ZefirError::TableLocked,
+        "InvalidArgument" => ZefirError::InvalidArgument(message.to_string()),
+        "Constraint" => ZefirError::Constraint(message.to_string()),
+        "Corrupt" => ZefirError::Corrupt(message.to_string()),
+        "ReadOnly" => ZefirError::ReadOnly,
+        "Interrupt" => ZefirError::Interrupt,
+        "InternalError" => ZefirError::InternalError(message.to_string()),
+        "Conflict" => ZefirError::Conflict(message.to_string()),
+        "CheckpointFailed" => ZefirError::CheckpointFailed(message.to_string()),
+        "ParseError" => ZefirError::ParseError(message.to_string()),
         "DependentObjects" => {
             let mut lines = message.lines().map(str::to_string);
             let dropped = lines.next().unwrap_or_default();
-            LimboError::dependent_objects(dropped, lines.collect())
+            ZefirError::dependent_objects(dropped, lines.collect())
         }
-        "TxError" => LimboError::TxError(message.to_string()),
-        "TransactionAlreadyActive" => LimboError::TransactionAlreadyActive,
-        "NoActiveTransactionCommit" => LimboError::NoActiveTransaction { op: "commit" },
-        "NoActiveTransactionRollback" => LimboError::NoActiveTransaction { op: "rollback" },
-        "DatabaseFull" => LimboError::DatabaseFull,
+        "TxError" => ZefirError::TxError(message.to_string()),
+        "TransactionAlreadyActive" => ZefirError::TransactionAlreadyActive,
+        "NoActiveTransactionCommit" => ZefirError::NoActiveTransaction { op: "commit" },
+        "NoActiveTransactionRollback" => ZefirError::NoActiveTransaction { op: "rollback" },
+        "DatabaseFull" => ZefirError::DatabaseFull,
         "SequenceExhaustedMax" | "SequenceExhaustedMin" => {
             let (name, limit) = message.rsplit_once('\n').unwrap_or((message, "0"));
-            LimboError::sequence_exhausted(
+            ZefirError::sequence_exhausted(
                 name.to_string(),
                 kind == "SequenceExhaustedMax",
                 limit.parse().unwrap_or_default(),
             )
         }
-        "OutOfMemory" => LimboError::OutOfMemory,
-        _ => LimboError::InternalError(format!("{kind}: {message}")),
+        "OutOfMemory" => ZefirError::OutOfMemory,
+        _ => ZefirError::InternalError(format!("{kind}: {message}")),
     }
 }
 
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn protocol_round_trips_a_refused_drop_with_its_dependent_objects() {
-        let sent = LimboError::dependent_objects(
+        let sent = ZefirError::dependent_objects(
             "table t".into(),
             vec![
                 "view v depends on table t".into(),
@@ -222,14 +222,14 @@ mod tests {
             ],
         );
         let received =
-            error_kind_to_limbo_error(limbo_error_to_kind(&sent), &limbo_error_to_message(&sent));
+            error_kind_to_zefir_error(zefir_error_to_kind(&sent), &zefir_error_to_message(&sent));
         assert_eq!(received.to_string(), sent.to_string());
-        assert!(matches!(received, LimboError::DependentObjects(_)));
+        assert!(matches!(received, ZefirError::DependentObjects(_)));
     }
 
-    /// Every `LimboError` variant the multiprocess handler relies on for
-    /// classification must round-trip through `limbo_error_to_kind` +
-    /// `error_kind_to_limbo_error` without collapsing into a different
+    /// Every `ZefirError` variant the multiprocess handler relies on for
+    /// classification must round-trip through `zefir_error_to_kind` +
+    /// `error_kind_to_zefir_error` without collapsing into a different
     /// variant. The historical failure mode: ParseError (and TxError, and
     /// DatabaseFull) fell through to the `_ => "Other"` arm and the
     /// receiving side reconstructed them as `InternalError`, masking the
@@ -238,47 +238,47 @@ mod tests {
     /// `currval` on an undefined sequence.
     #[test]
     fn protocol_round_trips_classification_relevant_variants() {
-        type RoundTripCase = (LimboError, fn(&LimboError) -> bool);
+        type RoundTripCase = (ZefirError, fn(&ZefirError) -> bool);
         let cases: &[RoundTripCase] = &[
             (
-                LimboError::ParseError("x".into()),
-                |e| matches!(e, LimboError::ParseError(m) if m == "x"),
+                ZefirError::ParseError("x".into()),
+                |e| matches!(e, ZefirError::ParseError(m) if m == "x"),
             ),
             (
-                LimboError::TxError("y".into()),
-                |e| matches!(e, LimboError::TxError(m) if m == "y"),
+                ZefirError::TxError("y".into()),
+                |e| matches!(e, ZefirError::TxError(m) if m == "y"),
             ),
-            (LimboError::sequence_exhausted("s".into(), false, -5), |e| {
-                matches!(e, LimboError::SequenceExhausted(exhausted)
+            (ZefirError::sequence_exhausted("s".into(), false, -5), |e| {
+                matches!(e, ZefirError::SequenceExhausted(exhausted)
                         if exhausted.name == "s" && !exhausted.ascending && exhausted.limit == -5)
             }),
-            (LimboError::DatabaseFull, |e| {
-                matches!(e, LimboError::DatabaseFull)
+            (ZefirError::DatabaseFull, |e| {
+                matches!(e, ZefirError::DatabaseFull)
             }),
-            (LimboError::Busy, |e| matches!(e, LimboError::Busy)),
-            (LimboError::OutOfMemory, |e| {
-                matches!(e, LimboError::OutOfMemory)
+            (ZefirError::Busy, |e| matches!(e, ZefirError::Busy)),
+            (ZefirError::OutOfMemory, |e| {
+                matches!(e, ZefirError::OutOfMemory)
             }),
-            (LimboError::WriteWriteConflict, |e| {
-                matches!(e, LimboError::WriteWriteConflict)
+            (ZefirError::WriteWriteConflict, |e| {
+                matches!(e, ZefirError::WriteWriteConflict)
             }),
             (
-                LimboError::Corrupt("c".into()),
-                |e| matches!(e, LimboError::Corrupt(m) if m == "c"),
+                ZefirError::Corrupt("c".into()),
+                |e| matches!(e, ZefirError::Corrupt(m) if m == "c"),
             ),
         ];
         for (orig, predicate) in cases {
-            let kind = limbo_error_to_kind(orig);
+            let kind = zefir_error_to_kind(orig);
             let msg = match orig {
-                LimboError::ParseError(s) | LimboError::TxError(s) | LimboError::Corrupt(s) => {
+                ZefirError::ParseError(s) | ZefirError::TxError(s) | ZefirError::Corrupt(s) => {
                     s.clone()
                 }
-                LimboError::SequenceExhausted(exhausted) => {
+                ZefirError::SequenceExhausted(exhausted) => {
                     format!("{}\n{}", exhausted.name, exhausted.limit)
                 }
                 _ => String::new(),
             };
-            let reconstructed = error_kind_to_limbo_error(kind, &msg);
+            let reconstructed = error_kind_to_zefir_error(kind, &msg);
             assert!(
                 predicate(&reconstructed),
                 "{orig:?} did not round-trip; got kind={kind:?}, reconstructed={reconstructed:?}",

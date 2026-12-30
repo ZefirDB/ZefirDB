@@ -1,13 +1,13 @@
-# Copyright 2024 the Limbo authors. All rights reserved. MIT license.
+# Copyright 2024 the ZefirDB authors. All rights reserved. MIT license.
 
 [package]
-name = "turso_macros"
+name = "zefirdb_macros"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Limbo database library"
+description = "The ZefirDB database library"
 
 [lib]
 proc-macro = true

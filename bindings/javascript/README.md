@@ -1,26 +1,17 @@
 <p align="center">
-  <h1 align="center">Turso Database for JavaScript</h1>
+  <h1 align="center">ZefirDB for JavaScript</h1>
 </p>
 
-<p align="center">
-  <a title="JavaScript" target="_blank" href="https://www.npmjs.com/package/@tursodatabase/database"><img alt="npm" src="https://img.shields.io/npm/v/@tursodatabase/database"></a>
-  <a title="MIT" target="_blank" href="https://github.com/tursodatabase/turso/blob/main/LICENSE.md"><img src="http://img.shields.io/badge/license-MIT-orange.svg?style=flat-square"></a>
-</p>
-<p align="center">
-  <a title="Users Discord" target="_blank" href="https://tur.so/discord"><img alt="Chat with other users of Turso on Discord" src="https://img.shields.io/discord/933071162680958986?label=Discord&logo=Discord&style=social"></a>
-</p>
-
----
 
 ## About
 
-This package is the Turso in-memory database library for JavaScript.
+This package is the ZefirDB in-memory database library for JavaScript.
 
-Turso Database runs in production today at multiple organizations. It has not yet reached 1.0, so as with any database we recommend keeping backups — see the [FAQ](https://github.com/tursodatabase/turso#faq) for where the project stands.
+ZefirDB is pre-alpha: not for production. Packages are not published yet; build from this repository.
 
 ## Features
 
-- **SQLite compatible:** SQLite query language and file format support ([status](https://github.com/tursodatabase/turso/blob/main/COMPAT.md)).
+- **SQLite compatible:** SQLite query language and file format support ([status](https://github.com/ZefirDB/ZefirDB/blob/main/COMPAT.md)).
 - **In-process**: No network overhead, runs directly in your Node.js process
 - **TypeScript support**: Full TypeScript definitions included
 - **Cross-platform**: Supports Linux (x86 and arm64), macOS, Windows and browsers (through WebAssembly)
@@ -28,7 +19,7 @@ Turso Database runs in production today at multiple organizations. It has not ye
 ## Installation
 
 ```bash
-npm install @tursodatabase/database
+npm install zefirdb
 ```
 
 ## Getting Started
@@ -36,7 +27,7 @@ npm install @tursodatabase/database
 ### In-Memory Database
 
 ```javascript
-import { connect } from '@tursodatabase/database';
+import { connect } from 'zefirdb';
 
 // Create an in-memory database
 const db = await connect(':memory:');
@@ -63,7 +54,7 @@ console.log(users);
 ### File-Based Database
 
 ```javascript
-import { connect } from '@tursodatabase/database';
+import { connect } from 'zefirdb';
 
 // Create or open a database file
 const db = await connect('my-database.db');
@@ -88,7 +79,7 @@ console.log(`Inserted post with ID: ${result.lastInsertRowid}`);
 ### Transactions
 
 ```javascript
-import { connect } from '@tursodatabase/database';
+import { connect } from 'zefirdb';
 
 const db = await connect('transactions.db');
 
@@ -109,18 +100,16 @@ await transaction([
 
 ### WebAssembly Support
 
-Turso Database can run in browsers using WebAssembly. Check the `browser.js` and WASM artifacts for browser usage.
+ZefirDB can run in browsers using WebAssembly. Check the `browser.js` and WASM artifacts for browser usage.
 
 ## API Reference
 
-For complete API documentation, see [JavaScript API Reference](https://github.com/tursodatabase/turso/blob/main/docs/javascript-api-reference.md).
+For complete API documentation, see [JavaScript API Reference](https://github.com/ZefirDB/ZefirDB/blob/main/docs/javascript-api-reference.md).
 
 ## License
 
-This project is licensed under the [MIT license](https://github.com/tursodatabase/turso/blob/main/LICENSE.md).
+Apache-2.0 AND MIT. See [LICENSE](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE) and [LICENSE-MIT-TURSO](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE-MIT-TURSO).
 
 ## Support
 
-- [GitHub Issues](https://github.com/tursodatabase/turso/issues)
-- [Documentation](https://docs.turso.tech)
-- [Discord Community](https://tur.so/discord)
+- [GitHub Issues](https://github.com/ZefirDB/ZefirDB/issues)

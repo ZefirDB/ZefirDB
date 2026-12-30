@@ -1,6 +1,6 @@
 /*
-** This extension mimics Limbo's kv_store and is used in tests to verify
-** compatibility between Limbo and SQLite extension handling.
+** This extension mimics ZefirDB's kv_store and is used in tests to verify
+** compatibility between ZefirDB and SQLite extension handling.
 */
 #include "sqlite3ext.h"
 SQLITE_EXTENSION_INIT1

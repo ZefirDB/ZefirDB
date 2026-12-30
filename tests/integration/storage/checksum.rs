@@ -1,7 +1,7 @@
 use crate::common::{do_flush, run_query, run_query_on_row, TempDatabase};
 use rand::{rng, RngCore};
-use turso_core::Row;
-use turso_core::{ConnectOpts, SessionRole};
+use zefirdb_core::Row;
+use zefirdb_core::{ConnectOpts, SessionRole};
 
 #[test]
 fn test_per_page_checksum() -> anyhow::Result<()> {
@@ -11,7 +11,7 @@ fn test_per_page_checksum() -> anyhow::Result<()> {
     let db_path = tmp_db.path.clone();
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -70,7 +70,7 @@ fn test_checksum_detects_corruption() {
 
     // Create and populate the database
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -92,7 +92,7 @@ fn test_checksum_detects_corruption() {
         let mut file_contents = std::fs::read(&db_path).unwrap();
         assert_eq!(file_contents.len(), 8192, "File should be 8192 bytes");
 
-        // lets corrupt the db at byte 2025, the year of Turso DB
+        // lets corrupt the db at byte 2025, the year of ZefirDB DB
         file_contents[2025] = !file_contents[2025];
         std::fs::write(&db_path, file_contents).unwrap();
     }

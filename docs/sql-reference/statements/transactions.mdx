@@ -6,7 +6,7 @@ sidebarTitle: Transactions
 
 # Transactions
 
-Transactions group multiple SQL statements into a single atomic unit of work. Either all statements in a transaction succeed and are committed, or the entire transaction is rolled back and no changes are applied. Turso supports explicit transactions with BEGIN, COMMIT, and ROLLBACK, and also runs each standalone statement in an implicit transaction (autocommit mode).
+Transactions group multiple SQL statements into a single atomic unit of work. Either all statements in a transaction succeed and are committed, or the entire transaction is rolled back and no changes are applied. ZefirDB supports explicit transactions with BEGIN, COMMIT, and ROLLBACK, and also runs each standalone statement in an implicit transaction (autocommit mode).
 
 ## Syntax
 
@@ -32,7 +32,7 @@ The BEGIN statement starts a new explicit transaction. While a transaction is op
 |------|-------------|
 | `DEFERRED` | Default. No locks are acquired until the first read or write operation. A read operation acquires a shared lock; a write operation acquires a write lock. |
 | `IMMEDIATE` | Acquires a write lock immediately when BEGIN is executed. Other connections can still read but cannot write until the transaction completes. |
-| `EXCLUSIVE` | Same behavior as IMMEDIATE in Turso. Turso always uses WAL mode, where EXCLUSIVE and IMMEDIATE are equivalent. |
+| `EXCLUSIVE` | Same behavior as IMMEDIATE in ZefirDB. ZefirDB always uses WAL mode, where EXCLUSIVE and IMMEDIATE are equivalent. |
 
 If no type is specified, the transaction defaults to `DEFERRED`.
 
@@ -96,7 +96,7 @@ A few failures cannot be undone statement-by-statement (for example running out 
 
 ## Implicit Transactions
 
-When no explicit transaction is active, Turso wraps each individual statement in an implicit transaction. This is called autocommit mode. Each statement is automatically committed after it executes successfully, or automatically rolled back if it fails.
+When no explicit transaction is active, ZefirDB wraps each individual statement in an implicit transaction. This is called autocommit mode. Each statement is automatically committed after it executes successfully, or automatically rolled back if it fails.
 
 ```sql
 -- Each of these runs in its own implicit transaction
@@ -158,7 +158,7 @@ While a write statement on the same connection is still in progress, `SAVEPOINT`
 ## BEGIN CONCURRENT
 
 <Info>
-**Turso Extension**: BEGIN CONCURRENT is a Turso-specific extension not available in standard SQLite. It requires MVCC mode.
+**ZefirDB Extension**: BEGIN CONCURRENT is a ZefirDB-specific extension not available in standard SQLite. It requires MVCC mode.
 </Info>
 
 The BEGIN CONCURRENT statement starts an optimistic concurrent write transaction that allows multiple connections to write simultaneously.
@@ -181,7 +181,7 @@ PRAGMA journal_mode = mvcc;
 
 Like BEGIN DEFERRED, BEGIN CONCURRENT itself opens nothing: the snapshot is taken when the transaction's first statement runs. Each connection reads from its own snapshot and writes independently. A commit that lands between BEGIN CONCURRENT and the transaction's first statement is visible to it.
 
-When COMMIT is issued, Turso checks whether any other transaction has modified the same rows since the snapshot was taken:
+When COMMIT is issued, ZefirDB checks whether any other transaction has modified the same rows since the snapshot was taken:
 
 - If there is no conflict, the transaction commits successfully.
 - If a write-write conflict is detected, the COMMIT fails and the transaction must be rolled back and retried.

@@ -8,7 +8,7 @@ Automated collection, deduplication, testing, and bug classification for SQLRigh
 ./collect_crashes.py --scan ../results/run_NOREC_*
 
 # Collect from multiple directories
-./collect_crashes.py --scan ../results/run_NOREC_* --scan ~/work/limbo-main/testing/sqlright/results
+./collect_crashes.py --scan ../results/run_NOREC_* --scan ~/work/zefirdb-main/testing/sqlright/results
 
 # Collect from all known locations
 ./collect_crashes.py --all
@@ -16,8 +16,8 @@ Automated collection, deduplication, testing, and bug classification for SQLRigh
 # Specify database location
 ./collect_crashes.py --scan ../results/run_NOREC_* --db /path/to/crashes.db
 
-# Specify tursodb path
-./collect_crashes.py --scan ../results/run_NOREC_* --tursodb-path /path/to/tursodb
+# Specify zefirdb path
+./collect_crashes.py --scan ../results/run_NOREC_* --zefirdb-path /path/to/zefirdb
 
 # Verbose output
 ./collect_crashes.py --scan ../results/run_NOREC_* -v
@@ -48,13 +48,13 @@ Automated collection, deduplication, testing, and bug classification for SQLRigh
 
 ## Bug classification
 
-| Tursodb     | SQLite      | Bug Category                |
+| ZefirDb     | SQLite      | Bug Category                |
 |-------------|-------------|-----------------------------|
-| PANIC       | any         | TURSO_PANIC                 |
-| CRASH       | not CRASH   | TURSO_CRASH                 |
-| PARSE_ERROR | SUCCESS     | TURSO_INCORRECT_PARSE_ERROR |
-| SUCCESS     | PARSE_ERROR | TURSO_INCORRECT_SUCCESS     |
-| TIMEOUT     | not TIMEOUT | TURSO_TIMEOUT               |
+| PANIC       | any         | ZEFIRDB_PANIC                 |
+| CRASH       | not CRASH   | ZEFIRDB_CRASH                 |
+| PARSE_ERROR | SUCCESS     | ZEFIRDB_INCORRECT_PARSE_ERROR |
+| SUCCESS     | PARSE_ERROR | ZEFIRDB_INCORRECT_SUCCESS     |
+| TIMEOUT     | not TIMEOUT | ZEFIRDB_TIMEOUT               |
 
 ## Database Queries
 

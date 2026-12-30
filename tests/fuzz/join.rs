@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod join_fuzz_tests {
     use crate::helpers;
-    use core_tester::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+    use core_tester::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
     use rand::Rng;
     use rand_chacha::ChaCha8Rng;
     use rusqlite::params;
@@ -13,9 +13,9 @@ mod join_fuzz_tests {
         let builder = helpers::builder_from_db(&db);
 
         let sqlite_builder = helpers::sqlite_builder_from_db(&db);
-        let limbo_db = builder.clone().build();
+        let zefirdb_db = builder.clone().build();
         let sqlite_db = sqlite_builder.clone().build();
-        let limbo_conn = limbo_db.connect_limbo();
+        let zefirdb_conn = zefirdb_db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
 
         let schema = r#"
@@ -25,7 +25,7 @@ mod join_fuzz_tests {
         CREATE TABLE t4(id INTEGER PRIMARY KEY, a INT, b INT, c INT, d INT);"#;
 
         sqlite_conn.execute_batch(schema).unwrap();
-        limbo_conn.prepare_execute_batch(schema).unwrap();
+        zefirdb_conn.prepare_execute_batch(schema).unwrap();
 
         if add_indexes {
             let index_ddl = r#"
@@ -50,7 +50,7 @@ mod join_fuzz_tests {
             CREATE INDEX t4_d_idx ON t4(d);
         "#;
             sqlite_conn.execute_batch(index_ddl).unwrap();
-            limbo_conn.prepare_execute_batch(index_ddl).unwrap();
+            zefirdb_conn.prepare_execute_batch(index_ddl).unwrap();
         }
 
         let tables = ["t1", "t2", "t3", "t4"];
@@ -67,7 +67,7 @@ mod join_fuzz_tests {
             let a_follows_rowid = rng.random_bool(0.5);
             for i in 0..rows {
                 if checkpoint_after_half && i == rows / 2 {
-                    limbo_conn
+                    zefirdb_conn
                         .execute("PRAGMA wal_checkpoint(TRUNCATE)")
                         .unwrap();
                 }
@@ -104,7 +104,7 @@ mod join_fuzz_tests {
                 );
 
                 sqlite_conn.execute(&stmt, params![]).unwrap();
-                limbo_conn.execute(&stmt).unwrap();
+                zefirdb_conn.execute(&stmt).unwrap();
                 all_inserts.push(stmt);
             }
         }
@@ -357,8 +357,8 @@ mod join_fuzz_tests {
                 println!("query[{iter}]: {query}");
             }
             let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
-            let limbo_rows = limbo_exec_rows(&limbo_conn, &query);
-            if sqlite_rows != limbo_rows {
+            let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query);
+            if sqlite_rows != zefirdb_rows {
                 // Print DDL and DML for reproduction
                 eprintln!("\n=== REPRODUCTION DDL/DML ===");
                 eprintln!("{schema}");
@@ -371,28 +371,28 @@ mod join_fuzz_tests {
 
                 panic!(
                     "JOIN FUZZ MISMATCH (add_indexes={})\nseed: {}\niteration: {}\nquery: {}\n\
-                 sqlite ({} rows): {:?}\nlimbo ({} rows): {:?}\nsqlite path: {:?}\nlimbo path: {:?}",
+                 sqlite ({} rows): {:?}\nzefirdb ({} rows): {:?}\nsqlite path: {:?}\nzefirdb path: {:?}",
                     add_indexes,
                     seed,
                     iter,
                     query,
                     sqlite_rows.len(),
                     sqlite_rows,
-                    limbo_rows.len(),
-                    limbo_rows,
+                    zefirdb_rows.len(),
+                    zefirdb_rows,
                     sqlite_db.path,
-                    limbo_db.path,
+                    zefirdb_db.path,
                 );
             }
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn join_fuzz_unindexed_keys(db: TempDatabase) {
         join_fuzz_inner(db, false, helpers::fuzz_iterations(2000), 200);
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn join_fuzz_indexed_keys(db: TempDatabase) {
         join_fuzz_inner(db, true, helpers::fuzz_iterations(2000), 200);
     }

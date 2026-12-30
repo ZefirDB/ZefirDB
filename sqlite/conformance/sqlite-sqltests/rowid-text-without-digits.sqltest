@@ -2,7 +2,7 @@
 
 # Text with no digit before the exponent, such as '.', '-.' or '+e5', is not a
 # number. SQLite refuses it as an INTEGER PRIMARY KEY or LIMIT value with
-# "datatype mismatch". Turso parsed it as 0 and stored rowid 0.
+# "datatype mismatch". ZefirDB parsed it as 0 and stored rowid 0.
 
 test rowid-dot-is-datatype-mismatch {
     CREATE TABLE t(id INTEGER PRIMARY KEY);

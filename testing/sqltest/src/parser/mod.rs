@@ -32,21 +32,21 @@ fn eval_block_macro_count(expr: &str) -> Result<usize, String> {
         .collect::<String>();
 
     if expr == "expr_depth_limit" {
-        return Ok(turso_parser::MAX_EXPR_DEPTH);
+        return Ok(zefirdb_parser::MAX_EXPR_DEPTH);
     }
 
     if let Some(rest) = expr.strip_prefix("expr_depth_limit+") {
         let delta = rest
             .parse::<usize>()
             .map_err(|_| format!("invalid repeat count expression: {expr}"))?;
-        return Ok(turso_parser::MAX_EXPR_DEPTH + delta);
+        return Ok(zefirdb_parser::MAX_EXPR_DEPTH + delta);
     }
 
     if let Some(rest) = expr.strip_prefix("expr_depth_limit-") {
         let delta = rest
             .parse::<usize>()
             .map_err(|_| format!("invalid repeat count expression: {expr}"))?;
-        return turso_parser::MAX_EXPR_DEPTH
+        return zefirdb_parser::MAX_EXPR_DEPTH
             .checked_sub(delta)
             .ok_or_else(|| format!("repeat count underflow in expression: {expr}"));
     }
@@ -1151,14 +1151,14 @@ expect error {
         assert!(test.sql.starts_with("SELECT 1 OR 1"));
         assert_eq!(
             test.sql.matches(" OR 1").count(),
-            turso_parser::MAX_EXPR_DEPTH - 1
+            zefirdb_parser::MAX_EXPR_DEPTH - 1
         );
         assert_eq!(
             test.expectations.default,
             Expectation::Error {
                 pattern: Some(format!(
                     "Expression tree is too large \\(maximum depth {}\\)",
-                    turso_parser::MAX_EXPR_DEPTH
+                    zefirdb_parser::MAX_EXPR_DEPTH
                 )),
             }
         );

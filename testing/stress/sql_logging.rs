@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io::BufWriter;
 use std::io::Write;
-use turso_stress::sync::{Arc, StdMutex};
-use turso_stress::ThreadId;
+use zefirdb_stress::sync::{Arc, StdMutex};
+use zefirdb_stress::ThreadId;
 
 /// SqlLog uses [StdMutex] instead of [AsyncMutex] (shuttle-instrumented) because
 /// we don't care about Shuttle intercepting invocations on the logger.
@@ -35,36 +35,36 @@ impl SqlLogger {
         &self,
         thread: &ThreadId,
         sql: &str,
-        result: &Result<T, turso::Error>,
+        result: &Result<T, zefirdb::Error>,
     ) {
         match result {
             Ok(_) => {
                 self.log(thread, sql, "OK");
             }
-            Err(turso::Error::Busy(e)) => {
+            Err(zefirdb::Error::Busy(e)) => {
                 self.log(thread, sql, &format!("ERROR(busy): {e}"));
                 println!("Error (busy): {e}");
             }
-            Err(turso::Error::DatabaseFull(e)) => {
+            Err(zefirdb::Error::DatabaseFull(e)) => {
                 self.log(thread, sql, &format!("ERROR(database_full): {e}"));
                 eprintln!("Database full: {e}");
             }
-            Err(turso::Error::IoError(std::io::ErrorKind::StorageFull, _)) => {
+            Err(zefirdb::Error::IoError(std::io::ErrorKind::StorageFull, _)) => {
                 self.log(thread, sql, "ERROR(io): StorageFull");
                 eprintln!("No storage space, stopping");
             }
-            Err(turso::Error::BusySnapshot(e)) => {
+            Err(zefirdb::Error::BusySnapshot(e)) => {
                 self.log(thread, sql, &format!("ERROR(busy_snapshot): {e}"));
                 println!("Error (busy snapshot): {e}");
             }
-            Err(turso::Error::IoError(kind, op)) => {
+            Err(zefirdb::Error::IoError(kind, op)) => {
                 self.log(thread, sql, &format!("ERROR(io): {op}: {kind:?}"));
                 eprintln!("I/O error ({op}: {kind:?})");
             }
-            Err(turso::Error::Corrupt(e)) => {
+            Err(zefirdb::Error::Corrupt(e)) => {
                 self.log(thread, sql, &format!("ERROR(corrupt): {e}"));
             }
-            Err(turso::Error::Constraint(e)) => {
+            Err(zefirdb::Error::Constraint(e)) => {
                 self.log(thread, sql, &format!("ERROR(constraint): {e}"));
             }
             Err(e) => {

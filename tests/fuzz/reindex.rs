@@ -386,7 +386,7 @@ mod reindex_fuzz_tests {
     }
 
     fn execute_on_both(
-        limbo_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
         stmt: &str,
         context: &str,
@@ -394,13 +394,13 @@ mod reindex_fuzz_tests {
         if let Err(err) = sqlite_conn.execute(stmt, params![]) {
             panic!("SQLite execution failed\n{context}\nstmt: {stmt}\nerror: {err}");
         }
-        if let Err(err) = limbo_conn.execute(stmt) {
-            panic!("Limbo execution failed\n{context}\nstmt: {stmt}\nerror: {err}");
+        if let Err(err) = zefirdb_conn.execute(stmt) {
+            panic!("ZefirDB execution failed\n{context}\nstmt: {stmt}\nerror: {err}");
         }
     }
 
     fn verify_reindex_state(
-        limbo_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
         scenario: &Scenario,
         rng: &mut ChaCha8Rng,
@@ -408,7 +408,7 @@ mod reindex_fuzz_tests {
     ) {
         for (label, query) in &scenario.verify_queries {
             helpers::assert_differential(
-                limbo_conn,
+                zefirdb_conn,
                 sqlite_conn,
                 query,
                 &format!("{label} verification\n{context}"),
@@ -417,19 +417,19 @@ mod reindex_fuzz_tests {
         for _ in 0..4 {
             let (label, query) = random_probe_query(rng, scenario);
             helpers::assert_differential(
-                limbo_conn,
+                zefirdb_conn,
                 sqlite_conn,
                 &query,
                 &format!("{label} verification\n{context}"),
             );
         }
-        helpers::assert_differential(limbo_conn, sqlite_conn, "PRAGMA integrity_check", context);
+        helpers::assert_differential(zefirdb_conn, sqlite_conn, "PRAGMA integrity_check", context);
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn reindex_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("reindex_differential_fuzz");
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let scenario_count = helpers::fuzz_iterations(6);
@@ -439,7 +439,7 @@ mod reindex_fuzz_tests {
             println!("reindex_differential_fuzz {}", scenario.name);
 
             for ddl in &scenario.schema {
-                execute_on_both(&limbo_conn, &sqlite_conn, ddl, &scenario.name);
+                execute_on_both(&zefirdb_conn, &sqlite_conn, ddl, &scenario.name);
             }
 
             let mut next_id = 1;
@@ -447,7 +447,7 @@ mod reindex_fuzz_tests {
             for _ in 0..60 {
                 let stmt = insert_stmt(&mut rng, &mut next_id);
                 history.push(stmt.clone());
-                execute_on_both(&limbo_conn, &sqlite_conn, &stmt, "seed rows");
+                execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, "seed rows");
             }
 
             for iter in 0..iterations {
@@ -469,10 +469,16 @@ mod reindex_fuzz_tests {
                     scenario.name,
                     helpers::history_tail(&history, 40)
                 );
-                execute_on_both(&limbo_conn, &sqlite_conn, &stmt, &context);
+                execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, &context);
 
                 if stmt.starts_with("REINDEX") || iter % 20 == 0 {
-                    verify_reindex_state(&limbo_conn, &sqlite_conn, &scenario, &mut rng, &context);
+                    verify_reindex_state(
+                        &zefirdb_conn,
+                        &sqlite_conn,
+                        &scenario,
+                        &mut rng,
+                        &context,
+                    );
                 }
             }
 
@@ -481,9 +487,9 @@ mod reindex_fuzz_tests {
                 scenario.name,
                 helpers::history_tail(&history, 60)
             );
-            verify_reindex_state(&limbo_conn, &sqlite_conn, &scenario, &mut rng, &context);
+            verify_reindex_state(&zefirdb_conn, &sqlite_conn, &scenario, &mut rng, &context);
 
-            execute_on_both(&limbo_conn, &sqlite_conn, "DROP TABLE t", &context);
+            execute_on_both(&zefirdb_conn, &sqlite_conn, "DROP TABLE t", &context);
         }
     }
 }

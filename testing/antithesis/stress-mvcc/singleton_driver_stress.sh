@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
 
-/bin/turso_stress --nr-threads 2 --nr-iterations 10000 --tx-mode concurrent
+/bin/zefirdb_stress --nr-threads 2 --nr-iterations 10000 --tx-mode concurrent

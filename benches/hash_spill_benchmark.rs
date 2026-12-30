@@ -7,10 +7,10 @@ use codspeed_criterion_compat::{
 };
 
 use std::sync::Arc;
-use turso_core::types::Value;
-use turso_core::vdbe::hash_table::{HashTable, HashTableConfig};
-use turso_core::vdbe::CollationSeq;
-use turso_core::{IOResult, MemoryIO, Numeric};
+use zefirdb_core::types::Value;
+use zefirdb_core::vdbe::hash_table::{HashTable, HashTableConfig};
+use zefirdb_core::vdbe::CollationSeq;
+use zefirdb_core::{IOResult, MemoryIO, Numeric};
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -23,8 +23,8 @@ fn create_hash_table(mem_budget: usize) -> HashTable {
         initial_buckets: 64,
         mem_budget,
         num_keys: 1,
-        collations: turso_core::alloc::vec![CollationSeq::BINARY],
-        temp_store: turso_core::TempStore::Default,
+        collations: zefirdb_core::alloc::vec![CollationSeq::BINARY],
+        temp_store: zefirdb_core::TempStore::Default,
         track_matched: false,
         partition_count: None,
     };
@@ -34,7 +34,7 @@ fn create_hash_table(mem_budget: usize) -> HashTable {
 /// Insert entries with integer keys and no payload
 fn insert_integer_entries(ht: &mut HashTable, count: usize) {
     for i in 0..count {
-        let key = turso_core::alloc::vec![Value::from_i64(i as i64)];
+        let key = zefirdb_core::alloc::vec![Value::from_i64(i as i64)];
         let _ = ht.insert_row(key, i as i64, None);
     }
 }
@@ -44,7 +44,7 @@ fn insert_integer_entries(ht: &mut HashTable, count: usize) {
 fn insert_entries_with_text_payload(ht: &mut HashTable, count: usize, text_size: usize) {
     let payload_text: String = "x".repeat(text_size);
     for i in 0..count {
-        let values = turso_core::alloc::vec![
+        let values = zefirdb_core::alloc::vec![
             Value::from_i64(i as i64),
             Value::Text(payload_text.clone().into())
         ];
@@ -55,13 +55,13 @@ fn insert_entries_with_text_payload(ht: &mut HashTable, count: usize, text_size:
 /// Insert entries with text keys (for NOCASE hash testing)
 fn insert_text_key_entries(ht: &mut HashTable, count: usize) {
     for i in 0..count {
-        let key = turso_core::alloc::vec![Value::Text(format!("key_{i}").into())];
+        let key = zefirdb_core::alloc::vec![Value::Text(format!("key_{i}").into())];
         let _ = ht.insert_row(key, i as i64, None);
     }
 }
 
 /// Benchmark: Build phase with tight memory budget (forces frequent spilling)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_build_tight_budget(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Build (Tight Budget)");
 
@@ -101,7 +101,7 @@ fn bench_build_tight_budget(c: &mut Criterion) {
 }
 
 /// Benchmark: Build phase with relaxed memory budget (occasional spilling)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_build_relaxed_budget(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Build (Relaxed Budget)");
 
@@ -141,7 +141,7 @@ fn bench_build_relaxed_budget(c: &mut Criterion) {
 }
 
 /// Benchmark: Build + Probe with spilling
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_build_and_probe(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Build+Probe");
 
@@ -162,7 +162,7 @@ fn bench_build_and_probe(c: &mut Criterion) {
                     let mut found = 0;
                     for i in 0..count {
                         let key =
-                            turso_core::alloc::vec![Value::Numeric(Numeric::Integer(i as i64))];
+                            zefirdb_core::alloc::vec![Value::Numeric(Numeric::Integer(i as i64))];
                         if ht.has_spilled() {
                             let partition_idx = ht.partition_for_keys(&key).unwrap();
                             if !ht.is_partition_loaded(partition_idx) {
@@ -200,7 +200,7 @@ fn bench_build_and_probe(c: &mut Criterion) {
                     // Probe phase
                     let mut found = 0;
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::from_i64(i as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64(i as i64)];
                         if ht.has_spilled() {
                             let partition_idx = ht.partition_for_keys(&key).unwrap();
                             if !ht.is_partition_loaded(partition_idx) {
@@ -230,7 +230,7 @@ fn bench_build_and_probe(c: &mut Criterion) {
 }
 
 /// Benchmark: Text key hashing (tests NOCASE optimization)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_text_key_hashing(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Text Keys");
 
@@ -248,8 +248,8 @@ fn bench_text_key_hashing(c: &mut Criterion) {
                         initial_buckets: 64,
                         mem_budget: 64 * 1024,
                         num_keys: 1,
-                        collations: turso_core::alloc::vec![CollationSeq::BINARY],
-                        temp_store: turso_core::TempStore::Default,
+                        collations: zefirdb_core::alloc::vec![CollationSeq::BINARY],
+                        temp_store: zefirdb_core::TempStore::Default,
                         track_matched: false,
                         partition_count: None,
                     };
@@ -272,8 +272,8 @@ fn bench_text_key_hashing(c: &mut Criterion) {
                         initial_buckets: 64,
                         mem_budget: 64 * 1024,
                         num_keys: 1,
-                        collations: turso_core::alloc::vec![CollationSeq::NOCASE],
-                        temp_store: turso_core::TempStore::Default,
+                        collations: zefirdb_core::alloc::vec![CollationSeq::NOCASE],
+                        temp_store: zefirdb_core::TempStore::Default,
                         track_matched: false,
                         partition_count: None,
                     };
@@ -291,7 +291,7 @@ fn bench_text_key_hashing(c: &mut Criterion) {
 
 /// Benchmark: Build + Probe and DISTINCT without spilling, from a few rows to
 /// many more rows than the initial bucket count
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_in_memory(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable In Memory");
 
@@ -307,7 +307,7 @@ fn bench_in_memory(c: &mut Criterion) {
                     let _ = ht.finalize_build(None);
                     let mut found = 0;
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::from_i64(i as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64(i as i64)];
                         if ht.probe(key, None).unwrap().is_some() {
                             found += 1;
                         }
@@ -340,7 +340,7 @@ fn bench_in_memory(c: &mut Criterion) {
 
 /// Benchmark: Build + Probe without spilling, with key shapes of real tables:
 /// text keys, NOCASE text keys, single-column payloads, duplicate keys, and misses
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_in_memory_key_shapes(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable In Memory Key Shapes");
 
@@ -353,7 +353,7 @@ fn bench_in_memory_key_shapes(c: &mut Criterion) {
                 let _ = ht.finalize_build(None);
                 let mut found = 0;
                 for i in 0..count {
-                    let key = turso_core::alloc::vec![Value::Text(format!("key_{i}").into())];
+                    let key = zefirdb_core::alloc::vec![Value::Text(format!("key_{i}").into())];
                     if ht.probe(key, None).unwrap().is_some() {
                         found += 1;
                     }
@@ -369,13 +369,13 @@ fn bench_in_memory_key_shapes(c: &mut Criterion) {
                 b.iter(|| {
                     let mut ht = create_in_memory_hash_table_with_collation(CollationSeq::NOCASE);
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::Text(format!("Key_{i}").into())];
+                        let key = zefirdb_core::alloc::vec![Value::Text(format!("Key_{i}").into())];
                         let _ = ht.insert_row(key, i as i64, None);
                     }
                     let _ = ht.finalize_build(None);
                     let mut found = 0;
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::Text(format!("key_{i}").into())];
+                        let key = zefirdb_core::alloc::vec![Value::Text(format!("key_{i}").into())];
                         if ht.probe(key, None).unwrap().is_some() {
                             found += 1;
                         }
@@ -395,7 +395,7 @@ fn bench_in_memory_key_shapes(c: &mut Criterion) {
                     let _ = ht.finalize_build(None);
                     let mut found = 0;
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::from_i64(i as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64(i as i64)];
                         if ht.probe(key, None).unwrap().is_some() {
                             found += 1;
                         }
@@ -413,13 +413,13 @@ fn bench_in_memory_key_shapes(c: &mut Criterion) {
                 b.iter(|| {
                     let mut ht = create_in_memory_hash_table();
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::from_i64((i / 4) as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64((i / 4) as i64)];
                         let _ = ht.insert_row(key, i as i64, None);
                     }
                     let _ = ht.finalize_build(None);
                     let mut found = 0;
                     for key in 0..count / 4 {
-                        let key = turso_core::alloc::vec![Value::from_i64(key as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64(key as i64)];
                         if ht.probe(key, None).unwrap().is_some() {
                             found += 1;
                             while ht.next_match().unwrap().is_some() {
@@ -443,7 +443,7 @@ fn bench_in_memory_key_shapes(c: &mut Criterion) {
                     let _ = ht.finalize_build(None);
                     let mut found = 0;
                     for i in 0..count {
-                        let key = turso_core::alloc::vec![Value::from_i64((i * 2) as i64)];
+                        let key = zefirdb_core::alloc::vec![Value::from_i64((i * 2) as i64)];
                         if ht.probe(key, None).unwrap().is_some() {
                             found += 1;
                         }
@@ -468,8 +468,8 @@ fn create_in_memory_hash_table_with_collation(collation: CollationSeq) -> HashTa
         initial_buckets: 1024,
         mem_budget: usize::MAX,
         num_keys: 1,
-        collations: turso_core::alloc::vec![collation],
-        temp_store: turso_core::TempStore::Memory,
+        collations: zefirdb_core::alloc::vec![collation],
+        temp_store: zefirdb_core::TempStore::Memory,
         track_matched: false,
         partition_count: None,
     };
@@ -477,7 +477,7 @@ fn create_in_memory_hash_table_with_collation(collation: CollationSeq) -> HashTa
 }
 
 /// Benchmark: Large payload serialization
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_large_payload_spill(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Large Payload Spill");
 
@@ -503,7 +503,7 @@ fn bench_large_payload_spill(c: &mut Criterion) {
 }
 
 /// Benchmark: Spilled DISTINCT with many buffered entries per partition
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_spilled_distinct(c: &mut Criterion) {
     let mut group = c.benchmark_group("HashTable Spilled Distinct");
 

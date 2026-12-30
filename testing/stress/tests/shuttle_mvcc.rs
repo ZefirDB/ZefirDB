@@ -2,15 +2,15 @@
 
 use shuttle::scheduler::{PctScheduler, RandomScheduler, Schedule, Scheduler, Task, TaskId};
 use shuttle::sync::Barrier;
-use turso::Builder;
-use turso_stress::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use turso_stress::sync::Arc;
+use zefirdb::Builder;
+use zefirdb_stress::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use zefirdb_stress::sync::Arc;
 
 fn shuttle_config() -> shuttle::Config {
-    turso_stress::shuttle_config()
+    zefirdb_stress::shuttle_config()
 }
 
-async fn setup_mvcc_db(schema: &str) -> (turso::Database, tempfile::TempDir) {
+async fn setup_mvcc_db(schema: &str) -> (zefirdb::Database, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("test.db");
     let db = Builder::new_local(db_path.to_str().unwrap())
@@ -30,13 +30,13 @@ async fn setup_mvcc_db(schema: &str) -> (turso::Database, tempfile::TempDir) {
     (db, dir)
 }
 
-async fn query_i64(conn: &turso::Connection, sql: &str) -> i64 {
+async fn query_i64(conn: &zefirdb::Connection, sql: &str) -> i64 {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let row = rows.next().await.unwrap().unwrap();
     row.get::<i64>(0).unwrap()
 }
 
-async fn query_string(conn: &turso::Connection, sql: &str) -> String {
+async fn query_string(conn: &zefirdb::Connection, sql: &str) -> String {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let row = rows.next().await.unwrap().unwrap();
     row.get::<String>(0).unwrap()
@@ -90,7 +90,7 @@ async fn concurrent_delete_btree_only_row_scenario(indexed: bool) {
         let conn = db.connect().unwrap();
         let barrier = barrier.clone();
         let successful_deletes = successful_deletes.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
             assert_eq!(
                 query_i64(&conn, "SELECT value FROM docs WHERE id = 7").await,
@@ -103,7 +103,7 @@ async fn concurrent_delete_btree_only_row_scenario(indexed: bool) {
                     successful_deletes.fetch_add(1, Ordering::SeqCst);
                     true
                 }
-                Err(turso::Error::Error(message)) if message == "Write-write conflict" => false,
+                Err(zefirdb::Error::Error(message)) if message == "Write-write conflict" => false,
                 Err(error) => panic!("unexpected DELETE error: {error:?}"),
             };
             barrier.wait();
@@ -156,7 +156,7 @@ async fn lost_updates_scenario(num_workers: usize, rounds: usize) {
             let conn = db.connect().unwrap();
             let barrier = barrier.clone();
             let total_committed = total_committed.clone();
-            handles.push(turso_stress::future::spawn(async move {
+            handles.push(zefirdb_stress::future::spawn(async move {
                 barrier.wait();
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
                 if conn
@@ -217,7 +217,7 @@ async fn snapshot_isolation_scenario(num_writers: usize, num_readers: usize, wri
     for w in 0..num_writers as i64 {
         let conn = db.connect().unwrap();
         let done = done.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             let mut i = 0i64;
             while !done.load(Ordering::Relaxed) && i < writer_rounds {
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
@@ -250,7 +250,7 @@ async fn snapshot_isolation_scenario(num_writers: usize, num_readers: usize, wri
         let conn = db.connect().unwrap();
         let done = done.clone();
         let violation_count = violation_count.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             let mut i = 0;
             while !done.load(Ordering::Relaxed) && i < writer_rounds {
                 conn.execute("BEGIN CONCURRENT", ())
@@ -306,7 +306,7 @@ async fn ghost_commits_scenario(num_workers: usize, ops_per_worker: i64) {
     for worker_id in 0..num_workers as i64 {
         let conn = db.connect().unwrap();
         let barrier = barrier.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             barrier.wait();
             let mut successes = 0i64;
             let mut errors = 0i64;
@@ -318,7 +318,7 @@ async fn ghost_commits_scenario(num_workers: usize, ops_per_worker: i64) {
                     .await
                 {
                     Ok(_) => successes += 1,
-                    Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => errors += 1,
+                    Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => errors += 1,
                     Err(e) => panic!("unexpected error: {e:?}"),
                 }
             }
@@ -376,7 +376,7 @@ async fn disjoint_writes_no_false_conflict_scenario(num_workers: usize, rounds: 
     for worker_id in 1..=num_workers as i64 {
         let conn = db.connect().unwrap();
         let barrier = barrier.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             barrier.wait();
             for i in 0..rounds {
                 let new_val = worker_id * 1000 + i + 1;
@@ -440,7 +440,7 @@ async fn otv_scenario(num_writers: usize, num_readers: usize, rounds: i64) {
     for w in 0..num_writers {
         let conn = db.connect().unwrap();
         let violation_found = violation_found.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             for i in 0..rounds {
                 let new_val = (w as i64) * 1000 + i + 1;
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
@@ -471,7 +471,7 @@ async fn otv_scenario(num_writers: usize, num_readers: usize, rounds: i64) {
     for _ in 0..num_readers {
         let conn = db.connect().unwrap();
         let violation_found = violation_found.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             for _ in 0..rounds {
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
                 let val1 = query_i64(&conn, "SELECT val FROM t WHERE id = 1").await;
@@ -528,7 +528,7 @@ async fn rollback_isolation_scenario(num_writers: usize, num_readers: usize, rou
     // Writers: update then always rollback
     for w in 0..num_writers {
         let conn = db.connect().unwrap();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             for i in 0..rounds {
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
                 let aborted_val = format!("aborted_w{w}_i{i}");
@@ -547,7 +547,7 @@ async fn rollback_isolation_scenario(num_writers: usize, num_readers: usize, rou
     for _ in 0..num_readers {
         let conn = db.connect().unwrap();
         let violation_found = violation_found.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             for _ in 0..rounds {
                 let val = query_string(&conn, "SELECT val FROM t WHERE id = 1").await;
                 if val != "committed" {
@@ -595,7 +595,7 @@ async fn phantom_prevention_scenario(num_writers: usize, num_readers: usize, ops
     for w in 0..num_writers as i64 {
         let conn = db.connect().unwrap();
         let barrier = barrier.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             barrier.wait();
             for i in 0..ops_per_writer {
                 let id = w * 10_000 + i;
@@ -621,7 +621,7 @@ async fn phantom_prevention_scenario(num_writers: usize, num_readers: usize, ops
         let conn = db.connect().unwrap();
         let violation_found = violation_found.clone();
         let barrier = barrier.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             barrier.wait();
             for _ in 0..ops_per_writer {
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
@@ -681,7 +681,7 @@ async fn speculative_abort_delete_scenario(num_workers: usize, rounds: i64) {
         let conn = db.connect().unwrap();
         let barrier = barrier.clone();
         let should_rollback = w % 2 == 0;
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             barrier.wait();
             for i in 0..rounds {
                 conn.execute("BEGIN CONCURRENT", ()).await.unwrap();
@@ -789,7 +789,7 @@ async fn begin_publish_window_gc_scenario(num_readers: usize, rounds: i64) {
 
     {
         let conn = db.connect().unwrap();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             for i in 0..rounds {
                 let _ = conn
                     .execute(&format!("UPDATE t SET val = {} WHERE id = 1", i + 1), ())
@@ -801,7 +801,7 @@ async fn begin_publish_window_gc_scenario(num_readers: usize, rounds: i64) {
     for _ in 0..num_readers {
         let conn = db.connect().unwrap();
         let row_disappeared = row_disappeared.clone();
-        handles.push(turso_stress::future::spawn(async move {
+        handles.push(zefirdb_stress::future::spawn(async move {
             let mut saw_one = false;
 
             for _ in 0..rounds {
@@ -892,7 +892,7 @@ async fn index_scan_after_concurrent_delete_rollback_scenario() {
     let reader_handle = {
         let start = start.clone();
         let writer_done = writer_done.clone();
-        turso_stress::future::spawn(async move {
+        zefirdb_stress::future::spawn(async move {
             start.wait();
             assert_eq!(
                 rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
@@ -914,7 +914,7 @@ async fn index_scan_after_concurrent_delete_rollback_scenario() {
         })
     };
 
-    let writer_handle = turso_stress::future::spawn(async move {
+    let writer_handle = zefirdb_stress::future::spawn(async move {
         start.wait();
         assert_eq!(
             writer
@@ -1015,7 +1015,7 @@ async fn fts_aborted_writer_scenario() {
         let ready = ready.clone();
         let start = start.clone();
         let db = db.clone();
-        turso_stress::future::spawn(async move {
+        zefirdb_stress::future::spawn(async move {
             let writer = db.connect().unwrap();
             writer.execute("BEGIN CONCURRENT", ()).await.unwrap();
             let docs = (2..=201)
@@ -1066,7 +1066,7 @@ async fn fts_aborted_writer_scenario() {
     let result = optimize.execute(()).await;
     writer_handle.await.unwrap();
     assert!(
-        matches!(result, Ok(_) | Err(turso::Error::BusySnapshot(_))),
+        matches!(result, Ok(_) | Err(zefirdb::Error::BusySnapshot(_))),
         "FTS returned an unexpected error after a writer aborted: {result:?}"
     );
 }

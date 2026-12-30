@@ -37,7 +37,7 @@ import numpy as np
 # matplotlib `marker`, filled and hollow.
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00", "marker": "s", "tikz_marks": ("square*", "square")},
-    "turso": {"name": "Turso", "color": "#0072B2", "marker": "o", "tikz_marks": ("*", "o")},
+    "zefirdb": {"name": "ZefirDB", "color": "#0072B2", "marker": "o", "tikz_marks": ("*", "o")},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 FALLBACK_MARKERS = [("^", ("triangle*", "triangle")), ("D", ("diamond*", "diamond")),
@@ -51,7 +51,7 @@ def main():
                         help="output file; repeat for several formats "
                              "(default throughput.png)")
     parser.add_argument("--name", action="append", default=[], metavar="ENGINE=NAME",
-                        help="legend name for an engine, e.g. turso=Limbo")
+                        help="legend name for an engine, e.g. zefirdb=ZefirDB")
     args = parser.parse_args()
     names = dict(name.split("=", 1) for name in args.name)
 

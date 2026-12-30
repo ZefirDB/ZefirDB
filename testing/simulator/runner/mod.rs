@@ -13,7 +13,7 @@ pub(crate) mod swarm;
 
 const FAULT_ERROR_MSG: &str = "Injected Fault";
 
-pub(crate) trait SimIO: turso_core::IO {
+pub(crate) trait SimIO: zefirdb_core::IO {
     fn inject_fault(&self, fault: bool);
 
     /// Inject faults selectively per database file.
@@ -28,7 +28,7 @@ pub(crate) trait SimIO: turso_core::IO {
     fn close_files(&self);
 
     /// Discard writes not covered by a completed successful file sync.
-    fn power_loss(&self) -> turso_core::Result<()>;
+    fn power_loss(&self) -> zefirdb_core::Result<()>;
 
     fn persist_files(&self) -> anyhow::Result<()>;
 }

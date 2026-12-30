@@ -1,6 +1,6 @@
 //! This fuzzer uses schema introspection (rather than shadow state) to detect
 //! the current database schema and generates statements based on it. It uses a
-//! differential oracle to compare Turso results with SQLite.
+//! differential oracle to compare ZefirDB results with SQLite.
 
 pub mod fk_coverage;
 pub mod generate;

@@ -6,7 +6,7 @@ mod keywords;
 use std::sync::Arc;
 
 use keywords::KEYWORDS;
-use turso_ext::{
+use zefirdb_ext::{
     register_extension, Connection, ConstraintInfo, ConstraintOp, ConstraintUsage, IndexInfo,
     OrderByInfo, ResultCode, VTabCursor, VTabModule, VTabModuleDerive, VTable, Value,
 };
@@ -68,7 +68,7 @@ struct CompletionVTabModule {}
 impl VTabModule for CompletionVTabModule {
     type Table = CompletionTable;
     const NAME: &'static str = "completion";
-    const VTAB_KIND: turso_ext::VTabKind = turso_ext::VTabKind::TableValuedFunction;
+    const VTAB_KIND: zefirdb_ext::VTabKind = zefirdb_ext::VTabKind::TableValuedFunction;
 
     fn create(_args: &[Value]) -> Result<(String, Self::Table), ResultCode> {
         let schema = "CREATE TABLE completion (

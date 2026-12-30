@@ -1,5 +1,5 @@
 mod errors;
-mod turso_connection;
-mod turso_db;
-mod turso_statement;
 mod utils;
+mod zefirdb_connection;
+mod zefirdb_db;
+mod zefirdb_statement;

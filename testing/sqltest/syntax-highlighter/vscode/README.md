@@ -1,6 +1,6 @@
 # SQLTest Syntax Highlighting for VS Code
 
-Syntax highlighting for Turso's `.sqltest` test files.
+Syntax highlighting for ZefirDB's `.sqltest` test files.
 
 ## Installation
 

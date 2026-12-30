@@ -41,12 +41,12 @@
 #   CODSPEED_DRIFT_HEAD        End at this main commit instead of the newest one.
 #   CODSPEED_DRIFT_PREVIOUS    Use the issue body in this file as the previous
 #                              open report instead of looking it up on GitHub.
-#   REPO                       GitHub repository, default tursodatabase/turso.
+#   REPO                       GitHub repository, default ZefirDB/ZefirDB.
 #
 # Needs: git history of main (first-parent), gh (authenticated), jq, curl.
 set -euo pipefail
 
-repo=${REPO:-tursodatabase/turso}
+repo=${REPO:-ZefirDB/ZefirDB}
 threshold=${CODSPEED_DRIFT_THRESHOLD:-0.05}
 days=${CODSPEED_DRIFT_DAYS:-7}
 not_before=${CODSPEED_DRIFT_NOT_BEFORE:-}

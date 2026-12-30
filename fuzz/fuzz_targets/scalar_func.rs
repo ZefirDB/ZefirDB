@@ -2,20 +2,20 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use turso_core::functions::datetime::{
+use zefirdb_core::functions::datetime::{
     exec_date, exec_datetime_full, exec_julianday, exec_strftime, exec_time, exec_timediff,
     exec_unixepoch,
 };
-use turso_core::functions::printf::exec_printf;
-use turso_core::io::clock::DefaultClock;
-use turso_core::json::{
+use zefirdb_core::functions::printf::exec_printf;
+use zefirdb_core::io::clock::DefaultClock;
+use zefirdb_core::json::{
     is_json_valid, json_array, json_array_length, json_edit, json_error_position, json_extract,
     json_object, json_patch, json_quote, json_remove, json_type, JsonCacheCell, OutputVariant,
     PathOperationMode, JSON_VALID_FLAG_TEXT_STRICT,
 };
-use turso_core::vdbe::Register;
-use turso_core::MathFunc;
-use turso_core::Value as CoreValue;
+use zefirdb_core::vdbe::Register;
+use zefirdb_core::MathFunc;
+use zefirdb_core::Value as CoreValue;
 
 const MAX_VARIADIC_ARGS: usize = 100;
 

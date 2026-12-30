@@ -2,14 +2,14 @@
 
 use shuttle::scheduler::PctScheduler;
 use shuttle::sync::Barrier;
-use turso::Builder;
-use turso_stress::sync::Arc;
+use zefirdb::Builder;
+use zefirdb_stress::sync::Arc;
 
 fn shuttle_config() -> shuttle::Config {
-    turso_stress::shuttle_config()
+    zefirdb_stress::shuttle_config()
 }
 
-async fn query_i64s(conn: &turso::Connection, sql: &str) -> Vec<i64> {
+async fn query_i64s(conn: &zefirdb::Connection, sql: &str) -> Vec<i64> {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let mut values = Vec::new();
     while let Some(row) = rows.next().await.unwrap() {
@@ -18,7 +18,7 @@ async fn query_i64s(conn: &turso::Connection, sql: &str) -> Vec<i64> {
     values
 }
 
-async fn truncate_checkpoint(conn: &turso::Connection) -> turso::Result<bool> {
+async fn truncate_checkpoint(conn: &zefirdb::Connection) -> zefirdb::Result<bool> {
     let mut rows = conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
     let row = rows
         .next()
@@ -83,13 +83,13 @@ async fn passive_truncate_late_commit_scenario() -> bool {
     let start = Arc::new(Barrier::new(2));
     let checkpoint_conn = db.connect().unwrap();
     let checkpoint_start = start.clone();
-    let checkpoint = turso_stress::future::spawn(async move {
+    let checkpoint = zefirdb_stress::future::spawn(async move {
         checkpoint_start.wait();
         truncate_checkpoint(&checkpoint_conn).await
     });
 
     let writer_conn = db.connect().unwrap();
-    let writer = turso_stress::future::spawn(async move {
+    let writer = zefirdb_stress::future::spawn(async move {
         start.wait();
         let mut acknowledged = Vec::new();
         for id in CHECKPOINT_ROWS + 2..CHECKPOINT_ROWS + 2 + LATE_WRITES {
@@ -101,7 +101,7 @@ async fn passive_truncate_late_commit_scenario() -> bool {
                 .await
             {
                 Ok(_) => acknowledged.push(id),
-                Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => {}
+                Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => {}
                 Err(err) => panic!("late writer failed unexpectedly: {err:?}"),
             }
         }
@@ -110,7 +110,7 @@ async fn passive_truncate_late_commit_scenario() -> bool {
 
     let checkpoint_succeeded = match checkpoint.await.unwrap() {
         Ok(succeeded) => succeeded,
-        Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => false,
+        Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => false,
         Err(err) => panic!("checkpoint failed unexpectedly: {err:?}"),
     };
     let acknowledged = writer.await.unwrap();

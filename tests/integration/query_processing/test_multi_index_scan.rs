@@ -1,5 +1,5 @@
 use crate::assertions::{AssertColumn, AssertQueryPlan, Cell};
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use asserting::prelude::*;
 use core_tester::common::sqlite_exec_rows;
 
@@ -9,14 +9,14 @@ use core_tester::common::sqlite_exec_rows;
 #[test]
 fn null_rejecting_or_term_converts_left_join_and_uses_multi_index_scan() {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
-    limbo_exec_rows(&conn, "CREATE TABLE g(id INTEGER PRIMARY KEY)");
-    limbo_exec_rows(&conn, "CREATE TABLE h(id INTEGER, v INTEGER, w INTEGER)");
-    limbo_exec_rows(&conn, "CREATE INDEX hv ON h(v)");
-    limbo_exec_rows(&conn, "CREATE INDEX hw ON h(w)");
+    zefirdb_exec_rows(&conn, "CREATE TABLE g(id INTEGER PRIMARY KEY)");
+    zefirdb_exec_rows(&conn, "CREATE TABLE h(id INTEGER, v INTEGER, w INTEGER)");
+    zefirdb_exec_rows(&conn, "CREATE INDEX hv ON h(v)");
+    zefirdb_exec_rows(&conn, "CREATE INDEX hw ON h(w)");
 
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "EXPLAIN QUERY PLAN SELECT * FROM g LEFT JOIN h ON g.id = h.id WHERE h.v = 5 OR h.w = 7",
     ))
@@ -37,7 +37,7 @@ fn multi_index_or_scan_not_used_for_outer_join_rhs() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::new_empty();
     let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let mut ddl = vec![
         "CREATE TABLE t1(id INTEGER PRIMARY KEY, a INT, b INT, c INT)".to_string(),
@@ -50,7 +50,7 @@ fn multi_index_or_scan_not_used_for_outer_join_rhs() {
         }
     }
     for stmt in &ddl {
-        limbo_exec_rows(&conn, stmt);
+        zefirdb_exec_rows(&conn, stmt);
         sqlite_conn.execute(stmt, []).unwrap();
     }
 
@@ -99,7 +99,7 @@ LEFT JOIN t3 ON {on_condition} \
 JOIN t4 ON t3.b = t4.b OR t3.c = t4.c \
 WHERE t4.b = 8"
         );
-        assert_that!(limbo_exec_rows(&conn, &query))
+        assert_that!(zefirdb_exec_rows(&conn, &query))
             .named(format!("rows for ON `{on_condition}`"))
             .is_equal_to(sqlite_exec_rows(&sqlite_conn, &query));
     }
@@ -109,12 +109,13 @@ WHERE t4.b = 8"
     let inner = "SELECT count(*) FROM t1 \
 JOIN t3 ON t1.a = t3.a \
 JOIN t4 ON t3.b = t4.b OR t3.c = t4.c";
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         &format!("EXPLAIN QUERY PLAN {inner}")
     ))
     .has_step_containing("MULTI-INDEX OR t3");
-    assert_that!(limbo_exec_rows(&conn, inner)).is_equal_to(sqlite_exec_rows(&sqlite_conn, inner));
+    assert_that!(zefirdb_exec_rows(&conn, inner))
+        .is_equal_to(sqlite_exec_rows(&sqlite_conn, inner));
 }
 
 #[test]
@@ -134,26 +135,26 @@ fn debug_tracing_does_not_crash_multi_index_update() {
 
     tracing::subscriber::with_default(subscriber, || {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         for statement in [
             "CREATE TABLE t(a INTEGER, b INTEGER, c INTEGER)",
             "CREATE INDEX ia ON t(a)",
             "CREATE INDEX ib ON t(b)",
         ] {
-            limbo_exec_rows(&conn, statement);
+            zefirdb_exec_rows(&conn, statement);
         }
 
-        assert_that!(limbo_exec_rows(
+        assert_that!(zefirdb_exec_rows(
             &conn,
             "EXPLAIN QUERY PLAN UPDATE t SET c = 8 WHERE a = 1 OR b = 2",
         ))
         .column(3)
         .contains(Cell::from("MULTI-INDEX OR t (ia, ib)"));
 
-        limbo_exec_rows(&conn, "INSERT INTO t VALUES (1, 2, 0)");
-        limbo_exec_rows(&conn, "UPDATE t SET c = 8 WHERE a = 1 OR b = 2");
-        assert_that!(limbo_exec_rows(&conn, "SELECT c FROM t")).is_equal_to(vec![row![8]]);
+        zefirdb_exec_rows(&conn, "INSERT INTO t VALUES (1, 2, 0)");
+        zefirdb_exec_rows(&conn, "UPDATE t SET c = 8 WHERE a = 1 OR b = 2");
+        assert_that!(zefirdb_exec_rows(&conn, "SELECT c FROM t")).is_equal_to(vec![row![8]]);
     });
 
     assert_that!(std::fs::read_to_string(log.path()).expect("read temporary debug log"))

@@ -8,13 +8,13 @@ use std::{
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 use serde_json::{json, Value as JsonValue};
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Database, OpenFlags, OpenOptions, PlatformIO, SessionRole, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Parser)]
-#[command(name = "turso-join-benchmark")]
+#[command(name = "zefirdb-join-benchmark")]
 #[command(about = "Measure join query execution without printing result rows")]
 struct Args {
     /// Database file that contains the benchmark data.
@@ -161,12 +161,12 @@ fn load_queries(
     Ok(queries)
 }
 
-fn set_timeout(statement: &mut turso_core::Statement, timeout_seconds: u64) {
+fn set_timeout(statement: &mut zefirdb_core::Statement, timeout_seconds: u64) {
     let timeout = (timeout_seconds != 0).then(|| Duration::from_secs(timeout_seconds));
     statement.set_query_timeout_override(Some(timeout));
 }
 
-fn execute(database: &Database, statement: &mut turso_core::Statement) -> Result<u64> {
+fn execute(database: &Database, statement: &mut zefirdb_core::Statement) -> Result<u64> {
     let mut result_rows = 0_u64;
     loop {
         match statement.step()? {
@@ -179,7 +179,7 @@ fn execute(database: &Database, statement: &mut turso_core::Statement) -> Result
     }
 }
 
-fn print_plan(connection: &Arc<turso_core::Connection>, query: &Query) -> Result<()> {
+fn print_plan(connection: &Arc<zefirdb_core::Connection>, query: &Query) -> Result<()> {
     let sql = format!("EXPLAIN QUERY PLAN FORMAT=JSON {}", query.sql);
     let rows = connection.prepare(sql)?.run_collect_rows()?;
     let Some(Value::Text(plan)) = rows.first().and_then(|row| row.first()) else {

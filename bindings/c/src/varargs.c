@@ -5,7 +5,7 @@
 ** entry point must genuinely be variadic).
 **
 ** Each function here decodes its va_list and forwards to a non-variadic
-** `turso_*` function exported from the Rust side of the crate. The public
+** `zefirdb_*` function exported from the Rust side of the crate. The public
 ** sqlite3_* symbol itself is a naked-function trampoline in lib.rs that
 ** tail-jumps here: rustc only exports Rust items from cdylibs, so the
 ** exported symbol must be a Rust item, and a tail jump preserves the
@@ -20,7 +20,7 @@ typedef struct sqlite3 sqlite3;
 
 #define SQLITE_ERROR 1
 
-extern int turso_db_config_int(sqlite3 *db, int op, int value, int *p_out);
+extern int zefirdb_db_config_int(sqlite3 *db, int op, int value, int *p_out);
 
 /*
 ** sqlite3_db_config() argument shapes, by op:
@@ -35,7 +35,7 @@ extern int turso_db_config_int(sqlite3 *db, int op, int value, int *p_out);
 #define DBCONFIG_BOOL_FIRST 1002 /* SQLITE_DBCONFIG_ENABLE_FKEY */
 #define DBCONFIG_BOOL_LAST  1017 /* SQLITE_DBCONFIG_TRUSTED_SCHEMA */
 
-int turso_sqlite3_db_config_va(sqlite3 *db, int op, ...) {
+int zefirdb_sqlite3_db_config_va(sqlite3 *db, int op, ...) {
     va_list ap;
     int value;
     int *p_out;
@@ -47,10 +47,10 @@ int turso_sqlite3_db_config_va(sqlite3 *db, int op, ...) {
     value = va_arg(ap, int);
     p_out = va_arg(ap, int *);
     va_end(ap);
-    return turso_db_config_int(db, op, value, p_out);
+    return zefirdb_db_config_int(db, op, value, p_out);
 }
 
-extern char *turso_printf_va(const char *fmt, void *ap);
+extern char *zefirdb_printf_va(const char *fmt, void *ap);
 extern void sqlite3_free(void *p);
 
 /*
@@ -59,22 +59,22 @@ extern void sqlite3_free(void *p);
 ** each argument with the C type that grammar dictates — the only work a
 ** va_list requires from C.
 */
-int turso_va_i32(void *ap) { return va_arg(*(va_list *)ap, int); }
-long long turso_va_i64(void *ap) { return va_arg(*(va_list *)ap, long long); }
-double turso_va_f64(void *ap) { return va_arg(*(va_list *)ap, double); }
-void *turso_va_ptr(void *ap) { return va_arg(*(va_list *)ap, void *); }
+int zefirdb_va_i32(void *ap) { return va_arg(*(va_list *)ap, int); }
+long long zefirdb_va_i64(void *ap) { return va_arg(*(va_list *)ap, long long); }
+double zefirdb_va_f64(void *ap) { return va_arg(*(va_list *)ap, double); }
+void *zefirdb_va_ptr(void *ap) { return va_arg(*(va_list *)ap, void *); }
 
-char *turso_sqlite3_mprintf_va(const char *fmt, ...) {
+char *zefirdb_sqlite3_mprintf_va(const char *fmt, ...) {
     va_list ap;
     char *r;
 
     va_start(ap, fmt);
-    r = turso_printf_va(fmt, &ap);
+    r = zefirdb_printf_va(fmt, &ap);
     va_end(ap);
     return r;
 }
 
-char *turso_sqlite3_snprintf_va(int n, char *buf, const char *fmt, ...) {
+char *zefirdb_sqlite3_snprintf_va(int n, char *buf, const char *fmt, ...) {
     va_list ap;
     char *s;
     size_t len;
@@ -83,7 +83,7 @@ char *turso_sqlite3_snprintf_va(int n, char *buf, const char *fmt, ...) {
         return buf;
     }
     va_start(ap, fmt);
-    s = turso_printf_va(fmt, &ap);
+    s = zefirdb_printf_va(fmt, &ap);
     va_end(ap);
     if (!s) {
         buf[0] = 0;

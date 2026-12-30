@@ -7,7 +7,7 @@
 //! show this, and the opcode counters count one `Next` once however many entries it walks.
 //!
 //! These tests read the cursor work counters of each statement
-//! ([`turso_core::CursorWork`], debug builds only): the raw MvStore entries and B-tree rows that cursors
+//! ([`zefirdb_core::CursorWork`], debug builds only): the raw MvStore entries and B-tree rows that cursors
 //! looked at, the seeks into each source and the visibility checks. Each cell of a table
 //! is a database state of size N and a query. The test runs the cell at N and at 4N and
 //! checks that each counter grows within the class of the cell:
@@ -92,14 +92,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::num::NonZero;
 use std::sync::{Arc, OnceLock};
-use turso_core::alloc::DynAllocator;
-use turso_core::io::MemoryIO;
-use turso_core::mvcc::cursor::CursorYieldPoint;
-use turso_core::mvcc::database::MvStore;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::mvcc::MvccClock;
-use turso_core::{Connection, CursorWork, DatabaseOpts, LimboError, Statement, StepResult, Value};
+use zefirdb_core::alloc::DynAllocator;
+use zefirdb_core::io::MemoryIO;
+use zefirdb_core::mvcc::cursor::CursorYieldPoint;
+use zefirdb_core::mvcc::database::MvStore;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::mvcc::MvccClock;
+use zefirdb_core::{
+    Connection, CursorWork, DatabaseOpts, Statement, StepResult, Value, ZefirError,
+};
 
 /// The size of the state at the smaller run. The larger run uses `4 * N`.
 const N: usize = 200;
@@ -427,13 +429,13 @@ impl Other {
             // application drops or retries it.
             Ok(StepResult::Busy)
             | Err(
-                LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::Conflict(_)
-                | LimboError::WriteWriteConflict
-                | LimboError::CommitDependencyAborted
-                | LimboError::TxTerminated
-                | LimboError::TxError(_),
+                ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::Conflict(_)
+                | ZefirError::WriteWriteConflict
+                | ZefirError::CommitDependencyAborted
+                | ZefirError::TxTerminated
+                | ZefirError::TxError(_),
             ) => {
                 stmt.reset().unwrap();
                 true
@@ -1651,7 +1653,7 @@ fn measure_replay(
 // `BEGIN IMMEDIATE` transaction, the sync bookkeeping, a `DELETE .. WHERE "id" IS ?` of
 // each changed row in key order, then an `INSERT .. ON CONFLICT("id") DO UPDATE` of each
 // row in key order (the rows were deleted, so each is a plain insert into all indexes),
-// and an update of `turso_sync_last_change_id`. The reads of `turso_cdc` are left out:
+// and an update of `zefirdb_sync_last_change_id`. The reads of `zefirdb_cdc` are left out:
 // the table does not exist here and they do not touch `items`.
 
 /// The number of rows of the base table of a pull of `n` changes. It grows with `n`, so a
@@ -1785,7 +1787,7 @@ fn build_pull_base(
     }
     run(
         &conn,
-        "CREATE TABLE IF NOT EXISTS turso_sync_last_change_id \
+        "CREATE TABLE IF NOT EXISTS zefirdb_sync_last_change_id \
          (client_id TEXT PRIMARY KEY, pull_gen INTEGER, change_id INTEGER)",
     );
     let rows = (1..=pull_base(n))
@@ -1859,7 +1861,7 @@ fn recorded_pull(conn: &Arc<Connection>, keys: &[i64], pulls: i64) -> CursorWork
     let client = || Value::from_text("client".to_string());
     step(
         "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?",
-        vec![vec![Value::from_text("turso_cdc".to_string())]],
+        vec![vec![Value::from_text("zefirdb_cdc".to_string())]],
     );
     step(
         "SELECT cid, name, type, pk FROM pragma_table_info('items')",
@@ -1895,15 +1897,15 @@ fn recorded_pull(conn: &Arc<Connection>, keys: &[i64], pulls: i64) -> CursorWork
     step(
         "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?",
         vec![vec![Value::from_text(
-            "turso_sync_last_change_id".to_string(),
+            "zefirdb_sync_last_change_id".to_string(),
         )]],
     );
     step(
-        "SELECT pull_gen, change_id FROM turso_sync_last_change_id WHERE client_id = ?",
+        "SELECT pull_gen, change_id FROM zefirdb_sync_last_change_id WHERE client_id = ?",
         vec![vec![client()]],
     );
     step(
-        "INSERT INTO turso_sync_last_change_id(client_id, pull_gen, change_id) VALUES (?, ?, ?) \
+        "INSERT INTO zefirdb_sync_last_change_id(client_id, pull_gen, change_id) VALUES (?, ?, ?) \
          ON CONFLICT(client_id) DO UPDATE SET pull_gen = excluded.pull_gen, \
          change_id = excluded.change_id",
         vec![vec![client(), int(pulls), int(pulls)]],

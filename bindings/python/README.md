@@ -1,24 +1,15 @@
 <p align="center">
-  <h1 align="center">Turso Database for Python</h1>
+  <h1 align="center">ZefirDB for Python</h1>
 </p>
 
-<p align="center">
-  <a title="Python" target="_blank" href="https://pypi.org/project/pyturso/"><img alt="PyPI" src="https://img.shields.io/pypi/v/pyturso"></a>
-  <a title="MIT" target="_blank" href="https://github.com/tursodatabase/turso/blob/main/LICENSE.md"><img src="http://img.shields.io/badge/license-MIT-orange.svg?style=flat-square"></a>
-</p>
-<p align="center">
-  <a title="Users Discord" target="_blank" href="https://tur.so/discord"><img alt="Chat with other users of Turso on Discord" src="https://img.shields.io/discord/933071162680958986?label=Discord&logo=Discord&style=social"></a>
-</p>
-
----
 
 ## About
 
-Turso Database runs in production today at multiple organizations. It has not yet reached 1.0, so as with any database we recommend keeping backups — see the [FAQ](https://github.com/tursodatabase/turso#faq) for where the project stands.
+ZefirDB is pre-alpha: not for production. Packages are not published yet; build from this repository.
 
 ## Features
 
-- **SQLite compatible:** SQLite query language and file format support ([status](https://github.com/tursodatabase/turso/blob/main/COMPAT.md)).
+- **SQLite compatible:** SQLite query language and file format support ([status](https://github.com/ZefirDB/ZefirDB/blob/main/COMPAT.md)).
 - **In-process**: No network overhead, runs directly in your Python process
 - **Cross-platform**: Supports Linux, macOS, Windows
 - **Asyncio support**: Built-in integration with asyncio to ensure queries won’t block your event loop
@@ -26,7 +17,7 @@ Turso Database runs in production today at multiple organizations. It has not ye
 ## Installation
 
 ```bash
-uv pip install pyturso
+uv pip install zefirdb
 ```
 
 ## Database driver
@@ -34,10 +25,10 @@ uv pip install pyturso
 A minimal DB‑API 2.0 example using an in‑memory database:
 
 ```python
-import turso
+import zefirdb
 
 # Standard DB-API usage
-conn = turso.connect(":memory:")
+conn = zefirdb.connect(":memory:")
 cur = conn.cursor()
 
 cur.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
@@ -56,11 +47,11 @@ Non-blocking access with asyncio:
 
 ```python
 import asyncio
-import turso.aio
+import zefirdb.aio
 
 async def main():
     # Connect and use as an async context manager
-    async with turso.aio.connect(":memory:") as conn:
+    async with zefirdb.aio.connect(":memory:") as conn:
         # Executes multiple statements
         await conn.executescript("""
             CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);
@@ -83,10 +74,8 @@ asyncio.run(main())
 
 ## License
 
-This project is licensed under the [MIT license](../../LICENSE.md).
+Apache-2.0 AND MIT. See [LICENSE](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE) and [LICENSE-MIT-TURSO](https://github.com/ZefirDB/ZefirDB/blob/main/LICENSE-MIT-TURSO).
 
 ## Support
 
-- [GitHub Issues](https://github.com/tursodatabase/turso/issues)
-- [Documentation](https://docs.turso.tech)
-- [Discord Community](https://tur.so/discord)
+- [GitHub Issues](https://github.com/ZefirDB/ZefirDB/issues)

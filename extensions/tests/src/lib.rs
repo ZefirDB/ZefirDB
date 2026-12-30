@@ -7,13 +7,13 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use turso_ext::{
+use zefirdb_ext::{
     register_extension, scalar, Connection, ConstraintInfo, ConstraintOp, ConstraintUsage,
     ExtResult, IndexInfo, OrderByInfo, ResultCode, ScalarDerive, ScalarFunc, StepResult,
     VTabCursor, VTabKind, VTabModule, VTabModuleDerive, VTable, Value,
 };
 #[cfg(not(target_family = "wasm"))]
-use turso_ext::{BufferRef, Callback, VfsDerive, VfsExtension, VfsFile};
+use zefirdb_ext::{BufferRef, Callback, VfsDerive, VfsExtension, VfsFile};
 
 register_extension! {
     vtabs: { KVStoreVTabModule, TableStatsVtabModule },
@@ -335,8 +335,8 @@ pub struct TestFS {
 // Test that we can have additional extension types in the same file
 // and still register the vfs at comptime if linking staticly
 #[scalar(name = "test_scalar")]
-fn test_scalar(_args: turso_ext::Value) -> turso_ext::Value {
-    turso_ext::Value::from_integer(42)
+fn test_scalar(_args: zefirdb_ext::Value) -> zefirdb_ext::Value {
+    zefirdb_ext::Value::from_integer(42)
 }
 
 // Exercises the context-aware scalar path: per-registration state (a multiplier)
@@ -412,7 +412,7 @@ impl VfsFile for TestFile {
         Ok(())
     }
 
-    fn write(&mut self, buf: turso_ext::BufferRef, offset: i64, cb: Callback) -> ExtResult<()> {
+    fn write(&mut self, buf: zefirdb_ext::BufferRef, offset: i64, cb: Callback) -> ExtResult<()> {
         log::debug!(
             "writing to file with testing VFS: bytes: {} offset: {offset}",
             buf.len()

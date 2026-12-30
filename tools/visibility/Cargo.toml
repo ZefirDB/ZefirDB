@@ -5,10 +5,10 @@
 [workspace]
 
 [package]
-name = "turso-visibility"
+name = "zefirdb-visibility"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "Apache-2.0 AND MIT"
 publish = false
 description = "Finds the items that a branch adds or changes and that have more visibility than their uses need"
 

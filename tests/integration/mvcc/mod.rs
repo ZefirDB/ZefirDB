@@ -20,17 +20,17 @@ use asserting::prelude::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::{
+use zefirdb_core::{
     mvcc::persistent_storage::logical_log::LogTxFrameInfo, Clock, Completion, ConnectOpts,
     Database, DatabaseOpts, EncryptionKey, EncryptionOpts, File, OpenFlags, OpenOptions,
     SessionRole, StepResult, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 /// Create a new database file at `path` with MVCC journal mode enabled.
 /// This is needed because ATTACH requires the attached DB's journal mode
 /// to match the main DB's journal mode.
-fn create_mvcc_db(io: &Arc<dyn turso_core::io::IO + Send>, path: &Path) -> anyhow::Result<()> {
+fn create_mvcc_db(io: &Arc<dyn zefirdb_core::io::IO + Send>, path: &Path) -> anyhow::Result<()> {
     let db = Database::open_file_with_flags(
         io.clone(),
         path.to_str().unwrap(),
@@ -50,12 +50,12 @@ fn create_mvcc_db(io: &Arc<dyn turso_core::io::IO + Send>, path: &Path) -> anyho
 /// `Database::open` with `OpenOptions::durable_storage`.
 #[derive(Debug)]
 struct RecordingDurableStorage {
-    inner: Arc<dyn turso_core::mvcc::persistent_storage::DurableStorage>,
+    inner: Arc<dyn zefirdb_core::mvcc::persistent_storage::DurableStorage>,
     used_log_tx: std::sync::atomic::AtomicBool,
 }
 
 impl RecordingDurableStorage {
-    fn new(inner: Arc<dyn turso_core::mvcc::persistent_storage::DurableStorage>) -> Self {
+    fn new(inner: Arc<dyn zefirdb_core::mvcc::persistent_storage::DurableStorage>) -> Self {
         Self {
             inner,
             used_log_tx: std::sync::atomic::AtomicBool::new(false),
@@ -67,15 +67,15 @@ impl RecordingDurableStorage {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
-impl turso_core::mvcc::persistent_storage::DurableStorage for RecordingDurableStorage {
+#[zefirdb_macros::delegate(to = *self.inner)]
+impl zefirdb_core::mvcc::persistent_storage::DurableStorage for RecordingDurableStorage {
     fn log_tx(
         &self,
-        m: turso_core::mvcc::database::LogRecord,
+        m: zefirdb_core::mvcc::database::LogRecord,
         on_serialization_complete: Option<
-            &dyn Fn(turso_core::SharedBufferData, LogTxFrameInfo) -> turso_core::Result<()>,
+            &dyn Fn(zefirdb_core::SharedBufferData, LogTxFrameInfo) -> zefirdb_core::Result<()>,
         >,
-    ) -> turso_core::Result<(turso_core::Completion, u64)> {
+    ) -> zefirdb_core::Result<(zefirdb_core::Completion, u64)> {
         self.used_log_tx
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.inner.log_tx(m, on_serialization_complete)
@@ -86,9 +86,9 @@ impl turso_core::mvcc::persistent_storage::DurableStorage for RecordingDurableSt
 /// op_parse_schema must release the database_schemas lock before executing the
 /// nested statement that reads sqlite_schema, since reprepare() also acquires
 /// that lock and parking_lot RwLock is not re-entrant.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_create_table_on_attached_db(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux.db");
@@ -112,7 +112,7 @@ fn test_mvcc_create_table_on_attached_db(tmp_db: TempDatabase) -> anyhow::Result
 /// We validate that MVCC commits route through the injected storage by recording `log_tx` calls.
 ///
 /// Note: this uses the real on-disk DurableStorage under the hood and simply wraps it.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_custom_durable_storage_injected(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // We need an on-disk DB here, because the built-in durable storage opens a logical-log file.
     let db_path = tmp_db.path.with_extension("custom_durable_storage.db");
@@ -122,8 +122,8 @@ fn test_mvcc_custom_durable_storage_injected(tmp_db: TempDatabase) -> anyhow::Re
     let file = tmp_db
         .io
         .open_file(log_path.to_str().unwrap(), OpenFlags::default(), false)?;
-    let default_storage: Arc<dyn turso_core::mvcc::persistent_storage::DurableStorage> = Arc::new(
-        turso_core::mvcc::persistent_storage::Storage::new(file, tmp_db.io.clone(), None),
+    let default_storage: Arc<dyn zefirdb_core::mvcc::persistent_storage::DurableStorage> = Arc::new(
+        zefirdb_core::mvcc::persistent_storage::Storage::new(file, tmp_db.io.clone(), None),
     );
     let recording = Arc::new(RecordingDurableStorage::new(default_storage));
 
@@ -131,9 +131,9 @@ fn test_mvcc_custom_durable_storage_injected(tmp_db: TempDatabase) -> anyhow::Re
     let db = Database::open(
         tmp_db.io.clone(),
         db_path.to_str().unwrap(),
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect)).durable_storage(
-            recording.clone() as Arc<dyn turso_core::mvcc::persistent_storage::DurableStorage>
-        ),
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
+            .durable_storage(recording.clone()
+                as Arc<dyn zefirdb_core::mvcc::persistent_storage::DurableStorage>),
     )?;
     let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
     conn.pragma_update("journal_mode", "'mvcc'")?;
@@ -154,14 +154,14 @@ fn test_mvcc_custom_durable_storage_injected(tmp_db: TempDatabase) -> anyhow::Re
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_newrowid_mvcc_concurrent(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
     let tmp_db = Arc::new(tmp_db);
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE t_concurrent(id INTEGER PRIMARY KEY, value TEXT)")?;
     }
 
@@ -172,7 +172,7 @@ fn test_newrowid_mvcc_concurrent(tmp_db: TempDatabase) -> anyhow::Result<()> {
     for thread_id in 0..num_threads {
         let tmp_db_clone = tmp_db.clone();
         threads.push(std::thread::spawn(move || -> anyhow::Result<()> {
-            let conn = tmp_db_clone.connect_limbo();
+            let conn = tmp_db_clone.connect_zefirdb();
 
             for i in 0..inserts_per_thread {
                 let mut stmt = conn.prepare(format!(
@@ -211,7 +211,7 @@ fn test_newrowid_mvcc_concurrent(tmp_db: TempDatabase) -> anyhow::Result<()> {
     }
 
     // Verify we got the right number of rows
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Debug: check what we actually got
     let mut stmt_all = conn.prepare("SELECT id, value FROM t_concurrent ORDER BY id")?;
@@ -254,12 +254,12 @@ fn test_newrowid_mvcc_concurrent(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// Statement-level rollback from an FK constraint violation must clean up
 /// tx.write_set so that commit validation does not find stale entries pointing
 /// to pre-existing committed versions.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_stmt_rollback_cleans_write_set(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
     // Enable MVCC — this test is MVCC-specific (uses BEGIN CONCURRENT)
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     // Setup: parent/child tables with FK constraint
@@ -272,7 +272,7 @@ fn test_stmt_rollback_cleans_write_set(tmp_db: TempDatabase) -> anyhow::Result<(
     conn.execute("INSERT INTO child VALUES (1, 1)")?;
 
     // Open a concurrent transaction on a second connection
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("PRAGMA foreign_keys = ON")?;
     conn2.execute("BEGIN CONCURRENT")?;
 
@@ -290,11 +290,11 @@ fn test_stmt_rollback_cleans_write_set(tmp_db: TempDatabase) -> anyhow::Result<(
 
 /// Same as test_stmt_rollback_cleans_write_set but with an index on the
 /// child table, exercising the index version rollback path as well.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_stmt_rollback_cleans_write_set_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     conn.execute("PRAGMA foreign_keys = ON")?;
@@ -306,7 +306,7 @@ fn test_stmt_rollback_cleans_write_set_with_index(tmp_db: TempDatabase) -> anyho
     conn.execute("INSERT INTO parent VALUES (1)")?;
     conn.execute("INSERT INTO child VALUES (1, 1)")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("PRAGMA foreign_keys = ON")?;
     conn2.execute("BEGIN CONCURRENT")?;
 
@@ -322,11 +322,11 @@ fn test_stmt_rollback_cleans_write_set_with_index(tmp_db: TempDatabase) -> anyho
 /// Upgrading an existing MVCC transaction from read to write must not leak an
 /// extra blocking-checkpoint read lock.  The sequence BEGIN -> SELECT -> INSERT ->
 /// COMMIT must leave checkpoint unblocked.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_mvcc_read_to_write_upgrade_does_not_block_checkpoint(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x INTEGER)")?;
 
     conn.execute("BEGIN")?;
@@ -335,7 +335,7 @@ fn test_mvcc_read_to_write_upgrade_does_not_block_checkpoint(
     conn.execute("INSERT INTO t VALUES (1)")?;
     conn.execute("COMMIT")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
 
     Ok(())
@@ -344,7 +344,7 @@ fn test_mvcc_read_to_write_upgrade_does_not_block_checkpoint(
 #[test]
 fn test_mvcc_blob_open_reports_unsupported() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_blob_open_reports_unsupported.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, data BLOB)")?;
     conn.execute("INSERT INTO files VALUES (1, zeroblob(8))")?;
 
@@ -366,9 +366,9 @@ fn test_mvcc_blob_open_reports_unsupported() -> anyhow::Result<()> {
 /// DETACH must clean up any active MVCC transaction on the attached database.
 /// An uncommitted insert followed by ROLLBACK + DETACH + re-ATTACH must not
 /// show the uncommitted data.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_detach_rollbacks_active_mvcc_tx(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_detach.db");
@@ -403,10 +403,10 @@ fn test_detach_rollbacks_active_mvcc_tx(tmp_db: TempDatabase) -> anyhow::Result<
 
 /// ATTACH must reject databases whose journal mode differs from the main database.
 /// Here the main DB uses MVCC while the attached DB uses WAL.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_rejects_incompatible_journal_mode(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // Main DB uses MVCC
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     // Attached DB is created in default WAL mode (no MVCC)
@@ -434,10 +434,10 @@ fn test_attach_rejects_incompatible_journal_mode(tmp_db: TempDatabase) -> anyhow
 
 /// ATTACH must reject databases whose journal mode differs from the main database.
 /// Here the main DB uses WAL while the attached DB uses MVCC.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_rejects_mvcc_attached_on_wal_main(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // Main DB stays in default WAL mode
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE main_t(x INTEGER)")?;
 
     let aux_path = tmp_db.path.with_extension("aux_mvcc.db");
@@ -453,9 +453,9 @@ fn test_attach_rejects_mvcc_attached_on_wal_main(tmp_db: TempDatabase) -> anyhow
 }
 
 /// ROLLBACK must revert changes on attached MVCC databases, not just the main DB.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_rollback_reverts_attached_db(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_rb.db");
@@ -480,9 +480,9 @@ fn test_mvcc_rollback_reverts_attached_db(tmp_db: TempDatabase) -> anyhow::Resul
 /// Dropping a connection with an active MVCC transaction must clean up both main
 /// and attached DB transactions, so that subsequent connections can checkpoint and
 /// commit without being blocked by stale MVCC state.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_drop_cleans_up_mvcc_transactions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_drop.db");
@@ -499,7 +499,7 @@ fn test_drop_cleans_up_mvcc_transactions(tmp_db: TempDatabase) -> anyhow::Result
 
     // A new connection must be able to use the database normally — the
     // dropped connection's MVCC state should have been cleaned up.
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.pragma_update("journal_mode", "'mvcc'")?;
     conn2.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     conn2.execute("INSERT INTO aux.t VALUES (2)")?;
@@ -521,11 +521,11 @@ fn test_drop_cleans_up_mvcc_transactions(tmp_db: TempDatabase) -> anyhow::Result
 /// `connection.db.clone_schema()` (the main DB's schema), so an attached DB
 /// whose schema diverged from main — here, aux has an indexed table that main
 /// doesn't — would checkpoint with the wrong index set.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_qualified_checkpoint_uses_attached_db_schema(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_qualified_ckpt.db");
@@ -564,9 +564,9 @@ fn test_mvcc_qualified_checkpoint_uses_attached_db_schema(
 /// A single transaction that writes to both the main DB and an attached MVCC
 /// database must commit changes to both.  Note: WAL mode does not provide
 /// cross-file transactionality — each DB commits independently.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_cross_database_transaction(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_cross.db");
@@ -589,7 +589,7 @@ fn test_cross_database_transaction(tmp_db: TempDatabase) -> anyhow::Result<()> {
     assert_eq!(aux_rows, vec![(2,)]);
 
     // A second connection should also see the committed data
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     let main_rows: Vec<(i64,)> = conn2.exec_rows("SELECT x FROM main_t");
     assert_eq!(main_rows, vec![(1,)]);
@@ -602,9 +602,9 @@ fn test_cross_database_transaction(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// Within an explicit transaction, a SELECT on an attached MVCC database followed
 /// by an INSERT must upgrade the attached DB's MVCC transaction from read to
 /// write mode so that the commit succeeds.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attached_mvcc_read_to_write_upgrade(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_upgrade.db");
@@ -632,11 +632,11 @@ fn test_attached_mvcc_read_to_write_upgrade(tmp_db: TempDatabase) -> anyhow::Res
 /// MvStore write_set via the savepoint mechanism.  An FK constraint violation
 /// triggers a statement rollback; the subsequent COMMIT must succeed because
 /// the stale write_set entries were undone by the savepoint rollback.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_stmt_rollback_on_attached_mvcc_db(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_savepoint.db");
@@ -654,7 +654,7 @@ fn test_stmt_rollback_on_attached_mvcc_db(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute("INSERT INTO aux.child VALUES (1, 1)")?;
 
     // Open a concurrent transaction on a second connection
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("PRAGMA foreign_keys = ON")?;
     conn2.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     conn2.execute("BEGIN CONCURRENT")?;
@@ -677,11 +677,11 @@ fn test_stmt_rollback_on_attached_mvcc_db(tmp_db: TempDatabase) -> anyhow::Resul
 
 /// Same as test_stmt_rollback_on_attached_mvcc_db but with an index on the
 /// child table, exercising the index version rollback path on the attached DB.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_stmt_rollback_on_attached_mvcc_db_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_savepoint_idx.db");
@@ -698,7 +698,7 @@ fn test_stmt_rollback_on_attached_mvcc_db_with_index(tmp_db: TempDatabase) -> an
     conn.execute("INSERT INTO aux.parent VALUES (1)")?;
     conn.execute("INSERT INTO aux.child VALUES (1, 1)")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("PRAGMA foreign_keys = ON")?;
     conn2.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     conn2.execute("BEGIN CONCURRENT")?;
@@ -720,9 +720,9 @@ fn test_stmt_rollback_on_attached_mvcc_db_with_index(tmp_db: TempDatabase) -> an
 /// A UNIQUE failure on a TEMP table inside an explicit MVCC transaction must
 /// undo that statement's TEMP writes. TEMP has no MvStore, so the pager
 /// savepoint opened for it has to be rolled back with the statement.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_temp_stmt_rollback_unique(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     conn.execute("CREATE TEMP TABLE t(x UNIQUE)")?;
@@ -739,9 +739,9 @@ fn test_mvcc_temp_stmt_rollback_unique(tmp_db: TempDatabase) -> anyhow::Result<(
 /// Same statement rollback when the UNIQUE failure is on a main table written
 /// by a TEMP trigger. Both the TEMP rows and the trigger's main writes from
 /// that statement must disappear.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_temp_stmt_rollback_unique_via_trigger(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     conn.execute("CREATE TABLE m(x UNIQUE)")?;
@@ -764,9 +764,9 @@ fn test_mvcc_temp_stmt_rollback_unique_via_trigger(tmp_db: TempDatabase) -> anyh
 /// A successful TEMP write in an explicit MVCC transaction must keep its row
 /// when a later statement rolls back. That is the statement savepoint release
 /// path: the first write is no longer undoable by the next statement abort.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_temp_stmt_release_keeps_successful_write(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     conn.execute("CREATE TEMP TABLE t(x UNIQUE)")?;
@@ -784,11 +784,11 @@ fn test_mvcc_temp_stmt_release_keeps_successful_write(tmp_db: TempDatabase) -> a
 /// A deferred FK constraint violation detected at autocommit time must roll back
 /// changes on attached MVCC databases, not just the main DB.  The attached DB
 /// should be unchanged after the failed autocommit statement.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_deferred_fk_violation_rolls_back_attached_mvcc(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_deferred_fk.db");
@@ -825,11 +825,11 @@ fn test_deferred_fk_violation_rolls_back_attached_mvcc(tmp_db: TempDatabase) -> 
 
 /// ROLLBACK TO a named savepoint must revert changes on attached MVCC databases,
 /// not just the main DB.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_named_savepoint_rollback_reverts_attached_mvcc(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_named_sp.db");
@@ -874,11 +874,11 @@ fn test_named_savepoint_rollback_reverts_attached_mvcc(tmp_db: TempDatabase) -> 
 
 /// RELEASE of a named savepoint that started a transaction must commit changes
 /// on both main and attached MVCC databases.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_named_savepoint_release_commits_attached_mvcc(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = tmp_db.path.with_extension("aux_named_sp_rel.db");
@@ -902,7 +902,7 @@ fn test_named_savepoint_release_commits_attached_mvcc(tmp_db: TempDatabase) -> a
     assert_eq!(aux_rows, vec![(2,)]);
 
     // A second connection should also see the committed data
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     let main_rows: Vec<(i64,)> = conn2.exec_rows("SELECT x FROM main_t");
     assert_eq!(main_rows, vec![(1,)]);
@@ -914,11 +914,11 @@ fn test_named_savepoint_release_commits_attached_mvcc(tmp_db: TempDatabase) -> a
 
 /// RELEASE that commits the transaction must not fail when the commit runs an
 /// automatic checkpoint that waits on I/O.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_named_savepoint_release_with_checkpoint_on_commit(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("PRAGMA mvcc_checkpoint_threshold = 0")?;
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
@@ -935,9 +935,9 @@ fn test_named_savepoint_release_with_checkpoint_on_commit(
 
 /// Attaching a :memory: database must succeed even when the main DB uses MVCC,
 /// since in-memory databases do not have a journal mode to conflict with.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_attach_memory_db_always_allowed(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // Main is MVCC (via test attribute), :memory: should still attach fine
     conn.execute("ATTACH ':memory:' AS mem_aux")?;
     conn.execute("CREATE TABLE mem_aux.t(x INTEGER)")?;
@@ -949,7 +949,7 @@ fn test_attach_memory_db_always_allowed(tmp_db: TempDatabase) -> anyhow::Result<
 
 /// The same attach-memory path must also work when the main database is both
 /// encrypted and running in MVCC mode.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_memory_db_allowed_on_encrypted_mvcc_main(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -987,13 +987,13 @@ fn test_attach_memory_db_allowed_on_encrypted_mvcc_main(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_add_then_drop_table_in_same_tx_then_recover(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         [
             "pragma journal_mode = 'mvcc'",
             "begin",
@@ -1015,13 +1015,13 @@ fn test_add_then_drop_table_in_same_tx_then_recover(db: TempDatabase) -> anyhow:
 /// transactions, checkpoint, then recover. The logical log may contain data row
 /// inserts for a table whose schema entry was checkpointed and then dropped,
 /// leaving the table_id absent from table_id_to_rootpage on recovery.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_create_insert_drop_checkpoint_recover(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
 
         // Tx1: create table and insert rows
@@ -1038,7 +1038,7 @@ fn test_create_insert_drop_checkpoint_recover(db: TempDatabase) -> anyhow::Resul
         conn.execute("commit")?;
 
         // Checkpoint to flush to btree and advance persistent_tx_ts_max
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         conn2.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
 
         // Tx3: create another table and insert (this will be above cutoff if
@@ -1063,13 +1063,13 @@ fn test_create_insert_drop_checkpoint_recover(db: TempDatabase) -> anyhow::Resul
 /// table whose SQL merely contains that substring (e.g. in a column
 /// DEFAULT literal) is misclassified as a virtual table and recovery
 /// fails with "sqlite_schema root_page must be 0 for table".
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_recover_table_with_create_virtual_substring_in_sql(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
         conn.execute("create table t(x text default 'create virtual')")?;
         conn.execute("insert into t default values")?;
@@ -1088,13 +1088,13 @@ fn test_recover_table_with_create_virtual_substring_in_sql(db: TempDatabase) -> 
 /// Same-tx CREATE INDEX + DROP INDEX: the index schema row is inserted and
 /// deleted in the same transaction, producing an insert-delete cycle in
 /// sqlite_schema that must not panic during log replay.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_create_drop_index_same_tx_recover(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
         conn.execute("create table t(id integer primary key, v text)")?;
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -1114,7 +1114,7 @@ fn test_create_drop_index_same_tx_recover(db: TempDatabase) -> anyhow::Result<()
 /// CREATE TABLE followed by RENAME in the same transaction creates and deletes
 /// a schema row for a B-tree id that still survives under a new schema row.
 /// Rows for the surviving table must remain durable after recovery.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_create_rename_insert_same_tx_recover_then_checkpoint(
     db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -1122,7 +1122,7 @@ fn test_create_rename_insert_same_tx_recover_then_checkpoint(
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
 
         conn.execute("begin")?;
@@ -1171,13 +1171,13 @@ impl TransientIndexTiming {
 /// Deterministic matrix for same-transaction row and transient-index effects.
 /// Each case is recovered and then checkpointed so logical-log replay and
 /// B-tree persistence both see the same net state.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_same_tx_row_and_index_lifecycle_matrix(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.pragma_update("journal_mode", "'mvcc'")?;
     }
     drop(db);
@@ -1336,13 +1336,13 @@ fn test_mvcc_same_tx_row_and_index_lifecycle_matrix(db: TempDatabase) -> anyhow:
 
 /// Same-tx create + insert + drop: data rows reference a table_id whose schema
 /// entry is created and destroyed in the same transaction.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_create_insert_drop_same_tx_recover(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
 
         conn.execute("begin")?;
@@ -1362,13 +1362,13 @@ fn test_create_insert_drop_same_tx_recover(db: TempDatabase) -> anyhow::Result<(
 
 /// Multiple create/drop cycles then recover: exercises the log replay path
 /// with multiple table_ids that may or may not be in table_id_to_rootpage.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_multiple_create_drop_cycles_recover(db: TempDatabase) -> anyhow::Result<()> {
     let path = db.path.clone();
     let io = db.io.clone();
 
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("pragma journal_mode = 'mvcc'")?;
 
         for cycle in 0..5 {
@@ -1387,7 +1387,7 @@ fn test_multiple_create_drop_cycles_recover(db: TempDatabase) -> anyhow::Result<
         }
 
         // Checkpoint midway
-        let conn2 = db.connect_limbo();
+        let conn2 = db.connect_zefirdb();
         conn2.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
 
         // One more cycle after checkpoint
@@ -1427,7 +1427,7 @@ fn test_multiple_create_drop_cycles_recover(db: TempDatabase) -> anyhow::Result<
 /// Without the fix, the UPDATE returns
 /// `Corrupt database: Btree cursor should have a record when deleting a row
 /// that only exists in the btree`.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_update_btree_only_row_after_truncate_checkpoint(
     db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -1437,7 +1437,7 @@ fn test_mvcc_update_btree_only_row_after_truncate_checkpoint(
     // Phase 1: enable MVCC, insert a row, then truncate-checkpoint so the row
     // ends up exclusively in the btree on the next open.
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.pragma_update("journal_mode", "'mvcc'")?;
         conn.execute("CREATE TABLE quint_corrupt (key TEXT PRIMARY KEY, value BLOB)")?;
         conn.execute("INSERT INTO quint_corrupt (key, value) VALUES ('k0', zeroblob(4096))")?;
@@ -1466,9 +1466,9 @@ fn test_mvcc_update_btree_only_row_after_truncate_checkpoint(
 /// `MvccLazyCursor::exists` moved the underlying B-tree cursor during a miss
 /// without clearing `current_pos`, causing the subsequent `SeekRowid` equality
 /// fast-path to short-circuit and `Delete` to fail with a false corruption error.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_mvcc_checkpointed_upsert_changing_ipk(db: TempDatabase) -> anyhow::Result<()> {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT UNIQUE)")?;
     conn.execute("INSERT INTO t VALUES (1, 'one'), (2, 'two')")?;
@@ -1495,12 +1495,12 @@ fn test_mvcc_checkpointed_upsert_changing_ipk(db: TempDatabase) -> anyhow::Resul
 /// An active MVCC index scan must not return a row deleted after the scan
 /// cursor was opened. Pre-fix, the scan panicked with
 /// `index shadow scan diverged from query_btree_version_is_valid` in
-/// core/mvcc/cursor.rs (or, without the assertion, returned the deleted row).
-#[turso_macros::test]
+/// crates/zefirdb-core/mvcc/cursor.rs (or, without the assertion, returned the deleted row).
+#[zefirdb_macros::test]
 fn test_mvcc_index_scan_does_not_return_row_deleted_mid_scan(
     db: TempDatabase,
 ) -> anyhow::Result<()> {
-    fn next_pair(stmt: &mut turso_core::Statement) -> anyhow::Result<Option<(i64, i64)>> {
+    fn next_pair(stmt: &mut zefirdb_core::Statement) -> anyhow::Result<Option<(i64, i64)>> {
         loop {
             match stmt.step()? {
                 StepResult::Row => {
@@ -1517,7 +1517,7 @@ fn test_mvcc_index_scan_does_not_return_row_deleted_mid_scan(
         }
     }
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")?;
     conn.execute("CREATE INDEX t_x ON t(x)")?;
@@ -1550,8 +1550,8 @@ fn test_mvcc_index_scan_does_not_return_row_deleted_mid_scan(
 // auto-checkpoint combined with GC resurrects a deleted row and corrupts the
 // secondary index.
 
-fn open_file_conn(path: &str) -> Arc<turso_core::Connection> {
-    let io = Arc::new(turso_core::PlatformIO::new().unwrap());
+fn open_file_conn(path: &str) -> Arc<zefirdb_core::Connection> {
+    let io = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let db = Database::open_file_with_flags(
         io,
         path,
@@ -1565,7 +1565,7 @@ fn open_file_conn(path: &str) -> Arc<turso_core::Connection> {
         .unwrap()
 }
 
-fn collect(conn: &Arc<turso_core::Connection>, sql: &str) -> Vec<Vec<turso_core::Value>> {
+fn collect(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> Vec<Vec<zefirdb_core::Value>> {
     let mut stmt = conn.prepare(sql).unwrap();
     let mut rows = Vec::new();
     loop {
@@ -1582,7 +1582,11 @@ fn collect(conn: &Arc<turso_core::Connection>, sql: &str) -> Vec<Vec<turso_core:
 /// Step `sql`, counting IO/Yield pauses, and abandon the statement (drop it
 /// mid-flight) once `pause_target` pauses have been observed. Returns whether
 /// the statement was abandoned before completing.
-fn abandon_after_pause(conn: &Arc<turso_core::Connection>, sql: &str, pause_target: usize) -> bool {
+fn abandon_after_pause(
+    conn: &Arc<zefirdb_core::Connection>,
+    sql: &str,
+    pause_target: usize,
+) -> bool {
     let mut stmt = conn.prepare(sql).unwrap();
     let mut pauses = 0usize;
     loop {
@@ -1667,7 +1671,7 @@ fn test_issue_7638_gc_after_abandoned_checkpoint_does_not_resurrect_row() {
 
     assert_eq!(
         collect(&conn, &format!("SELECT id, v FROM t WHERE id = {TARGET}")),
-        Vec::<Vec<turso_core::Value>>::new()
+        Vec::<Vec<zefirdb_core::Value>>::new()
     );
 
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
@@ -1679,9 +1683,9 @@ fn test_issue_7638_gc_after_abandoned_checkpoint_does_not_resurrect_row() {
     );
     let integrity = collect(&conn, "PRAGMA integrity_check");
 
-    assert_eq!(table_rows, Vec::<Vec<turso_core::Value>>::new());
-    assert_eq!(index_rows, Vec::<Vec<turso_core::Value>>::new());
-    assert_eq!(integrity, vec![vec![turso_core::Value::build_text("ok")]]);
+    assert_eq!(table_rows, Vec::<Vec<zefirdb_core::Value>>::new());
+    assert_eq!(index_rows, Vec::<Vec<zefirdb_core::Value>>::new());
+    assert_eq!(integrity, vec![vec![zefirdb_core::Value::build_text("ok")]]);
 }
 
 #[test]
@@ -1690,7 +1694,7 @@ fn mvcc_passive_checkpoint_must_not_leak_commits_into_pinned_snapshot() {
         .with_opts(DatabaseOpts::new().with_experimental_mvcc_passive_checkpoint(true))
         .with_mvcc(true)
         .build();
-    let setup = tmp_db.connect_limbo();
+    let setup = tmp_db.connect_zefirdb();
     setup
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")
         .unwrap();
@@ -1701,8 +1705,8 @@ fn mvcc_passive_checkpoint_must_not_leak_commits_into_pinned_snapshot() {
         .execute("INSERT INTO docs VALUES (2, 'first')")
         .unwrap();
 
-    let writer = tmp_db.connect_limbo();
-    let pinned = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let pinned = tmp_db.connect_zefirdb();
 
     pinned.execute("BEGIN CONCURRENT").unwrap();
     let before: Vec<(i64,)> = pinned.exec_rows("SELECT id FROM docs ORDER BY id");
@@ -1864,7 +1868,7 @@ impl CheckpointYieldIo {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl Clock for CheckpointYieldIo {}
 
 impl IO for CheckpointYieldIo {
@@ -1873,23 +1877,23 @@ impl IO for CheckpointYieldIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         self.inner.open_file(path, flags, direct)
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
 
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.inner.step()
     }
 
-    fn wait_for_completion(&self, completion: Completion) -> turso_core::Result<()> {
+    fn wait_for_completion(&self, completion: Completion) -> zefirdb_core::Result<()> {
         if completion.is_explicit_yield() && self.armed.load(Ordering::SeqCst) {
             self.yields.fetch_add(1, Ordering::SeqCst);
         }
@@ -1900,9 +1904,9 @@ impl IO for CheckpointYieldIo {
 /// DDL inside BEGIN CONCURRENT upgrades the transaction to exclusive in
 /// place. The upgraded transaction keeps its earlier concurrent writes and
 /// commits everything together.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_ddl_in_concurrent_tx_upgrades_to_exclusive(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("CREATE TABLE t(x INTEGER)")?;
 
@@ -1912,7 +1916,7 @@ fn test_ddl_in_concurrent_tx_upgrades_to_exclusive(tmp_db: TempDatabase) -> anyh
     conn.execute("INSERT INTO u VALUES (2)")?;
     conn.execute("COMMIT")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     let rows: Vec<(i64, i64)> = conn2.exec_rows("SELECT (SELECT x FROM t), (SELECT y FROM u)");
     assert_eq!(rows, vec![(1, 2)]);
     Ok(())
@@ -1921,13 +1925,13 @@ fn test_ddl_in_concurrent_tx_upgrades_to_exclusive(tmp_db: TempDatabase) -> anyh
 /// The upgrade to exclusive fails with Busy when another transaction
 /// committed after the concurrent transaction began: the snapshot is stale,
 /// so single-writer DDL semantics cannot be granted.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_ddl_in_concurrent_tx_busy_after_other_commit(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("CREATE TABLE t(x INTEGER)")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("BEGIN CONCURRENT")?;
     // BEGIN CONCURRENT is deferred; read to pin the snapshot before the
     // other connection commits.
@@ -1950,13 +1954,13 @@ fn test_ddl_in_concurrent_tx_busy_after_other_commit(tmp_db: TempDatabase) -> an
 /// While a DDL-upgraded transaction holds the exclusive slot, other
 /// concurrent transactions abort on commit, matching the behavior of a
 /// transaction that was exclusive from the start.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_ddl_upgraded_tx_aborts_other_concurrent_commit(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.pragma_update("journal_mode", "'mvcc'")?;
     conn1.execute("CREATE TABLE t(x INTEGER)")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn1.execute("BEGIN CONCURRENT")?;
     conn2.execute("BEGIN CONCURRENT")?;
     conn2.execute("INSERT INTO t VALUES (1)")?;
@@ -1975,17 +1979,17 @@ fn test_ddl_upgraded_tx_aborts_other_concurrent_commit(tmp_db: TempDatabase) -> 
 
 /// PRAGMA statements that write header cookies follow the same upgrade rule
 /// as DDL inside BEGIN CONCURRENT.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_header_write_in_concurrent_tx_upgrades_to_exclusive(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
     conn.execute("BEGIN CONCURRENT")?;
     conn.execute("PRAGMA user_version = 7")?;
     conn.execute("COMMIT")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     let rows: Vec<(i64,)> = conn2.exec_rows("PRAGMA user_version");
     assert_eq!(rows, vec![(7,)]);
     Ok(())
@@ -1994,15 +1998,15 @@ fn test_header_write_in_concurrent_tx_upgrades_to_exclusive(
 /// ROLLBACK TO a savepoint undoes the DDL but the transaction keeps the
 /// exclusive slot it gained from the upgrade: other concurrent transactions
 /// still abort on commit until the upgraded transaction ends.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_savepoint_rollback_after_ddl_upgrade_keeps_exclusivity(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.pragma_update("journal_mode", "'mvcc'")?;
     conn1.execute("CREATE TABLE t(x INTEGER)")?;
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn1.execute("BEGIN CONCURRENT")?;
     conn2.execute("BEGIN CONCURRENT")?;
     conn2.execute("INSERT INTO t VALUES (1)")?;
@@ -2043,7 +2047,7 @@ fn test_savepoint_rollback_after_ddl_upgrade_keeps_exclusivity(
 #[test]
 fn test_mvcc_open_tolerates_null_sqlite_sequence_name() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new("test_mvcc_null_sqlite_sequence_name.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(i INTEGER PRIMARY KEY AUTOINCREMENT)")?;
     conn.execute("CREATE TABLE t2(i INTEGER PRIMARY KEY AUTOINCREMENT)")?;
     conn.execute("CREATE TABLE t3(i INTEGER PRIMARY KEY AUTOINCREMENT)")?;
@@ -2064,7 +2068,7 @@ fn test_mvcc_open_tolerates_null_sqlite_sequence_name() -> anyhow::Result<()> {
     drop(conn);
     drop(tmp_db);
     let tmp_db = TempDatabase::new_with_existent(&path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let rows: Vec<(i64,)> = conn.exec_rows("SELECT count(*) FROM sqlite_sequence");
     assert_eq!(rows, vec![(3,)]);
     // The coerced text sequence still hands out the next watermark.

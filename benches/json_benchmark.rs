@@ -4,11 +4,11 @@ use criterion::{black_box, criterion_group, criterion_main, Criterion};
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{black_box, criterion_group, criterion_main, Criterion};
 use std::sync::Arc;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, MemoryIO, PlatformIO, SessionRole, Statement, StepResult,
     Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 // Title: JSONB Function Benchmarking
 
@@ -20,7 +20,7 @@ fn rusqlite_open() -> rusqlite::Connection {
     sqlite_conn
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench(criterion: &mut Criterion) {
     // Flag to disable rusqlite benchmarks if needed
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
@@ -29,7 +29,7 @@ fn bench(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -453,21 +453,21 @@ fn bench(criterion: &mut Criterion) {
 
         let mut group = criterion.benchmark_group(format!("JSONB Size - {size_name}"));
 
-        group.bench_function("Limbo", |b| {
-            let mut stmt = limbo_conn.prepare(&query).unwrap();
+        group.bench_function("ZefirDB", |b| {
+            let mut stmt = zefirdb_conn.prepare(&query).unwrap();
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::Row => {}
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::Row => {}
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }
@@ -494,7 +494,7 @@ fn bench(criterion: &mut Criterion) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_sequential_jsonb(criterion: &mut Criterion) {
     // Flag to disable rusqlite benchmarks if needed
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
@@ -503,7 +503,7 @@ fn bench_sequential_jsonb(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -617,21 +617,21 @@ fn bench_sequential_jsonb(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("Sequential JSONB Calls");
 
-    group.bench_function("Limbo - Sequential", |b| {
-        let mut stmt = limbo_conn.prepare(&query).unwrap();
+    group.bench_function("ZefirDB - Sequential", |b| {
+        let mut stmt = zefirdb_conn.prepare(&query).unwrap();
         b.iter(|| {
             loop {
                 match stmt.step().unwrap() {
-                    turso_core::StepResult::Row => {}
-                    turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => {
+                    zefirdb_core::StepResult::Row => {}
+                    zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => {
                         db.io.step().unwrap();
                     }
-                    turso_core::StepResult::Done => {
+                    zefirdb_core::StepResult::Done => {
                         break;
                     }
-                    turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                    zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                         unreachable!();
                     }
                 }
@@ -657,7 +657,7 @@ fn bench_sequential_jsonb(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_json_patch(criterion: &mut Criterion) {
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
 
@@ -665,7 +665,7 @@ fn bench_json_patch(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -915,21 +915,21 @@ fn bench_json_patch(criterion: &mut Criterion) {
 
         let mut group = criterion.benchmark_group(format!("JSON Patch - {case_name}"));
 
-        group.bench_function("Limbo", |b| {
-            let mut stmt = limbo_conn.prepare(&query).unwrap();
+        group.bench_function("ZefirDB", |b| {
+            let mut stmt = zefirdb_conn.prepare(&query).unwrap();
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::Row => {}
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::Row => {}
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }
@@ -1052,7 +1052,7 @@ const JSON_FUNCTION_QUERIES: &[(&str, &str)] = &[
     ),
 ];
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_json_functions(criterion: &mut Criterion) {
     let io = Arc::new(MemoryIO::new());
     let db = Database::open_file(io, ":memory:", Arc::new(SqliteDialect)).unwrap();
@@ -1124,7 +1124,7 @@ fn seed_json_docs(conn: &Arc<Connection>) {
 /// Benchmarks JSON functions over tables of documents of three sizes, against
 /// SQLite. Each row holds a different document, so each call parses or reads
 /// a new document, as in a scan of a real table.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_json_scan(criterion: &mut Criterion) {
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
 
@@ -1142,7 +1142,7 @@ fn bench_json_scan(criterion: &mut Criterion) {
             let mut group =
                 criterion.benchmark_group(format!("JSON Scan - {} - {query_name}", shape.name()));
 
-            group.bench_function("Limbo", |b| {
+            group.bench_function("ZefirDB", |b| {
                 let mut stmt = conn.prepare(query).unwrap();
                 b.iter(|| run_to_completion(&db, &mut stmt));
             });

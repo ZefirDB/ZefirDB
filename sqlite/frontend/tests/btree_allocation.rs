@@ -2,18 +2,18 @@
 #![feature(allocator_api)]
 
 use std::{cell::Cell, ptr::NonNull, sync::Arc};
-use turso_core::{
+use zefirdb_core::{
     alloc::{
         current_allocation_site, set_allocator, AllocError, AllocationSite, ApiAllocator,
-        BTreeAllocationSite, Global, Layout, TursoAllocBackend,
+        BTreeAllocationSite, Global, Layout, ZefirAllocBackend,
     },
     SessionRole,
 };
-use turso_core::{ConnectOpts, Connection, Database, MemoryIO, StepResult, IO};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Connection, Database, MemoryIO, StepResult, IO};
+use zefirdb_sqlite::SqliteDialect;
 
 /// Deterministic coverage for the allocation-failure window created by routing
-/// overflow-cell payloads through `TursoAllocator`: in
+/// overflow-cell payloads through `ZefirAllocator`: in
 /// `OverwriteCellState::ClearOverflowPagesAndOverwrite`, `drop_cell` mutates the
 /// page before `insert_into_cell`, whose overflow-cell branch can fail on
 /// allocation. A fault there must not lose the row or corrupt the tree.
@@ -76,7 +76,7 @@ static BACKEND: SiteFaultBackend = SiteFaultBackend;
 
 struct SiteFaultBackend;
 
-unsafe impl TursoAllocBackend for SiteFaultBackend {
+unsafe impl ZefirAllocBackend for SiteFaultBackend {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         let target = FAIL_SITE.get();
         if target.is_some() && target == current_allocation_site() {

@@ -1,4 +1,4 @@
-# Tursodb Corruption Debug Tools
+# ZefirDb Corruption Debug Tools
 
 A collection of Python scripts for analyzing WAL files and debugging database corruption issues.
 

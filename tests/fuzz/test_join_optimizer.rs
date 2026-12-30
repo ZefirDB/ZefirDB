@@ -4,7 +4,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 
 use super::helpers;
-use core_tester::common::{limbo_exec_rows, rng_from_time_or_env, TempDatabase};
+use core_tester::common::{rng_from_time_or_env, zefirdb_exec_rows, TempDatabase};
 use rusqlite::types::Value;
 use std::sync::Arc;
 
@@ -76,13 +76,13 @@ fn has_scan_on_table(eqp_rows: &[Vec<rusqlite::types::Value>], table_name: &str)
     false
 }
 
-fn setup_chain_join(conn: &Arc<turso_core::Connection>, chain_length: usize) -> Vec<String> {
+fn setup_chain_join(conn: &Arc<zefirdb_core::Connection>, chain_length: usize) -> Vec<String> {
     for i in 1..=chain_length {
         let table_name = format!("t{i}");
         if i == chain_length {
-            limbo_exec_rows(conn, &format!("CREATE TABLE {table_name}(c{i}, data)"));
+            zefirdb_exec_rows(conn, &format!("CREATE TABLE {table_name}(c{i}, data)"));
         } else {
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 conn,
                 &format!("CREATE TABLE {table_name}(c{i}, c{})", i + 1),
             );
@@ -90,14 +90,14 @@ fn setup_chain_join(conn: &Arc<turso_core::Connection>, chain_length: usize) -> 
     }
 
     for i in 1..=chain_length {
-        limbo_exec_rows(conn, &format!("CREATE INDEX idx_t{i} ON t{i}(c{i})"));
+        zefirdb_exec_rows(conn, &format!("CREATE INDEX idx_t{i} ON t{i}(c{i})"));
     }
 
     for i in 1..=chain_length {
         if i == chain_length {
-            limbo_exec_rows(conn, &format!("INSERT INTO t{i} VALUES (1, 'end')"));
+            zefirdb_exec_rows(conn, &format!("INSERT INTO t{i} VALUES (1, 'end')"));
         } else {
-            limbo_exec_rows(conn, &format!("INSERT INTO t{i} VALUES (1, 1)"));
+            zefirdb_exec_rows(conn, &format!("INSERT INTO t{i} VALUES (1, 1)"));
         }
     }
 
@@ -118,29 +118,29 @@ fn test_star_schema_fuzz() {
 
     for &num_dimensions in &test_sizes {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         let (create_stmts, fact_table, dimension_tables) = generate_star_schema(num_dimensions);
         for stmt in &create_stmts {
-            limbo_exec_rows(&conn, stmt);
+            zefirdb_exec_rows(&conn, stmt);
         }
 
         for i in 1..=num_dimensions {
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &conn,
                 &format!("INSERT INTO x{i:02} VALUES ({i}, 'dim{i}')"),
             );
         }
 
         let fact_values: Vec<String> = (1..=num_dimensions).map(|i| i.to_string()).collect();
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             &format!("INSERT INTO t1 VALUES ({})", fact_values.join(", ")),
         );
 
         for _ in 0..helpers::fuzz_iterations(24) {
             let query = generate_star_query_randomized(&mut rng, &fact_table, &dimension_tables);
-            let result = limbo_exec_rows(&conn, &query);
+            let result = zefirdb_exec_rows(&conn, &query);
             assert_eq!(result.len(), 1, "Expected 1 row from star query");
         }
     }
@@ -158,7 +158,7 @@ fn test_chain_join_fuzz() {
 
     for &chain_length in &test_sizes {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         let join_conditions = setup_chain_join(&conn, chain_length);
 
@@ -173,7 +173,7 @@ fn test_chain_join_fuzz() {
         );
 
         // Primary assertion: query completes and produces correct result
-        let result = limbo_exec_rows(&conn, &query);
+        let result = zefirdb_exec_rows(&conn, &query);
         assert_eq!(
             result.len(),
             1,
@@ -186,7 +186,7 @@ fn test_chain_join_fuzz() {
 fn test_chain_join_bad_greedy_start_regression() {
     let chain_length = 62;
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let join_conditions = setup_chain_join(&conn, chain_length);
     let table_refs = [
         "t61", "t5", "t47", "t4", "t3", "t39", "t35", "t7", "t8", "t9", "t50", "t56", "t48", "t21",
@@ -201,13 +201,13 @@ fn test_chain_join_bad_greedy_start_regression() {
         join_conditions.join(" AND ")
     );
 
-    let eqp_rows = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+    let eqp_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
     assert!(
         has_scan_on_table(&eqp_rows, "t1"),
         "Expected deterministic chain regression to start from indexed-unlock root t1"
     );
 
-    let result = limbo_exec_rows(&conn, &query);
+    let result = zefirdb_exec_rows(&conn, &query);
     assert_eq!(
         result.len(),
         1,
@@ -229,23 +229,23 @@ fn test_clique_join() {
         let num_conditions = clique_size * (clique_size - 1) / 2;
         // Height of the left-deep AND chain over `num_conditions` comparisons.
         let where_depth = num_conditions + 1;
-        if where_depth > turso_parser::MAX_EXPR_DEPTH {
+        if where_depth > zefirdb_parser::MAX_EXPR_DEPTH {
             continue;
         }
 
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         let mut tables = Vec::new();
         for i in 1..=clique_size {
-            limbo_exec_rows(&conn, &format!("CREATE TABLE t{i}(key, data)"));
-            limbo_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 'v{i}')"));
+            zefirdb_exec_rows(&conn, &format!("CREATE TABLE t{i}(key, data)"));
+            zefirdb_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 'v{i}')"));
             tables.push(format!("t{i}"));
         }
 
         // Create indexes on the clique
         for i in 1..=clique_size {
-            limbo_exec_rows(&conn, &format!("CREATE INDEX idx_t{i} ON t{i}(key)"));
+            zefirdb_exec_rows(&conn, &format!("CREATE INDEX idx_t{i} ON t{i}(key)"));
         }
 
         // Every pair of tables joined on key
@@ -265,7 +265,7 @@ fn test_clique_join() {
             conditions.join(" AND ")
         );
 
-        let result = limbo_exec_rows(&conn, &query);
+        let result = zefirdb_exec_rows(&conn, &query);
         assert_eq!(
             result.len(),
             1,
@@ -303,25 +303,25 @@ fn test_left_join_ordering() {
 
     for num_tables in [4, 8, 12, 16, 32] {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         // Create tables: t1 -> t2 -> t3 -> ... (LEFT JOIN chain)
         for i in 1..=num_tables {
             if i == 1 {
-                limbo_exec_rows(&conn, &format!("CREATE TABLE t{i}(id PRIMARY KEY, val)"));
+                zefirdb_exec_rows(&conn, &format!("CREATE TABLE t{i}(id PRIMARY KEY, val)"));
             } else {
-                limbo_exec_rows(
+                zefirdb_exec_rows(
                     &conn,
                     &format!("CREATE TABLE t{i}(id PRIMARY KEY, fk, val)"),
                 );
-                limbo_exec_rows(&conn, &format!("CREATE INDEX idx_t{i}_fk ON t{i}(fk)"));
+                zefirdb_exec_rows(&conn, &format!("CREATE INDEX idx_t{i}_fk ON t{i}(fk)"));
             }
         }
 
         // Insert data: t1 has 2 rows, others have 1 row matching only t1.id=1
-        limbo_exec_rows(&conn, "INSERT INTO t1 VALUES (1, 'v1'), (2, 'v2')");
+        zefirdb_exec_rows(&conn, "INSERT INTO t1 VALUES (1, 'v1'), (2, 'v2')");
         for i in 2..=num_tables {
-            limbo_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 1, 'v{i}')"));
+            zefirdb_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 1, 'v{i}')"));
         }
 
         // Build LEFT JOIN chain: t1 LEFT JOIN t2 ON t1.id = t2.fk LEFT JOIN t3 ON t2.id = t3.fk ...
@@ -330,7 +330,7 @@ fn test_left_join_ordering() {
             .collect();
 
         let query = format!("SELECT t1.val FROM t1 {}", joins.join(" "));
-        let eqp_rows = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+        let eqp_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
         let plan_order = extract_table_order(&eqp_rows);
 
         // Invariant: for each LEFT JOIN (ti-1 LEFT JOIN ti), ti-1 must appear before ti in plan.
@@ -348,7 +348,7 @@ fn test_left_join_ordering() {
         }
 
         // Verify correctness: 2 rows, second row has NULLs for all joined tables
-        let result = limbo_exec_rows(&conn, &query);
+        let result = zefirdb_exec_rows(&conn, &query);
         assert_eq!(
             result.len(),
             2,
@@ -359,23 +359,23 @@ fn test_left_join_ordering() {
     // Also test with randomized INNER JOINs interspersed
     for num_tables in [8, 16, 32] {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         for i in 1..=num_tables {
             if i == 1 {
-                limbo_exec_rows(&conn, &format!("CREATE TABLE t{i}(id PRIMARY KEY, val)"));
+                zefirdb_exec_rows(&conn, &format!("CREATE TABLE t{i}(id PRIMARY KEY, val)"));
             } else {
-                limbo_exec_rows(
+                zefirdb_exec_rows(
                     &conn,
                     &format!("CREATE TABLE t{i}(id PRIMARY KEY, fk, val)"),
                 );
-                limbo_exec_rows(&conn, &format!("CREATE INDEX idx_t{i}_fk ON t{i}(fk)"));
+                zefirdb_exec_rows(&conn, &format!("CREATE INDEX idx_t{i}_fk ON t{i}(fk)"));
             }
         }
 
-        limbo_exec_rows(&conn, "INSERT INTO t1 VALUES (1, 'v1')");
+        zefirdb_exec_rows(&conn, "INSERT INTO t1 VALUES (1, 'v1')");
         for i in 2..=num_tables {
-            limbo_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 1, 'v{i}')"));
+            zefirdb_exec_rows(&conn, &format!("INSERT INTO t{i} VALUES (1, 1, 'v{i}')"));
         }
 
         // Randomly choose LEFT or INNER join for each position.
@@ -402,7 +402,7 @@ fn test_left_join_ordering() {
             .collect();
 
         let query = format!("SELECT t1.val FROM t1 {}", joins.join(" "));
-        let eqp_rows = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+        let eqp_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
         let plan_order = extract_table_order(&eqp_rows);
 
         // A LEFT JOIN at position i in this chain pattern gets simplified to INNER
@@ -430,7 +430,7 @@ fn test_left_join_ordering() {
             );
         }
 
-        let result = limbo_exec_rows(&conn, &query);
+        let result = zefirdb_exec_rows(&conn, &query);
         assert_eq!(result.len(), 1);
     }
 }

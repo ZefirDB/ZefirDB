@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 /// The first line of a facts file. A change to the code of the tool changes
 /// it.
 const VERSION: &str = concat!(
-    "turso-visibility facts ",
-    env!("TURSO_VISIBILITY_CODE_HASH")
+    "zefirdb-visibility facts ",
+    env!("ZEFIRDB_VISIBILITY_CODE_HASH")
 );
 
 /// The place of a definition: its file, relative to the workspace root, and
-/// the byte offset of its name in the file, for example `core/lib.rs:1234`.
+/// the byte offset of its name in the file, for example `crates/zefirdb-core/lib.rs:1234`.
 /// A crate root has the key `<file>:crate`. The lib build and the test build
 /// of a crate give the same key to a definition.
 pub(crate) type Key = String;
@@ -289,12 +289,12 @@ mod tests {
         facts.crates.insert("main.rs:crate".into(), krate);
         facts.files.insert("a/lib.rs".into());
 
-        let dir = std::env::temp_dir().join(format!("turso-visibility-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zefirdb-visibility-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.facts");
         facts.write(&path).unwrap();
         assert_eq!(Facts::read(&path), Some(facts));
-        std::fs::write(&path, "turso-visibility facts 0\n").unwrap();
+        std::fs::write(&path, "zefirdb-visibility facts 0\n").unwrap();
         assert_eq!(Facts::read(&path), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }

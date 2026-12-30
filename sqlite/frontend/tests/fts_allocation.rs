@@ -4,13 +4,13 @@
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::alloc::{AllocError, ApiAllocator, DynAllocator, Global, Layout};
-use turso_core::index_method::fts::set_fts_retained_cache_bytes_for_test;
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseAllocators, DatabaseOpts, LimboError, MemoryIO,
-    OpenOptions, SessionRole, Value,
+use zefirdb_core::alloc::{AllocError, ApiAllocator, DynAllocator, Global, Layout};
+use zefirdb_core::index_method::fts::set_fts_retained_cache_bytes_for_test;
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseAllocators, DatabaseOpts, MemoryIO, OpenOptions,
+    SessionRole, Value, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn database_fts_build_and_merge_use_only_the_fts_allocator() {
@@ -46,7 +46,7 @@ fn database_fts_build_and_merge_use_only_the_fts_allocator() {
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
     for sql in [
-        "INSERT INTO docs VALUES (7, 'hello turso')",
+        "INSERT INTO docs VALUES (7, 'hello zefirdb')",
         "INSERT INTO docs VALUES (19, 'hello world')",
         "OPTIMIZE INDEX docs_fts",
     ] {
@@ -98,7 +98,7 @@ fn failed_fts_allocations_roll_back_statements_and_allow_retry() {
                     "{sql}, mvcc={mvcc}, fail_at={fail_at}"
                 );
                 assert!(
-                    matches!(result, Err(LimboError::OutOfMemory)),
+                    matches!(result, Err(ZefirError::OutOfMemory)),
                     "{sql}, mvcc={mvcc}, fail_at={fail_at}: {result:?}"
                 );
 
@@ -134,7 +134,7 @@ fn database_with_failing_fts_allocator(mvcc: bool) -> (Arc<Connection>, FailingA
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
-    conn.execute("INSERT INTO docs VALUES (7, 'hello turso')")
+    conn.execute("INSERT INTO docs VALUES (7, 'hello zefirdb')")
         .unwrap();
     (conn, allocator)
 }

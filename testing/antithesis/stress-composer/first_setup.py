@@ -4,7 +4,7 @@ import glob
 import json
 import os
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 from antithesis.random import get_random, random_choice
 
@@ -28,7 +28,7 @@ for f in glob.glob("*.db-wal"):
 
 # store initial states in a separate db
 try:
-    con_init = turso.connect("init_state.db")
+    con_init = zefirdb.connect("init_state.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)
@@ -38,7 +38,7 @@ cur_init.execute("CREATE TABLE schemas (schema TEXT, tbl INT)")
 cur_init.execute("CREATE TABLE indexes (idx_name TEXT, tbl_name TEXT, idx_type TEXT, cols TEXT)")
 
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)

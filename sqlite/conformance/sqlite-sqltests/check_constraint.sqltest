@@ -1631,8 +1631,8 @@ expect {
 }
 
 # Bug fix: Column-level CHECK should stay inline in DDL after ADD COLUMN
-# Use LIKE to avoid exact DDL formatting differences between SQLite and Turso
-# (Turso adds a space after table name due to 022f679f; SQLite preserves original)
+# Use LIKE to avoid exact DDL formatting differences between SQLite and ZefirDB
+# (ZefirDB adds a space after table name due to 022f679f; SQLite preserves original)
 @cross-check-integrity
 test check_constraint_ddl_column_level_preserved {
     CREATE TABLE t(a INTEGER CHECK(a > 0), b TEXT);
@@ -2046,7 +2046,7 @@ expect error {
 # SQLite reports an unnamed failed CHECK with the expression's source text
 # exactly as the user wrote it between the parens (whitespace-trimmed), not a
 # re-rendering of the parsed expression: CHECK(x<5) fails with `CHECK
-# constraint failed: x<5`, never `x < 5`. Turso used to pretty-print the
+# constraint failed: x<5`, never `x < 5`. ZefirDB used to pretty-print the
 # expression.
 
 @cross-check-integrity
@@ -2099,7 +2099,7 @@ expect error {
 }
 
 # sqlite3_errmsg carries no result-code suffix; the "(19)" the sqlite3 shell
-# shows is added by the shell. Turso used to bake " (19)" into the message.
+# shows is added by the shell. ZefirDB used to bake " (19)" into the message.
 @cross-check-integrity
 test check_constraint_error_has_no_result_code_suffix {
     CREATE TABLE t(x INT CHECK(x<5));

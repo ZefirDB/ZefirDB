@@ -1,10 +1,10 @@
 use crate::queued_io::QueuedIo;
 use std::sync::Arc;
-use turso_core::{vdbe::StepResult, SessionRole};
-use turso_core::{ConnectOpts, Connection, Database, Result};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{vdbe::StepResult, SessionRole};
+use zefirdb_core::{ConnectOpts, Connection, Database, Result};
+use zefirdb_sqlite::SqliteDialect;
 
-fn step_blocking(stmt: &mut turso_core::Statement) -> Result<StepResult> {
+fn step_blocking(stmt: &mut zefirdb_core::Statement) -> Result<StepResult> {
     loop {
         match stmt.step()? {
             StepResult::IO => stmt._io().step()?,
@@ -24,7 +24,7 @@ fn exec_ints(conn: &Arc<Connection>, sql: &str) -> Result<Vec<i64>> {
             StepResult::Row => {
                 let row = stmt.row().unwrap();
                 for value in row.get_values() {
-                    if let turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) = value {
+                    if let zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) = value {
                         out.push(*i);
                     }
                 }
@@ -57,8 +57,8 @@ struct Setup {
     db: Arc<Database>,
     a: Arc<Connection>,
     b: Arc<Connection>,
-    commit_stmt: turso_core::Statement,
-    reader_stmt: Option<turso_core::Statement>,
+    commit_stmt: zefirdb_core::Statement,
+    reader_stmt: Option<zefirdb_core::Statement>,
     a_done: bool,
 }
 
@@ -139,7 +139,7 @@ fn setup(park: usize) -> Setup {
     }
 }
 
-fn finish(stmt: &mut turso_core::Statement) {
+fn finish(stmt: &mut zefirdb_core::Statement) {
     let mut guard = 0;
     loop {
         guard += 1;
@@ -431,7 +431,7 @@ fn wal_stale_publish_backfill_hides_committed_rows() {
             drop(a);
             drop(b);
             drop(db);
-            turso_core::clear_database_registry();
+            zefirdb_core::clear_database_registry();
 
             let db2 = Database::open_file(io, "publish-backfill-race.db", Arc::new(SqliteDialect))
                 .unwrap();
@@ -577,7 +577,7 @@ fn wal_stale_publish_backfill_can_point_table_at_restarted_index_root() {
         drop(a);
         drop(b);
         drop(db);
-        turso_core::clear_database_registry();
+        zefirdb_core::clear_database_registry();
 
         let db2 = Database::open_file(
             io,

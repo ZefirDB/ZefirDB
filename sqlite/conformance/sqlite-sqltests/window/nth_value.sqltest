@@ -154,7 +154,7 @@ expect {
     5|20
 }
 
-# SQLite treats the text '2' as position 2, so Turso must do the same.
+# SQLite treats the text '2' as position 2, so ZefirDB must do the same.
 @setup nth_base
 test nth-value-text-n-coerces {
     SELECT id, nth_value(v, '2') OVER (ORDER BY v) FROM nth_items ORDER BY id;
@@ -198,7 +198,7 @@ expect error {
     second argument to nth_value must be a positive integer
 }
 
-# SQLite rejects text with anything after the number, so Turso must reject it.
+# SQLite rejects text with anything after the number, so ZefirDB must reject it.
 @setup nth_base
 test nth-value-n-text-prefix-errors {
     SELECT nth_value(v, '2abc') OVER (ORDER BY v) FROM nth_items;
@@ -433,7 +433,7 @@ expect error {
 }
 
 # SQLite accepts spaces and an exponent when the text still represents a
-# positive whole number, so Turso must do the same.
+# positive whole number, so ZefirDB must do the same.
 @setup nth_base
 test nth-value-text-exponent-n-coerces {
     SELECT id, nth_value(v, ' 2e0 ') OVER (ORDER BY v)

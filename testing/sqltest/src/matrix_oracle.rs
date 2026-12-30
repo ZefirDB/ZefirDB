@@ -2,14 +2,14 @@
 //!
 //! Matrix expansions have no stored expectations: each case runs its setup
 //! and statement against the bundled SQLite (rusqlite) and the invariant is
-//! simply that Turso and SQLite agree — same rows in the same order, or
+//! simply that ZefirDB and SQLite agree — same rows in the same order, or
 //! both rejecting the statement (error messages are not compared).
 //!
 //! The bundled SQLite version is pinned by Cargo.lock, so expected behavior
 //! only moves when the dependency is deliberately upgraded.
 //!
 //! Values are rendered through the same formatting the Rust backend applies
-//! to Turso values (notably `format_real`'s `%!.15g`), so comparing the
+//! to ZefirDB values (notably `format_real`'s `%!.15g`), so comparing the
 //! resulting strings compares typed values, not incidental text formatting.
 
 use crate::format_real::format_real;
@@ -26,7 +26,7 @@ pub(crate) enum OracleOutcome {
 
 /// Run `setups` then `sql` on a fresh in-memory bundled-SQLite connection.
 /// Setup failures are harness errors (`Err`); statement failures are an
-/// ordinary `OracleOutcome::Error` to be matched against Turso's.
+/// ordinary `OracleOutcome::Error` to be matched against ZefirDB's.
 pub(crate) fn run_oracle(setups: &[String], sql: &str) -> Result<OracleOutcome, String> {
     let conn = rusqlite::Connection::open_in_memory()
         .map_err(|e| format!("oracle: failed to open in-memory sqlite: {e}"))?;

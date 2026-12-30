@@ -54,7 +54,7 @@ pub struct Connection {
     /// (Actual connection) out of it and put it back into the ConnectionPool
     /// the only time inner will be None is just before the Connection is freed after the
     /// inner connection has been recyled into the connection pool
-    inner: Option<Arc<turso_sdk_kit::rsapi::TursoConnection>>,
+    inner: Option<Arc<zefirdb_sdk_kit::rsapi::ZefirConnection>>,
     pub(crate) transaction_behavior: TransactionBehavior,
     /// If there is a dangling transaction after it was dropped without being finished,
     /// [Connection::dangling_tx] will be set to the [DropBehavior] of the dangling transaction,
@@ -84,7 +84,7 @@ impl Clone for Connection {
 
 impl Connection {
     pub(crate) fn create(
-        conn: Arc<turso_sdk_kit::rsapi::TursoConnection>,
+        conn: Arc<zefirdb_sdk_kit::rsapi::ZefirConnection>,
         extra_io: Option<Arc<dyn Fn(Waker) -> Result<()> + Send + Sync>>,
     ) -> Self {
         #[allow(clippy::arc_with_non_send_sync)]
@@ -135,7 +135,7 @@ impl Connection {
     }
 
     /// get the inner connection
-    fn get_inner_connection(&self) -> Result<Arc<turso_sdk_kit::rsapi::TursoConnection>> {
+    fn get_inner_connection(&self) -> Result<Arc<zefirdb_sdk_kit::rsapi::ZefirConnection>> {
         match &self.inner {
             Some(inner) => Ok(inner.clone()),
             None => Err(Error::Misuse("inner connection must be set".to_string())),
@@ -174,7 +174,7 @@ impl Connection {
     /// # Example
     ///
     /// ```rust,no_run
-    /// # async fn run(conn: turso::Connection) -> turso::Result<()> {
+    /// # async fn run(conn: zefirdb::Connection) -> zefirdb::Result<()> {
     /// // Statements whose parameters have the same type can be passed
     /// // as (sql, params) pairs.
     /// conn.batch([
@@ -184,7 +184,7 @@ impl Connection {
     /// .await?;
     ///
     /// // Batches mixing parameter shapes use `BatchStatement`.
-    /// use turso::BatchStatement;
+    /// use zefirdb::BatchStatement;
     /// let results = conn
     ///     .batch(vec![
     ///         BatchStatement::new("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)", ())?,
@@ -438,7 +438,7 @@ impl Connection {
     /// Query a pragma.
     pub async fn pragma_query<F>(&self, pragma_name: &str, mut f: F) -> Result<()>
     where
-        F: FnMut(&Row) -> std::result::Result<(), turso_sdk_kit::rsapi::TursoError>,
+        F: FnMut(&Row) -> std::result::Result<(), zefirdb_sdk_kit::rsapi::ZefirDBError>,
     {
         let sql = format!("PRAGMA {pragma_name}");
         let mut stmt = self.prepare(&sql).await?;

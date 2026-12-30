@@ -1,6 +1,6 @@
 use super::helpers;
 use core_tester::common::{
-    limbo_exec_rows, maybe_setup_tracing, ExecRows, TempDatabase, TempDatabaseBuilder,
+    maybe_setup_tracing, zefirdb_exec_rows, ExecRows, TempDatabase, TempDatabaseBuilder,
 };
 use rand::distr::weighted::WeightedIndex;
 use rand::distr::Distribution;
@@ -21,8 +21,8 @@ fn journal_mode_delete_lost_on_switch() {
     let schema = "CREATE TABLE t(id INTEGER PRIMARY KEY, val TEXT);";
 
     // Open and enable MVCC via PRAGMA
-    let limbo_db = TempDatabaseBuilder::new().with_db_path(&db_path).build();
-    let conn = limbo_db.connect_limbo();
+    let zefirdb_db = TempDatabaseBuilder::new().with_db_path(&db_path).build();
+    let conn = zefirdb_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")
         .expect("enable mvcc");
 
@@ -30,7 +30,7 @@ fn journal_mode_delete_lost_on_switch() {
     conn.prepare_execute_batch(schema).unwrap();
 
     // Verify we start in mvcc mode
-    let mode = get_limbo_journal_mode(&conn);
+    let mode = get_zefirdb_journal_mode(&conn);
     println!("Initial mode: {mode}");
     assert_eq!(mode, "mvcc");
 
@@ -39,7 +39,7 @@ fn journal_mode_delete_lost_on_switch() {
         .unwrap();
 
     // Verify row exists
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
     println!("After insert: {rows:?}");
     assert_eq!(rows.len(), 1);
 
@@ -52,7 +52,7 @@ fn journal_mode_delete_lost_on_switch() {
     assert_eq!(mode, "wal");
 
     // Verify row still exists after switch
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
     println!("After switch to WAL: {rows:?}");
     assert_eq!(rows.len(), 1);
 
@@ -68,7 +68,7 @@ fn journal_mode_delete_lost_on_switch() {
     conn.execute("DELETE FROM t WHERE id = 1").unwrap();
 
     // Verify row is deleted
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
     println!("After delete in MVCC: {rows:?}");
     assert_eq!(rows.len(), 0, "Row should be deleted");
 
@@ -80,7 +80,7 @@ fn journal_mode_delete_lost_on_switch() {
     println!("Switched to: {mode}");
 
     // BUG: Row reappears after switching to WAL!
-    let rows = limbo_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
+    let rows = zefirdb_exec_rows(&conn, "SELECT * FROM t ORDER BY id");
     println!("After switch to WAL (BUG CHECK): {rows:?}");
     assert_eq!(
         rows.len(),
@@ -120,8 +120,8 @@ fn journal_mode_update_then_delete_btree_resident() {
     let schema = "CREATE TABLE t(id INTEGER PRIMARY KEY, val TEXT);";
 
     // Open and enable MVCC via PRAGMA
-    let limbo_db = TempDatabaseBuilder::new().with_db_path(&db_path).build();
-    let conn = limbo_db.connect_limbo();
+    let zefirdb_db = TempDatabaseBuilder::new().with_db_path(&db_path).build();
+    let conn = zefirdb_db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")
         .expect("enable mvcc");
 
@@ -206,7 +206,7 @@ fn journal_mode_update_then_delete_btree_resident() {
 ///
 /// It tries to insert, delete, update some data and do the same thing in SQLite
 /// and constantly checks if the data is exactly the same as in SQLite
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn journal_mode_fuzz(db: TempDatabase) {
     let (mut rng, seed) = helpers::init_fuzz_test_tracing("journal_mode_fuzz");
 
@@ -215,7 +215,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| helpers::fuzz_iterations(500));
 
-    // Create a temp directory for the Limbo database
+    // Create a temp directory for the ZefirDB database
     let tmp_dir = TempDir::new().unwrap();
     let db_path = tmp_dir.path().join("test.db");
 
@@ -230,7 +230,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
     // If the test does not start with MVCC, initially open the DB in sqlite with WAL mode
     if !start_with_mvcc {
         // Step 1: Create a proper WAL database using SQLite first
-        // This ensures the database is properly initialized before Limbo opens it
+        // This ensures the database is properly initialized before ZefirDB opens it
         {
             let conn = rusqlite::Connection::open(&db_path).unwrap();
             conn.pragma_update(None, "journal_mode", "wal").unwrap();
@@ -242,23 +242,23 @@ fn journal_mode_fuzz(db: TempDatabase) {
         }
     }
 
-    // Step 2: Open the database with Limbo
+    // Step 2: Open the database with ZefirDB
     let builder = TempDatabaseBuilder::new()
         .with_db_path(&db_path)
         .with_flags(db.db_flags)
         .with_opts(db.db_opts);
 
-    let limbo_db = builder.build();
-    let limbo_conn = limbo_db.connect_limbo();
+    let zefirdb_db = builder.build();
+    let zefirdb_conn = zefirdb_db.connect_zefirdb();
 
     // Enable MVCC via PRAGMA
-    limbo_conn
+    zefirdb_conn
         .pragma_update("journal_mode", "'mvcc'")
         .expect("enable mvcc");
 
-    // If starting with MVCC, create the schema in Limbo
+    // If starting with MVCC, create the schema in ZefirDB
     if start_with_mvcc {
-        limbo_conn.prepare_execute_batch(schema).unwrap();
+        zefirdb_conn.prepare_execute_batch(schema).unwrap();
     }
 
     // Step 3: Create SQLite in-memory database for comparison
@@ -266,7 +266,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
     sqlite_conn.execute_batch(schema).unwrap();
 
     // Track current journal mode
-    let mut current_mode = get_limbo_journal_mode(&limbo_conn);
+    let mut current_mode = get_zefirdb_journal_mode(&zefirdb_conn);
     println!("Initial journal mode: {current_mode}");
 
     // Track next id for inserts
@@ -325,7 +325,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
                     println!("[{iter}] INSERT {table} id={id} (mode: {current_mode})");
                 }
                 helpers::execute_on_both(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     &stmt,
                     &format!("Seed: {seed}\nIteration: {iter}"),
@@ -352,7 +352,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
                         println!("[{iter}] UPDATE {table} id={id} (mode: {current_mode})");
                     }
                     helpers::execute_on_both(
-                        &limbo_conn,
+                        &zefirdb_conn,
                         &sqlite_conn,
                         &stmt,
                         &format!("Seed: {seed}\nIteration: {iter}"),
@@ -375,7 +375,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
                         println!("[{iter}] DELETE {table} id={id} (mode: {current_mode})");
                     }
                     helpers::execute_on_both(
-                        &limbo_conn,
+                        &zefirdb_conn,
                         &sqlite_conn,
                         &stmt,
                         &format!("Seed: {seed}\nIteration: {iter}"),
@@ -385,7 +385,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
             Action::SwitchMode => {
                 let new_mode = if current_mode == "wal" { "mvcc" } else { "wal" };
 
-                let result = limbo_conn
+                let result = zefirdb_conn
                     .pragma_update("journal_mode", format!("'{new_mode}'"))
                     .expect("PRAGMA journal_mode update should not fail");
 
@@ -400,7 +400,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
 
         // Verify data consistency after each operation
         helpers::verify_tables_match(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &[
                 ("t1", "SELECT id, val, num FROM t1 ORDER BY id"),
@@ -413,7 +413,7 @@ fn journal_mode_fuzz(db: TempDatabase) {
     println!("journal_mode_fuzz completed successfully after {iterations} iterations");
 }
 
-fn get_limbo_journal_mode(conn: &Arc<turso_core::Connection>) -> String {
+fn get_zefirdb_journal_mode(conn: &Arc<zefirdb_core::Connection>) -> String {
     let result = conn
         .pragma_query("journal_mode")
         .expect("PRAGMA journal_mode query should not fail");

@@ -1,13 +1,13 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use anyhow::Result;
-use turso_core::{ConnectOpts, Connection, Database, DatabaseOpts, IO, OpenFlags, StepResult};
+use zefirdb_core::{ConnectOpts, Connection, Database, DatabaseOpts, IO, OpenFlags, StepResult};
 
 use crate::runner::SimIO;
 use crate::runner::memory::io::MemorySimIO;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 fn make_conn(seed: u64) -> Result<(Arc<Connection>, Arc<MemorySimIO>)> {
     let io = make_io(seed);

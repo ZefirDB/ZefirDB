@@ -7,7 +7,7 @@ sidebarTitle: CREATE SEQUENCE
 # CREATE SEQUENCE
 
 <Info>
-**Turso Extension**: CREATE SEQUENCE is a Turso-specific statement not available in standard SQLite.
+**ZefirDB Extension**: CREATE SEQUENCE is a ZefirDB-specific statement not available in standard SQLite.
 </Info>
 
 The CREATE SEQUENCE statement defines a named sequence object that generates a series of numeric values. Sequences are independent of any table and can be used across multiple tables and queries via the `nextval()`, `currval()`, and `setval()` functions.
@@ -68,7 +68,7 @@ On the first call, `nextval()` returns the `START` value. Each subsequent call i
 
 Sequence persistence under WAL mode is transactional: the sequence backing-table update is committed or rolled back with the transaction that called `nextval()`. Under MVCC mode (`journal_mode=mvcc`) inside `BEGIN CONCURRENT`, the backing-table write is autonomous and survives an outer `ROLLBACK` (postgres-like). For BEGIN / BEGIN IMMEDIATE / autocommit, the inner write is bundled with the outer and rolls back with it (SQLite-like).
 
-Turso does not guarantee gap-free sequences, and it also does not guarantee PostgreSQL-style permanent burning of values from rolled-back transactions in WAL mode or under an exclusive (BEGIN IMMEDIATE / BEGIN DEFERRED) MVCC outer.
+ZefirDB does not guarantee gap-free sequences, and it also does not guarantee PostgreSQL-style permanent burning of values from rolled-back transactions in WAL mode or under an exclusive (BEGIN IMMEDIATE / BEGIN DEFERRED) MVCC outer.
 
 If a transaction calls `nextval()` and rolls back, that value may be generated again later if no committed transaction used that value or a later value. If another concurrent transaction commits after allocating a later value, the rolled-back value can remain a gap. The guarantee is that persisted sequence state remains consistent with committed database state.
 
@@ -257,7 +257,7 @@ The "current value" reachable from a fresh connection depends on mode:
   or query the sequence backing table directly:
 
   ```sql
-  SELECT MAX(value) FROM "__turso_internal_seq_<sequence_name>";
+  SELECT MAX(value) FROM "__zefirdb_internal_seq_<sequence_name>";
   ```
 
   Both are kept in sync at commit time.
@@ -269,14 +269,14 @@ The "current value" reachable from a fresh connection depends on mode:
   sequence backing table directly:
 
   ```sql
-  SELECT MAX(value) FROM "__turso_internal_seq_<sequence_name>";
+  SELECT MAX(value) FROM "__zefirdb_internal_seq_<sequence_name>";
   ```
 
-  For AUTOINCREMENT, the sequence name is `__turso_internal_autoincrement_<table>`,
+  For AUTOINCREMENT, the sequence name is `__zefirdb_internal_autoincrement_<table>`,
   so the backing-table query becomes:
 
   ```sql
-  SELECT MAX(value) FROM "__turso_internal_seq___turso_internal_autoincrement_<table>";
+  SELECT MAX(value) FROM "__zefirdb_internal_seq___zefirdb_internal_autoincrement_<table>";
   ```
 
   After `PRAGMA wal_checkpoint(TRUNCATE)`, the backing table is coalesced to

@@ -6,7 +6,7 @@ sidebarTitle: Expressions
 
 # Expressions
 
-Expressions are combinations of values, operators, and functions that Turso evaluates to produce a result. Expressions appear in many SQL clauses including SELECT columns, WHERE conditions, ORDER BY, GROUP BY, HAVING, CHECK constraints, and DEFAULT values.
+Expressions are combinations of values, operators, and functions that ZefirDB evaluates to produce a result. Expressions appear in many SQL clauses including SELECT columns, WHERE conditions, ORDER BY, GROUP BY, HAVING, CHECK constraints, and DEFAULT values.
 
 ## Literals
 
@@ -47,7 +47,7 @@ SELECT NULL;                 -- null value
 
 ### Boolean Literals
 
-Turso does not have a separate boolean type. Use integers `0` (false) and `1` (true):
+ZefirDB does not have a separate boolean type. Use integers `0` (false) and `1` (true):
 
 ```sql
 SELECT 1;    -- true
@@ -410,7 +410,7 @@ In the SQLite frontend the name of a table is not a value, as in SQLite: `SELECT
 
 ## RAISE Function
 
-The RAISE function raises an error condition. In standard SQLite, RAISE can only be used inside triggers. In Turso, `RAISE(ABORT, msg)` can also be used outside triggers — in CHECK constraints and standalone queries. The other forms (`RAISE(IGNORE)`, `RAISE(ROLLBACK, msg)`, `RAISE(FAIL, msg)`) are only valid inside triggers.
+The RAISE function raises an error condition. In standard SQLite, RAISE can only be used inside triggers. In ZefirDB, `RAISE(ABORT, msg)` can also be used outside triggers — in CHECK constraints and standalone queries. The other forms (`RAISE(IGNORE)`, `RAISE(ROLLBACK, msg)`, `RAISE(FAIL, msg)`) are only valid inside triggers.
 
 ```sql
 RAISE(IGNORE)

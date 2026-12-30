@@ -2,7 +2,7 @@
 import os
 
 from cli_tests import console
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 from pydantic import BaseModel
 
 sqlite_flags = os.getenv("SQLITE_FLAGS", "-q").split(" ")
@@ -20,7 +20,7 @@ class CollateTest(BaseModel):
     db_path: str = "testing/system/collate.db"
 
     def init_db(self):
-        with TestTursoShell(
+        with TestZefirShell(
             init_commands="",
             exec_name="sqlite3",
             flags=f"{self.db_path}",
@@ -41,70 +41,70 @@ class CollateTest(BaseModel):
                 f"{4}",
             )
 
-    def run(self, limbo: TestTursoShell):
-        limbo.execute_dot(f".open {self.db_path}")
+    def run(self, zefirdb: TestZefirShell):
+        zefirdb.execute_dot(f".open {self.db_path}")
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison a=b is performed using the BINARY collating sequence",
             "SELECT x FROM t1 WHERE a = b ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 2, 3])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison a=b is performed using the RTRIM collating sequence",
             "SELECT x FROM t1 WHERE a = b COLLATE RTRIM ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 2, 3, 4])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison d=a is performed using the NOCASE collating sequence",
             "SELECT x FROM t1 WHERE d = a ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 2, 3, 4])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison a=d is performed using the BINARY collating sequence.",
             "SELECT x FROM t1 WHERE a = d ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 4])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison 'abc'=c is performed using the RTRIM collating sequence.",
             "SELECT x FROM t1 WHERE 'abc' = c ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 2, 3])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Text comparison c='abc' is performed using the RTRIM collating sequence.",
             "SELECT x FROM t1 WHERE c = 'abc' ORDER BY x;",
             "\n".join(map(lambda x: str(x), [1, 2, 3])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Grouping is performed using the NOCASE collating sequence (Values 'abc', 'ABC', and 'Abc' are placed in the same group).",  # noqa: E501
             "SELECT count(*) FROM t1 GROUP BY d ORDER BY 1;",
             "\n".join(map(lambda x: str(x), [4])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Grouping is performed using the BINARY collating sequence. 'abc' and 'ABC' and 'Abc' form different groups",  # noqa: E501
             "SELECT count(*) FROM t1 GROUP BY (d || '') ORDER BY 1;",
             "\n".join(map(lambda x: str(x), [1, 1, 2])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Sorting or column c is performed using the RTRIM collating sequence.",
             "SELECT x FROM t1 ORDER BY c, x;",
             "\n".join(map(lambda x: str(x), [4, 1, 2, 3])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Sorting of (c||'') is performed using the BINARY collating sequence.",
             "SELECT x FROM t1 ORDER BY (c||''), x;",
             "\n".join(map(lambda x: str(x), [4, 2, 3, 1])),
         )
 
-        limbo.run_test(
+        zefirdb.run_test(
             "Sorting of column c is performed using the NOCASE collating sequence.",
             "SELECT x FROM t1 ORDER BY c COLLATE NOCASE, x;",
             "\n".join(map(lambda x: str(x), [2, 4, 3, 1])),
@@ -130,8 +130,8 @@ def main():
     try:
         test.init_db()
         # Use with syntax to automatically close shell on error
-        with TestTursoShell("") as limbo:
-            test.run(limbo)
+        with TestZefirShell("") as zefirdb:
+            test.run(zefirdb)
 
         # test.test_compat()
     except Exception as e:

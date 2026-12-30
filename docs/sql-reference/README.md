@@ -1,6 +1,6 @@
-# Turso Reference
+# ZefirDB Reference
 
-This directory contains the Turso reference documentation — both the SQL language reference and the CLI reference. The files are `.mdx` (Markdown + JSX components) and render as readable markdown on GitHub.
+This directory contains the ZefirDB reference documentation — both the SQL language reference and the CLI reference. The files are `.mdx` (Markdown + JSX components) and render as readable markdown on GitHub.
 
 ## Structure
 
@@ -14,13 +14,13 @@ sql-reference/
 │   ├── insert.mdx
 │   ├── update.mdx
 │   ├── ...
-│   └── transactions.mdx        # Includes BEGIN CONCURRENT (Turso MVCC)
+│   └── transactions.mdx        # Includes BEGIN CONCURRENT (ZefirDB MVCC)
 ├── functions/                  # Built-in functions
 │   ├── scalar.mdx
 │   ├── aggregate.mdx
 │   ├── json.mdx
-│   ├── vector.mdx              # Turso-specific vector search
-│   ├── fts.mdx                 # Turso-specific full-text search
+│   ├── vector.mdx              # ZefirDB-specific vector search
+│   ├── fts.mdx                 # ZefirDB-specific full-text search
 │   └── ...
 ├── pragmas.mdx                 # All supported PRAGMAs (includes CDC, encryption)
 ├── extensions.mdx              # UUID, regexp, vector, time, CSV, percentile
@@ -33,7 +33,7 @@ sql-reference/
 
 ## Editing guidelines
 
-- Turso-specific features are marked with `<Info>` callouts. Keep this convention.
+- ZefirDB-specific features are marked with `<Info>` callouts. Keep this convention.
 - Experimental features should link to `experimental-features.mdx` for enablement instructions.
 - Unsupported SQLite features are documented only in `compatibility.mdx`, not on individual pages.
 - Every function should have a parameter table with types, a return type, and at least one example.
@@ -42,7 +42,7 @@ sql-reference/
 
 ## Local preview (optional)
 
-These docs are integrated into [turso-docs](https://github.com/tursodatabase/turso-docs) for production rendering with Mintlify. To preview locally, use mdBook (OSS, no Node required):
+These docs use Mintlify MDX. To preview locally, use mdBook (OSS, no Node required):
 
 ```bash
 # Install mdbook if you don't have it

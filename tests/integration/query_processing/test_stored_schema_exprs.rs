@@ -7,7 +7,7 @@
 //! unknown function opens, and a database whose schema has another such
 //! error does not.
 
-use crate::common::{limbo_exec_rows, sqlite_exec_rows, ExecRows, TempDatabase};
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows, ExecRows, TempDatabase};
 use tempfile::TempDir;
 
 /// Makes a database with SQLite: runs `create`, then replaces `from` with `to`
@@ -60,7 +60,7 @@ fn test_drop_column_with_unknown_function_in_schema() {
         sqlite.execute_batch("ALTER TABLE t DROP COLUMN c").unwrap();
         drop(sqlite);
 
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         let err = conn.execute("ALTER TABLE t DROP COLUMN a").unwrap_err();
         assert!(err.to_string().contains("drop column"), "{create}: {err}");
 
@@ -97,7 +97,7 @@ fn test_update_with_unknown_function_in_check() {
             "abs(a)",
             check,
         );
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute("UPDATE t SET b = 2")
             .unwrap_or_else(|err| panic!("{check}: {err}"));
@@ -159,7 +159,7 @@ fn test_update_with_unknown_function_in_index() {
             "abs(",
             "foo(",
         );
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute(update)
             .unwrap_or_else(|err| panic!("{index}: {err}"));
@@ -199,7 +199,7 @@ fn test_unknown_function_in_schema_not_evaluated() {
     for (create, name, update) in cases {
         let dir = TempDir::new().unwrap();
         let db = sqlite_database(&dir, create, name, "abs(", "nofunc(");
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
 
         conn.execute(update)
             .unwrap_or_else(|err| panic!("{create}: {err}"));
@@ -228,15 +228,15 @@ fn test_mvcc_schema_expressions_after_reopen_and_schema_change() {
     };
     {
         let db = open();
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(a, b, CHECK(a >= 0))").unwrap();
         conn.execute("CREATE INDEX ie ON t(a + b)").unwrap();
         conn.execute("INSERT INTO t VALUES (1, 2)").unwrap();
         conn.close().unwrap();
     }
     let db = open();
-    let conn1 = db.connect_limbo();
-    let conn2 = db.connect_limbo();
+    let conn1 = db.connect_zefirdb();
+    let conn2 = db.connect_zefirdb();
     conn2.execute("SELECT 1").unwrap();
     conn1
         .execute("CREATE INDEX ip ON t(b) WHERE a > 0")
@@ -254,7 +254,7 @@ fn test_mvcc_schema_expressions_after_reopen_and_schema_change() {
 
 /// Makes, with SQLite, a table with rows and the indexes `ie` (one key), `ic`
 /// (a column and a key) and `ip` (a partial index), with abs(). Then changes
-/// abs() in the schema text to `key`. Turso and SQLite read that file. Checks
+/// abs() in the schema text to `key`. ZefirDB and SQLite read that file. Checks
 /// that the planner queries give the rows that SQLite gives on ORDER BY,
 /// WHERE, GROUP BY, a covering index and a partial index.
 fn planner_matches_sqlite(dir: &TempDir, key: &str) -> (rusqlite::Connection, TempDatabase) {
@@ -283,7 +283,7 @@ fn planner_matches_sqlite(dir: &TempDir, key: &str) -> (rusqlite::Connection, Te
     std::fs::copy(&path, &copy).unwrap();
     let sqlite = rusqlite::Connection::open(&copy).unwrap();
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     for query in [
         // ORDER BY: ie has only the key; ic has a column before the key.
         "SELECT a FROM t ORDER BY a",
@@ -311,7 +311,7 @@ fn planner_matches_sqlite(dir: &TempDir, key: &str) -> (rusqlite::Connection, Te
         "SELECT max(a), min(a), count(*) FROM t",
     ] {
         let expected = sqlite_exec_rows(&sqlite, query);
-        let rows = limbo_exec_rows(&conn, query);
+        let rows = zefirdb_exec_rows(&conn, query);
         assert_eq!(rows, expected, "{key}: {query}");
     }
     (sqlite, db)
@@ -323,7 +323,7 @@ fn planner_matches_sqlite(dir: &TempDir, key: &str) -> (rusqlite::Connection, Te
 fn test_planner_uses_index_key_with_date_now() {
     let dir = TempDir::new().unwrap();
     let (sqlite, db) = planner_matches_sqlite(&dir, "date(''now'')");
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     for write in [
         "INSERT INTO t VALUES (5, 'z')",
         "UPDATE t SET b = b",
@@ -350,7 +350,7 @@ fn test_order_by_with_index_on_non_deterministic_function() {
         .unwrap();
     drop(sqlite);
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let rows: Vec<(i64,)> = conn.exec_rows("SELECT a FROM t ORDER BY a");
     assert_eq!(rows, vec![]);
     let rows: Vec<(String,)> = conn.exec_rows("PRAGMA integrity_check");
@@ -359,7 +359,7 @@ fn test_order_by_with_index_on_non_deterministic_function() {
 
 /// Makes a database whose stored schema has `bad` in place of `abs(a)` in the
 /// schema row `name`. Returns the error of SQLite on the first statement and
-/// the error of Turso when it opens the file.
+/// the error of ZefirDB when it opens the file.
 fn malformed_schema_errors(create: &str, name: &str, bad: &str) -> (String, String) {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("malformed.db");
@@ -376,34 +376,34 @@ fn malformed_schema_errors(create: &str, name: &str, bad: &str) -> (String, Stri
     let sqlite = rusqlite::Connection::open(&path).unwrap();
     let sqlite_err = sqlite.prepare("SELECT 1").unwrap_err().to_string();
     drop(sqlite);
-    let result = turso_core::Database::open_file_with_flags(
-        std::sync::Arc::new(turso_core::PlatformIO::new().unwrap()),
+    let result = zefirdb_core::Database::open_file_with_flags(
+        std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap()),
         path.to_str().unwrap(),
-        turso_core::OpenFlags::default(),
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::OpenFlags::default(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
-        std::sync::Arc::new(turso_sqlite::SqliteDialect),
+        std::sync::Arc::new(zefirdb_sqlite::SqliteDialect),
     );
-    let Err(turso_core::LimboError::Corrupt(turso_err)) = result else {
+    let Err(zefirdb_core::ZefirError::Corrupt(zefirdb_err)) = result else {
         panic!("{bad} in {name}: expected a malformed schema error at open");
     };
-    (sqlite_err, turso_err)
+    (sqlite_err, zefirdb_err)
 }
 
 /// A generated column refuses a qualified column name. The schema qualifier
 /// is the "." operator when it names the database of the table, and another
 /// schema name is a column that does not exist. SQLite does not load a stored
-/// schema with either, and Turso does not open it.
+/// schema with either, and ZefirDB does not open it.
 #[test]
 fn test_stored_generated_column_with_qualified_name() {
     let generated = "CREATE TABLE t(a, b, c AS (abs(a)));";
     for bad in ["t.a", "main.t.a", "temp.t.a"] {
-        let (sqlite_err, turso_err) = malformed_schema_errors(generated, "t", bad);
+        let (sqlite_err, zefirdb_err) = malformed_schema_errors(generated, "t", bad);
         assert!(
             sqlite_err.starts_with("malformed database schema (t) - "),
             "{bad}: {sqlite_err}"
         );
-        assert_eq!(turso_err, sqlite_err, "{bad}");
+        assert_eq!(zefirdb_err, sqlite_err, "{bad}");
     }
 }
 
@@ -411,7 +411,7 @@ fn test_stored_generated_column_with_qualified_name() {
 /// an error, but FILTER, OVER and ORDER BY on it are, and on a known function
 /// that is not an aggregate, and so is a wrong argument count. Then SQLite
 /// does not load the schema, and each statement fails with "malformed
-/// database schema". Turso loads the schema when it opens the file, so the
+/// database schema". ZefirDB loads the schema when it opens the file, so the
 /// open fails with the same message.
 #[test]
 fn test_non_aggregate_function_with_filter_over_or_order_by_in_schema() {
@@ -449,18 +449,18 @@ fn test_non_aggregate_function_with_filter_over_or_order_by_in_schema() {
         (partial, "i", "abs(a, b)"),
     ];
     for (create, name, bad) in cases {
-        let (sqlite_err, turso_err) = malformed_schema_errors(create, name, bad);
+        let (sqlite_err, zefirdb_err) = malformed_schema_errors(create, name, bad);
         assert!(
             sqlite_err.starts_with(&format!("malformed database schema ({name}) - ")),
             "{bad}: {sqlite_err}"
         );
-        assert_eq!(turso_err, sqlite_err, "{bad}");
+        assert_eq!(zefirdb_err, sqlite_err, "{bad}");
     }
 }
 
 /// SQLite does not load a stored schema in which a CHECK constraint, an index
 /// key, a partial index WHERE clause or a generated column names a column
-/// that the table does not have, and Turso does not open it.
+/// that the table does not have, and ZefirDB does not open it.
 #[test]
 fn test_stored_schema_with_missing_column() {
     let check = "CREATE TABLE t(a, b, CHECK(abs(a) > 0));";
@@ -474,20 +474,20 @@ fn test_stored_schema_with_missing_column() {
         (generated, "t", "abs(zz)"),
     ];
     for (create, name, bad) in cases {
-        let (sqlite_err, turso_err) = malformed_schema_errors(create, name, bad);
+        let (sqlite_err, zefirdb_err) = malformed_schema_errors(create, name, bad);
         assert_eq!(
             sqlite_err,
             format!("malformed database schema ({name}) - no such column: zz"),
             "{bad}"
         );
-        assert_eq!(turso_err, sqlite_err, "{bad}");
+        assert_eq!(zefirdb_err, sqlite_err, "{bad}");
     }
 }
 
 /// SQLite does not load a stored schema with another expression that does
 /// not bind: a bad probability for likelihood(), a misused aggregate or
 /// window function, a subquery, a parameter, or a non-deterministic function
-/// in an index. Turso does not open it.
+/// in an index. ZefirDB does not open it.
 #[test]
 fn test_stored_schema_with_expression_that_does_not_bind() {
     let check = "CREATE TABLE t(a, b, CHECK(abs(a) > 0));";
@@ -506,18 +506,18 @@ fn test_stored_schema_with_expression_that_does_not_bind() {
         (index, "i", "random()"),
     ];
     for (create, name, bad) in cases {
-        let (sqlite_err, turso_err) = malformed_schema_errors(create, name, bad);
+        let (sqlite_err, zefirdb_err) = malformed_schema_errors(create, name, bad);
         assert!(
             sqlite_err.starts_with(&format!("malformed database schema ({name}) - ")),
             "{bad}: {sqlite_err}"
         );
-        assert_eq!(turso_err, sqlite_err, "{bad}");
+        assert_eq!(zefirdb_err, sqlite_err, "{bad}");
     }
 }
 
 /// SQLite does not load a stored schema that calls a known function with a
 /// wrong number of arguments, also when the function takes any number of
-/// arguments from a minimum, and Turso does not open it.
+/// arguments from a minimum, and ZefirDB does not open it.
 #[test]
 fn test_stored_schema_with_wrong_argument_count() {
     let creates = [
@@ -539,7 +539,7 @@ fn test_stored_schema_with_wrong_argument_count() {
     ];
     for (name, create) in creates {
         for (bad, function) in calls {
-            let (sqlite_err, turso_err) = malformed_schema_errors(create, name, bad);
+            let (sqlite_err, zefirdb_err) = malformed_schema_errors(create, name, bad);
             assert_eq!(
                 sqlite_err,
                 format!(
@@ -547,7 +547,7 @@ fn test_stored_schema_with_wrong_argument_count() {
                 ),
                 "{bad} in {create}"
             );
-            assert_eq!(turso_err, sqlite_err, "{bad} in {create}");
+            assert_eq!(zefirdb_err, sqlite_err, "{bad} in {create}");
         }
     }
 }

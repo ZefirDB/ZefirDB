@@ -11,7 +11,7 @@ Performance Council.
 
 The queries are currently used by `benches/prepare_benchmark.rs` to
 track statement preparation (parse + plan + codegen) cost; no data is
-needed for that. Queries that Turso cannot compile yet (ROLLUP,
+needed for that. Queries that ZefirDB cannot compile yet (ROLLUP,
 stddev_samp, custom window frames, parenthesized compound selects,
 non-equality FULL OUTER JOIN) are listed and skipped in the benchmark
 itself, so newly supported features should be removed from that skip list.

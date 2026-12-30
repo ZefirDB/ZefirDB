@@ -10,9 +10,9 @@ use indexmap::IndexMap;
 use parking_lot::Mutex;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use turso_core::{
-    Clock, Completion, CompletionError, IO, LimboError, MonotonicInstant, OpenFlags, Result,
-    WallClockInstant,
+use zefirdb_core::{
+    Clock, Completion, CompletionError, IO, MonotonicInstant, OpenFlags, Result, WallClockInstant,
+    ZefirError,
 };
 
 use crate::runner::SimIO;
@@ -105,12 +105,12 @@ pub(super) enum OperationType {
         offset: usize,
     },
     Write {
-        buffer: Arc<turso_core::Buffer>,
+        buffer: Arc<zefirdb_core::Buffer>,
         completion: Completion,
         offset: usize,
     },
     WriteV {
-        buffers: Vec<Arc<turso_core::Buffer>>,
+        buffers: Vec<Arc<zefirdb_core::Buffer>>,
         completion: Completion,
         offset: usize,
     },
@@ -138,7 +138,7 @@ impl OperationType {
 
 #[derive(Debug)]
 pub(super) struct Operation {
-    pub(super) time: Option<turso_core::WallClockInstant>,
+    pub(super) time: Option<zefirdb_core::WallClockInstant>,
     pub(super) op: OperationType,
     pub(super) fault: bool,
     pub(super) file: Arc<RefCell<FileState>>,
@@ -245,7 +245,7 @@ impl MemorySimIO {
 
     fn ensure_io_allowed(&self) -> Result<()> {
         if self.power_loss_in_progress.load(Ordering::Acquire) {
-            return Err(LimboError::CompletionError(CompletionError::IOError(
+            return Err(ZefirError::CompletionError(CompletionError::IOError(
                 std::io::ErrorKind::Other,
                 "memory simulator I/O is unavailable during power loss",
             )));
@@ -386,7 +386,7 @@ impl IO for MemorySimIO {
         path: &str,
         _flags: OpenFlags, // TODO: ignoring open flags for now as we don't test read only mode in the simulator yet
         _direct: bool,
-    ) -> Result<Arc<dyn turso_core::File>> {
+    ) -> Result<Arc<dyn zefirdb_core::File>> {
         self.ensure_io_allowed()?;
         let mut files = self.files.borrow_mut();
         let fd = path.to_string();
@@ -466,8 +466,8 @@ impl IO for MemorySimIO {
         Ok(())
     }
 
-    fn file_id(&self, path: &str) -> Result<turso_core::io::FileId> {
-        Ok(turso_core::io::FileId::from_path_hash(path))
+    fn file_id(&self, path: &str) -> Result<zefirdb_core::io::FileId> {
+        Ok(zefirdb_core::io::FileId::from_path_hash(path))
     }
 }
 

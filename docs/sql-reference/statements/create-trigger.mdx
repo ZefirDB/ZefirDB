@@ -62,10 +62,10 @@ An `AFTER` trigger fires after the triggering statement has modified the row. Us
 ### INSTEAD OF Triggers
 
 <Warning>
-`INSTEAD OF` triggers are not yet supported in Turso. `CREATE TRIGGER ... INSTEAD OF ...` returns an error.
+`INSTEAD OF` triggers are not yet supported in ZefirDB. `CREATE TRIGGER ... INSTEAD OF ...` returns an error.
 </Warning>
 
-In SQLite, an `INSTEAD OF` trigger can only be created on a view and fires in place of the triggering INSERT, UPDATE, or DELETE, allowing you to make views writable. Turso parses this syntax but does not yet execute it.
+In SQLite, an `INSTEAD OF` trigger can only be created on a view and fires in place of the triggering INSERT, UPDATE, or DELETE, allowing you to make views writable. ZefirDB parses this syntax but does not yet execute it.
 
 ## Row References
 

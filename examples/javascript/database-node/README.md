@@ -1,6 +1,6 @@
 # database-node
 
-This is a minimal example showing how to use [`@tursodatabase/database`](https://www.npmjs.com/package/@tursodatabase/database) in the node.js
+This is a minimal example showing how to use [`zefirdb`](https://www.npmjs.com/package/zefirdb) in the node.js
 
 ---
 

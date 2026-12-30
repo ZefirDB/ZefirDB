@@ -6,7 +6,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use turso_core::{Clock, IO, MonotonicInstant, OpenFlags, Result, WallClockInstant};
+use zefirdb_core::{Clock, IO, MonotonicInstant, OpenFlags, Result, WallClockInstant};
 
 use crate::memory::file::MemorySimFile;
 
@@ -15,8 +15,8 @@ type Fd = String;
 
 /// Trait for simulation IO implementations.
 ///
-/// Extends `turso_core::IO` with simulation-specific functionality.
-pub trait SimIO: turso_core::IO {
+/// Extends `zefirdb_core::IO` with simulation-specific functionality.
+pub trait SimIO: zefirdb_core::IO {
     /// Close all open files.
     fn close_files(&self);
 
@@ -96,7 +96,7 @@ impl IO for MemorySimIO {
         path: &str,
         _flags: OpenFlags,
         _direct: bool,
-    ) -> Result<Arc<dyn turso_core::File>> {
+    ) -> Result<Arc<dyn zefirdb_core::File>> {
         let mut files = self.files.borrow_mut();
         let fd = path.to_string();
 
@@ -129,7 +129,7 @@ impl IO for MemorySimIO {
         Ok(())
     }
 
-    fn file_id(&self, path: &str) -> Result<turso_core::io::FileId> {
-        Ok(turso_core::io::FileId::from_path_hash(path))
+    fn file_id(&self, path: &str) -> Result<zefirdb_core::io::FileId> {
+        Ok(zefirdb_core::io::FileId::from_path_hash(path))
     }
 }

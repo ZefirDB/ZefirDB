@@ -1,10 +1,10 @@
 ---
 name: yield-injections
-description: Use when working with Turso yield injection or synthetic failure injection machinery for safe resumable state-machine boundaries, including YieldInjector, FailureInjector, YieldPointMarker, inject_transition_yield!, inject_io_yield!, inject_transition_failure!, CommitYieldPoint, CheckpointYieldPoint, CursorYieldPoint, deterministic interleaving tests, abandoned statement/commit tests, and concurrent-simulator yield plans.
+description: Use when working with ZefirDB yield injection or synthetic failure injection machinery for safe resumable state-machine boundaries, including YieldInjector, FailureInjector, YieldPointMarker, inject_transition_yield!, inject_io_yield!, inject_transition_failure!, CommitYieldPoint, CheckpointYieldPoint, CursorYieldPoint, deterministic interleaving tests, abandoned statement/commit tests, and concurrent-simulator yield plans.
 ---
 # Yield injection
 
-Test-only code that forces a yield or an error at chosen points in resumable state machines. It lives under `core/mvcc/` but is not MVCC semantics. All hooks are behind `cfg(any(test, injected_yields))`; `injected_yields` is set by the `test_helper` and `simulator` features.
+Test-only code that forces a yield or an error at chosen points in resumable state machines. It lives under `crates/zefirdb-core/mvcc/` but is not MVCC semantics. All hooks are behind `cfg(any(test, injected_yields))`; `injected_yields` is set by the `test_helper` and `simulator` features.
 
 To add a point, read the injector traits and macros, the `YieldPointMarker`, `YieldContext` and `ProvidesYieldContext` definitions, the existing point enums and hooks, the fixed injectors in the MVCC tests, and the injector in `testing/concurrent-simulator/`.
 
@@ -19,7 +19,7 @@ Each yield-capable object has an `instance_id` (tells simultaneous state machine
 Macros:
 - `inject_transition_yield!(self, Point)`: in a `StateTransition` returning `TransitionResult<T>`.
 - `inject_io_yield!(self, Point)`: in cursor or helper functions returning `IOResult<T>`.
-- `inject_transition_failure!(self, Point)`: returns `Err(LimboError)` from a `StateTransition`. Failure injection works only for `TransitionResult` state machines.
+- `inject_transition_failure!(self, Point)`: returns `Err(ZefirError)` from a `StateTransition`. Failure injection works only for `TransitionResult` state machines.
 
 An injected yield returns `Completion::new_yield()`, which is already finished but reports `is_explicit_yield()`, so the VDBE returns `StepResult::Yield`. To express a test interleaving, add a yield point instead of calling `Completion::new_yield()` directly. Yields for real lock contention are fine.
 
@@ -60,7 +60,7 @@ conn.set_yield_injector(Some(FixedYieldInjector::new([
 ])));
 ```
 
-`FixedYieldInjector` holds a set of points, ignores `instance_id` and `selection_key`, and fires each point once in total: if two instances reach the same point, the first consumes it. `FixedFailureInjector` maps one point to one `LimboError`.
+`FixedYieldInjector` holds a set of points, ignores `instance_id` and `selection_key`, and fires each point once in total: if two instances reach the same point, the first consumes it. `FixedFailureInjector` maps one point to one `ZefirError`.
 
 `set_yield_injector(Some(..))` asserts the slot is empty and `set_yield_injector(None)` asserts it is installed. Reset both injectors before reusing a connection:
 

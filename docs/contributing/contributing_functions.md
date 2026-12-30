@@ -18,13 +18,13 @@ Sample Pull Requests of function contributing
 [Issue #158](https://github.com/tursodatabase/turso/issues/158) was created for it.
 Refer to commit [4ff7058](https://github.com/tursodatabase/turso/commit/4ff705868a054643f6113cbe009655c32bc5f235).
 
-![limbo_architecture.png](limbo_architecture.png)
+![zefirdb_architecture.png](zefirdb_architecture.png)
 
 To add a function we generally need to touch at least the following modules
 - SQL Command Processor
   - The `SQL Command Processor` module is responsible for turning sql function string into a sequence of instructions to be executed by the `Virtual Machine` module.
-  - we need the following things: function definition, how the `bytecode generator` in `core/translate` generates bytecode program for this function to be executed.
-- Virtual Machine `core/vdbe`
+  - we need the following things: function definition, how the `bytecode generator` in `crates/zefirdb-core/translate` generates bytecode program for this function to be executed.
+- Virtual Machine `crates/zefirdb-core/vdbe`
   - we need to add logic of how the `vdbe` should execute the logic of this function in Rust and write result to destination register of the vm.
   - [more info](https://www.sqlite.org/opcode.html)
 - Tests
@@ -33,7 +33,7 @@ To add a function we generally need to touch at least the following modules
 SQL function string 
 --Tokenizer and Parser--> 
 AST (enum Func)
---Bytecode Generator (core/translate)-->
+--Bytecode Generator (crates/zefirdb-core/translate)-->
 Bytecode Instructions 
 --Virtual Machine--> 
 Result
@@ -42,7 +42,7 @@ Result
 TODO for implementing the function:
 - analysis
   - read and try out how the function works in SQLite.
-  - compare `explain` output of SQLite and Turso.
+  - compare `explain` output of SQLite and ZefirDB.
 - add/ update the function definition in `functions.rs`.
 - add/ update how to function is translated from `definition` to `instruction` in virtual machine layer VDBE.
 - add/ update the function Rust execution code and tests in vdbe layer.
@@ -68,28 +68,28 @@ addr  opcode         p1    p2    p3    p4             p5  comment
 6     Goto           0     1     0                    0
 ```
 
-Comparing that with `Turso`:
+Comparing that with `ZefirDB`:
 ```bash
 # created a sqlite database file database.db
 # or cargo run to use the memory mode if it is already available.
 > cargo run database.db
 
 Enter ".help" for usage hints.
-tursodb> explain select date('now');
+zefirdb> explain select date('now');
 Parse error: unknown function date
 ```
 
 We can see that the function is not implemented yet so the Parser did not understand it and throw an error `Parse error: unknown function date`.
-- we only need to pay attention to opcode `Function` at addr 2. The rest is already set up in Turso.
+- we only need to pay attention to opcode `Function` at addr 2. The rest is already set up in ZefirDB.
 - we have up to 5 registers p1 to p5 for each opcode.
 
 ### Function definition
 
-For Turso to understand the meaning of `date`, we need to define it as a Function somewhere.
-That place can be found currently in `core/functions.rs`. We need to edit 3 places
+For ZefirDB to understand the meaning of `date`, we need to define it as a Function somewhere.
+That place can be found currently in `crates/zefirdb-core/functions.rs`. We need to edit 3 places
 1. add to ScalarFunc as `date` is a scalar function. 
 ```diff
-// file core/functions.rs
+// file crates/zefirdb-core/functions.rs
 pub enum ScalarFunc {
   // other funcs...
   Soundex,
@@ -100,7 +100,7 @@ pub enum ScalarFunc {
 ```
 2. add to Display to show the function as string in our program.
 ```diff
-// file core/functions.rs
+// file crates/zefirdb-core/functions.rs
 impl Display for ScalarFunc {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     let str = match self {
@@ -113,7 +113,7 @@ impl Display for ScalarFunc {
 ```
 3. add to `fn resolve_function(..)` of `impl Func` to enable parsing from str to this function.
 ```diff 
-// file core/functions.rs
+// file crates/zefirdb-core/functions.rs
 impl Func {
   pub fn resolve_function(name: &str, arg_count: usize) -> Result<Func, ()> {
     match name {
@@ -135,7 +135,7 @@ https://github.com/tursodatabase/turso/blob/69e3dd28f77e59927da4313e517b2b428ede
 
 
 ```diff
-// file core/translate/expr.rs
+// file crates/zefirdb-core/translate/expr.rs
 pub fn translate_expr(...) -> Result<usize> {
   // ...
   match expr {

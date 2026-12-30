@@ -1,7 +1,7 @@
-//! Printf differential fuzzer for Turso.
+//! Printf differential fuzzer for ZefirDB.
 //!
 //! Generates random `SELECT printf(...)` statements and compares results
-//! between Turso and SQLite. Focuses on corner cases to find divergences.
+//! between ZefirDB and SQLite. Focuses on corner cases to find divergences.
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -15,14 +15,14 @@ use differential_fuzzer::printf_gen::{EDGE_CASE_BATTERY, PrintfGenerator};
 use rand::RngCore;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use turso_core::{ConnectOpts, Database, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Parser, Debug)]
 #[command(
     author,
     version,
-    about = "Printf differential fuzzer for Turso vs SQLite"
+    about = "Printf differential fuzzer for ZefirDB vs SQLite"
 )]
 struct Args {
     #[command(subcommand)]
@@ -230,7 +230,7 @@ fn fmt_text_diff(a: &str, b: &str) -> String {
     let suffix_b = if end_b < b.len() { "..." } else { "" };
 
     format!(
-        "diverge at byte {diverge} (len {}/{})\n    Turso:  {prefix}\"{}\"{suffix_a}\n    SQLite: {prefix}\"{}\"{suffix_b}",
+        "diverge at byte {diverge} (len {}/{})\n    ZefirDB:  {prefix}\"{}\"{suffix_a}\n    SQLite: {prefix}\"{}\"{suffix_b}",
         a.len(),
         b.len(),
         &a[start..end_a],
@@ -239,8 +239,8 @@ fn fmt_text_diff(a: &str, b: &str) -> String {
 }
 
 /// Format a QueryResult pair for display, showing diffs for mismatched text.
-fn fmt_result_diff(turso: &QueryResult, sqlite: &QueryResult) -> String {
-    match (turso, sqlite) {
+fn fmt_result_diff(zefirdb: &QueryResult, sqlite: &QueryResult) -> String {
+    match (zefirdb, sqlite) {
         (QueryResult::Rows(t_rows), QueryResult::Rows(s_rows)) => {
             for (tr, sr) in t_rows.rows().iter().zip(s_rows.rows()) {
                 for (tv, sv) in tr.0.iter().zip(sr.0.iter()) {
@@ -252,17 +252,17 @@ fn fmt_result_diff(turso: &QueryResult, sqlite: &QueryResult) -> String {
                 }
             }
             // Fallback: length or non-text mismatch
-            format!("Turso: {turso:?}\n  SQLite: {sqlite:?}")
+            format!("ZefirDB: {zefirdb:?}\n  SQLite: {sqlite:?}")
         }
-        _ => format!("Turso: {turso:?}\n  SQLite: {sqlite:?}"),
+        _ => format!("ZefirDB: {zefirdb:?}\n  SQLite: {sqlite:?}"),
     }
 }
 
 struct FuzzerState {
-    turso_conn: Arc<turso_core::Connection>,
+    zefirdb_conn: Arc<zefirdb_core::Connection>,
     sqlite_conn: rusqlite::Connection,
     #[expect(dead_code)]
-    turso_db: Arc<Database>,
+    zefirdb_db: Arc<Database>,
     #[expect(dead_code)]
     io: Arc<MemorySimIO>,
 }
@@ -275,12 +275,12 @@ impl FuzzerState {
         }
 
         let io = Arc::new(MemorySimIO::new(seed));
-        let turso_db = Database::open_file(
+        let zefirdb_db = Database::open_file(
             io.clone(),
             out_dir.join("printf-test.db").to_str().unwrap(),
             Arc::new(SqliteDialect),
         )?;
-        let turso_conn = turso_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let zefirdb_conn = zefirdb_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
 
         let sqlite_conn =
             rusqlite::Connection::open_in_memory().context("Failed to open SQLite database")?;
@@ -293,9 +293,9 @@ impl FuzzerState {
         }
 
         Ok(Self {
-            turso_conn,
+            zefirdb_conn,
             sqlite_conn,
-            turso_db,
+            zefirdb_db,
             io,
         })
     }
@@ -303,14 +303,14 @@ impl FuzzerState {
     /// Execute SQL on both engines and compare. Returns None on match, Some(reason) on mismatch.
     /// Mismatch messages are truncated to avoid multi-MB log output.
     fn check(&self, sql: &str) -> Option<String> {
-        let turso_result = DifferentialOracle::execute_turso(&self.turso_conn, sql);
+        let zefirdb_result = DifferentialOracle::execute_zefirdb(&self.zefirdb_conn, sql);
         let sqlite_result = DifferentialOracle::execute_sqlite(&self.sqlite_conn, sql);
 
-        // Turso is UTF-8 only; blob-to-string conversion differs from SQLite's raw
+        // ZefirDB is UTF-8 only; blob-to-string conversion differs from SQLite's raw
         // byte handling. When blobs are involved, just verify both produce results.
         let has_blob = sql.contains("X'");
 
-        match (&turso_result, &sqlite_result) {
+        match (&zefirdb_result, &sqlite_result) {
             (QueryResult::Rows(t_rows), QueryResult::Rows(s_rows)) => {
                 if has_blob {
                     // Both produced rows — good enough for blob cases
@@ -321,7 +321,7 @@ impl FuzzerState {
                 {
                     Some(format!(
                         "Result mismatch:\n  {}",
-                        fmt_result_diff(&turso_result, &sqlite_result),
+                        fmt_result_diff(&zefirdb_result, &sqlite_result),
                     ))
                 } else {
                     None
@@ -333,16 +333,16 @@ impl FuzzerState {
                 None
             }
             (QueryResult::Error(e), _) => Some(format!(
-                "Turso errored but SQLite succeeded:\n  Turso error: {e}\n  SQLite: {sqlite_result:?}"
+                "ZefirDB errored but SQLite succeeded:\n  ZefirDB error: {e}\n  SQLite: {sqlite_result:?}"
             )),
             (_, QueryResult::Error(e)) => Some(format!(
-                "SQLite errored but Turso succeeded:\n  SQLite error: {e}\n  Turso: {turso_result:?}"
+                "SQLite errored but ZefirDB succeeded:\n  SQLite error: {e}\n  ZefirDB: {zefirdb_result:?}"
             )),
             _ => {
-                if format!("{turso_result:?}") != format!("{sqlite_result:?}") {
+                if format!("{zefirdb_result:?}") != format!("{sqlite_result:?}") {
                     Some(format!(
                         "Result type mismatch:\n  {}",
-                        fmt_result_diff(&turso_result, &sqlite_result),
+                        fmt_result_diff(&zefirdb_result, &sqlite_result),
                     ))
                 } else {
                     None

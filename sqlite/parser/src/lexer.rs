@@ -1,6 +1,6 @@
 use crate::{token::TokenType, Result};
-use turso_ast::error::Error;
-use turso_macros::match_ignore_ascii_case;
+use zefirdb_ast::error::Error;
+use zefirdb_macros::match_ignore_ascii_case;
 
 /// Defines the keywords of the grammar from one list: `KEYWORDS`, which has
 /// each spelling with its token type, and `keyword_or_id_token`, which looks
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn core_quotes_a_name_for_the_keywords_of_the_lexer() {
-        use turso_ast::keyword::{is_quotable_keyword, QUOTED_KEYWORDS};
+        use zefirdb_ast::keyword::{is_quotable_keyword, QUOTED_KEYWORDS};
 
         for (spelling, token) in KEYWORDS {
             let quoted = !matches!(token, TokenType::TK_LATERAL);

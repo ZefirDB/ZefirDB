@@ -4,7 +4,7 @@
 //! Only `items::function` uses the other items, so each attribute has an
 //! effect. `scripts/lint/visibility.sh` reports an attribute without effect.
 
-use turso_macros::keep_visibility;
+use zefirdb_macros::keep_visibility;
 
 mod items {
     use super::keep_visibility;
@@ -21,8 +21,8 @@ mod items {
 
     // With `keep_visibility` imported, a bare `#[keep_visibility]` above
     // `#[derive(KeepVisibility)]` is ambiguous. The path prevents this.
-    #[turso_macros::keep_visibility("a struct")]
-    #[derive(Clone, Copy, turso_macros::KeepVisibility)]
+    #[zefirdb_macros::keep_visibility("a struct")]
+    #[derive(Clone, Copy, zefirdb_macros::KeepVisibility)]
     pub struct Point {
         #[keep_visibility("a field")]
         pub(crate) x: u32,
@@ -42,14 +42,14 @@ mod items {
 
     // Below the derive, a bare `#[keep_visibility]` on the struct is the helper
     // attribute of the derive, and the derive checks it.
-    #[derive(turso_macros::KeepVisibility)]
+    #[derive(zefirdb_macros::KeepVisibility)]
     #[keep_visibility("a tuple struct")]
     pub struct Pair(
         u32,
         #[keep_visibility("a field of a tuple struct")] pub(crate) u32,
     );
 
-    #[derive(turso_macros::KeepVisibility)]
+    #[derive(zefirdb_macros::KeepVisibility)]
     pub(crate) union Bits {
         #[keep_visibility("a field of a union")]
         pub(crate) int: u32,

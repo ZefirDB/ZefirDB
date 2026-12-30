@@ -85,7 +85,7 @@ impl From<u8> for DropBehavior {
 /// ## Example
 ///
 /// ```rust,no_run
-/// # use turso::{Connection, Result};
+/// # use zefirdb::{Connection, Result};
 /// # fn do_queries_part_1(_conn: &Connection) -> Result<()> { Ok(()) }
 /// # fn do_queries_part_2(_conn: &Connection) -> Result<()> { Ok(()) }
 /// async fn perform_queries(conn: &mut Connection) -> Result<()> {
@@ -252,7 +252,7 @@ impl Connection {
     /// ## Example
     ///
     /// ```rust,no_run
-    /// # use turso::{Connection, Result};
+    /// # use zefirdb::{Connection, Result};
     /// # fn do_queries_part_1(_conn: &Connection) -> Result<()> { Ok(()) }
     /// # fn do_queries_part_2(_conn: &Connection) -> Result<()> { Ok(()) }
     /// async fn perform_queries(conn: &mut Connection) -> Result<()> {
@@ -303,7 +303,7 @@ impl Connection {
     /// ## Example
     ///
     /// ```rust,no_run
-    /// # use turso::{Connection, Result};
+    /// # use zefirdb::{Connection, Result};
     /// # use std::rc::Rc;
     /// # fn do_queries_part_1(_conn: &Connection) -> Result<()> { Ok(()) }
     /// # fn do_queries_part_2(_conn: &Connection) -> Result<()> { Ok(()) }
@@ -335,8 +335,8 @@ impl Connection {
     /// ## Example
     ///
     /// ```rust,no_run
-    /// # use turso::{Connection, Result};
-    /// # use turso::transaction::TransactionBehavior;
+    /// # use zefirdb::{Connection, Result};
+    /// # use zefirdb::transaction::TransactionBehavior;
     /// # fn do_queries_part_1(_conn: &Connection) -> Result<()> { Ok(()) }
     /// # fn do_queries_part_2(_conn: &Connection) -> Result<()> { Ok(()) }
     /// async fn perform_queries(conn: &mut Connection) -> Result<()> {
@@ -539,7 +539,7 @@ mod test {
             tx.execute("INSERT INTO foo VALUES(?)", &[1]).await?;
             tx.rollback().await?;
 
-            // This is a current Turso's limitation.
+            // This is a current ZefirDB's limitation.
             // Since we don't have support for savepoints yet,
             // a rollback ends with a transaction so we need to immediately open a new one.
             let tx = conn.transaction().await?;

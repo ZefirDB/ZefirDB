@@ -2,8 +2,8 @@
 //! parameter markers, as `sqlite3_expanded_sql` returns it.
 
 use std::num::NonZero;
-use turso_core::{Statement, Value};
-use turso_parser::{lexer::Lexer, token::TokenType};
+use zefirdb_core::{Statement, Value};
+use zefirdb_parser::{lexer::Lexer, token::TokenType};
 
 /// Returns the SQL text of `stmt` with every parameter marker replaced by the
 /// literal of its currently bound value (NULL when unbound), following

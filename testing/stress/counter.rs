@@ -1,4 +1,4 @@
-use turso_stress::sync::{Arc, Mutex};
+use zefirdb_stress::sync::{Arc, Mutex};
 
 /// StressCounter wraps an Arc, so even after being cloned it still refers to the same state.
 #[derive(Clone)]

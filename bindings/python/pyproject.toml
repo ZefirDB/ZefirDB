@@ -3,8 +3,8 @@ requires = ['maturin>=1.12.6,<2', 'typing_extensions']
 build-backend = 'maturin'
 
 [project]
-name = 'pyturso'
-description = "Turso is an in-process SQL database written in Rust, compatible with SQLite."
+name = 'zefirdb'
+description = "ZefirDB is an in-process SQL database written in Rust, compatible with SQLite."
 requires-python = '>=3.10'
 classifiers = [
     'Development Status :: 4 - Beta',
@@ -17,6 +17,7 @@ classifiers = [
     'Programming Language :: Python :: 3.13',
     'Programming Language :: Python :: 3.14',
     'Programming Language :: Rust',
+    'License :: OSI Approved :: Apache Software License',
     'License :: OSI Approved :: MIT License',
     'Operating System :: POSIX :: Linux',
     'Operating System :: Microsoft :: Windows',
@@ -43,16 +44,16 @@ sqlalchemy = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tursodatabase/turso"
-Source = "https://github.com/tursodatabase/turso"
+Homepage = "https://zefirdb.org"
+Source = "https://github.com/ZefirDB/ZefirDB"
 
 [project.entry-points."sqlalchemy.dialects"]
-"sqlite.turso" = "turso.sqlalchemy:TursoDialect"
-"sqlite.aioturso" = "turso.sqlalchemy:AioTursoDialect"
+"sqlite.zefirdb" = "zefirdb.sqlalchemy:ZefirDialect"
+"sqlite.aiozefirdb" = "zefirdb.sqlalchemy:AioZefirDialect"
 
 [tool.maturin]
 bindings = 'pyo3'
-module-name = "turso._turso"
+module-name = "zefirdb._zefirdb"
 
 [tool.pip-tools]
 strip-extras = true
@@ -65,7 +66,7 @@ log_format = '%(name)s %(levelname)s: %(message)s'
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
-source = ['turso']
+source = ['zefirdb']
 branch = true
 
 [tool.coverage.report]

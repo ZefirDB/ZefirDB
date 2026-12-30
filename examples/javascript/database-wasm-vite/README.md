@@ -1,6 +1,6 @@
 # database-wasm-vite
 
-This is a minimal example showing how to use [`@tursodatabase/database-wasm`](https://www.npmjs.com/package/@tursodatabase/database-wasm) in the browser with [Vite](https://vite.dev/).  
+This is a minimal example showing how to use [`@zefirdb/wasm`](https://www.npmjs.com/package/@zefirdb/wasm) in the browser with [Vite](https://vite.dev/).  
 
 ---
 
@@ -18,7 +18,7 @@ npm run serve
 
 ## Important: COOP / COEP Headers
 
-Because `@tursodatabase/database-wasm` relies on **SharedArrayBuffer**, you need Cross-Origin headers in development and production:
+Because `@zefirdb/wasm` relies on **SharedArrayBuffer**, you need Cross-Origin headers in development and production:
 
 ### Vite dev server config (`vite.config.js`)
 

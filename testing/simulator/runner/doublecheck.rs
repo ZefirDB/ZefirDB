@@ -75,7 +75,7 @@ pub(crate) fn run_simulation(
                 doublecheck_env.get_db_path().display()
             );
             result.error = result.error.or_else(|| {
-                Some(turso_core::LimboError::InternalError(
+                Some(zefirdb_core::ZefirError::InternalError(
                     "database files are different, check binary diffs for more details.".into(),
                 ))
             });
@@ -113,7 +113,7 @@ fn execute_plans(
 
     for _tick in 0..env.opts.ticks {
         let connection_index = interaction.connection_index;
-        let turso_conn_state = &mut conn_states[connection_index];
+        let zefirdb_conn_state = &mut conn_states[connection_index];
         let doublecheck_conn_state = &mut doublecheck_states[connection_index];
 
         history
@@ -123,8 +123,9 @@ fn execute_plans(
         last_execution.connection_index = connection_index;
         last_execution.interaction_index = state.interaction_pointer;
 
-        // first execute turso
-        let turso_res = super::execution::execute_plan(&mut env, &interaction, turso_conn_state);
+        // first execute zefirdb
+        let zefirdb_res =
+            super::execution::execute_plan(&mut env, &interaction, zefirdb_conn_state);
 
         // second execute doublecheck
         let doublecheck_res = super::execution::execute_plan(
@@ -135,8 +136,8 @@ fn execute_plans(
 
         // Compare results
         let next = match compare_results(
-            turso_res,
-            turso_conn_state,
+            zefirdb_res,
+            zefirdb_conn_state,
             doublecheck_res,
             doublecheck_conn_state,
         ) {
@@ -175,7 +176,7 @@ fn execute_plans(
         if now.elapsed().as_secs() >= env.opts.max_time_simulation as u64 {
             return ExecutionResult::new(
                 history,
-                Some(turso_core::LimboError::InternalError(
+                Some(zefirdb_core::ZefirError::InternalError(
                     "maximum time for simulation reached".into(),
                 )),
             );
@@ -186,91 +187,91 @@ fn execute_plans(
 }
 
 fn compare_results(
-    turso_res: turso_core::Result<ExecutionContinuation>,
-    turso_state: &mut ConnectionState,
-    doublecheck_res: turso_core::Result<ExecutionContinuation>,
+    zefirdb_res: zefirdb_core::Result<ExecutionContinuation>,
+    zefirdb_state: &mut ConnectionState,
+    doublecheck_res: zefirdb_core::Result<ExecutionContinuation>,
     doublecheck_state: &mut ConnectionState,
-) -> turso_core::Result<ExecutionContinuation> {
-    let next = match (turso_res, doublecheck_res) {
+) -> zefirdb_core::Result<ExecutionContinuation> {
+    let next = match (zefirdb_res, doublecheck_res) {
         (Ok(v1), Ok(v2)) => {
             assert_eq!(v1, v2);
-            let turso_values = turso_state.stack.last();
+            let zefirdb_values = zefirdb_state.stack.last();
             let doublecheck_values = doublecheck_state.stack.last();
-            match (turso_values, doublecheck_values) {
-                (Some(limbo_values), Some(doublecheck_values)) => {
-                    match (limbo_values, doublecheck_values) {
-                        (Ok(limbo_values), Ok(doublecheck_values)) => {
-                            if limbo_values != doublecheck_values {
+            match (zefirdb_values, doublecheck_values) {
+                (Some(zefirdb_values), Some(doublecheck_values)) => {
+                    match (zefirdb_values, doublecheck_values) {
+                        (Ok(zefirdb_values), Ok(doublecheck_values)) => {
+                            if zefirdb_values != doublecheck_values {
                                 tracing::error!(
-                                    "returned values from limbo and doublecheck results do not match"
+                                    "returned values from zefirdb and doublecheck results do not match"
                                 );
-                                tracing::debug!("limbo values {:?}", limbo_values);
+                                tracing::debug!("zefirdb values {:?}", zefirdb_values);
                                 tracing::debug!("doublecheck values {:?}", doublecheck_values);
-                                return Err(turso_core::LimboError::InternalError(
-                                            "returned values from limbo and doublecheck results do not match".into(),
+                                return Err(zefirdb_core::ZefirError::InternalError(
+                                            "returned values from zefirdb and doublecheck results do not match".into(),
                                         ));
                             }
                             v1
                         }
-                        (Err(limbo_err), Err(doublecheck_err)) => {
-                            if limbo_err.to_string() != doublecheck_err.to_string() {
-                                tracing::error!("limbo and doublecheck errors do not match");
-                                tracing::error!("limbo error {}", limbo_err);
+                        (Err(zefirdb_err), Err(doublecheck_err)) => {
+                            if zefirdb_err.to_string() != doublecheck_err.to_string() {
+                                tracing::error!("zefirdb and doublecheck errors do not match");
+                                tracing::error!("zefirdb error {}", zefirdb_err);
                                 tracing::error!("doublecheck error {}", doublecheck_err);
-                                return Err(turso_core::LimboError::InternalError(
-                                    "limbo and doublecheck errors do not match".into(),
+                                return Err(zefirdb_core::ZefirError::InternalError(
+                                    "zefirdb and doublecheck errors do not match".into(),
                                 ));
                             }
                             v1
                         }
-                        (Ok(limbo_result), Err(doublecheck_err)) => {
+                        (Ok(zefirdb_result), Err(doublecheck_err)) => {
                             tracing::error!(
-                                "limbo and doublecheck results do not match, limbo returned values but doublecheck failed"
+                                "zefirdb and doublecheck results do not match, zefirdb returned values but doublecheck failed"
                             );
-                            tracing::error!("limbo values {:?}", limbo_result);
+                            tracing::error!("zefirdb values {:?}", zefirdb_result);
                             tracing::error!("doublecheck error {}", doublecheck_err);
-                            return Err(turso_core::LimboError::InternalError(
-                                "limbo and doublecheck results do not match".into(),
+                            return Err(zefirdb_core::ZefirError::InternalError(
+                                "zefirdb and doublecheck results do not match".into(),
                             ));
                         }
-                        (Err(limbo_err), Ok(_)) => {
+                        (Err(zefirdb_err), Ok(_)) => {
                             tracing::error!(
-                                "limbo and doublecheck results do not match, limbo failed but doublecheck returned values"
+                                "zefirdb and doublecheck results do not match, zefirdb failed but doublecheck returned values"
                             );
-                            tracing::error!("limbo error {}", limbo_err);
-                            return Err(turso_core::LimboError::InternalError(
-                                "limbo and doublecheck results do not match".into(),
+                            tracing::error!("zefirdb error {}", zefirdb_err);
+                            return Err(zefirdb_core::ZefirError::InternalError(
+                                "zefirdb and doublecheck results do not match".into(),
                             ));
                         }
                     }
                 }
                 (None, None) => v1,
                 _ => {
-                    tracing::error!("limbo and doublecheck results do not match");
-                    return Err(turso_core::LimboError::InternalError(
-                        "limbo and doublecheck results do not match".into(),
+                    tracing::error!("zefirdb and doublecheck results do not match");
+                    return Err(zefirdb_core::ZefirError::InternalError(
+                        "zefirdb and doublecheck results do not match".into(),
                     ));
                 }
             }
         }
         (Err(err), Ok(_)) => {
-            tracing::error!("limbo and doublecheck results do not match");
-            tracing::error!("limbo error {}", err);
+            tracing::error!("zefirdb and doublecheck results do not match");
+            tracing::error!("zefirdb error {}", err);
             return Err(err);
         }
         (Ok(val), Err(err)) => {
-            tracing::error!("limbo and doublecheck results do not match");
-            tracing::error!("limbo {:?}", val);
+            tracing::error!("zefirdb and doublecheck results do not match");
+            tracing::error!("zefirdb {:?}", val);
             tracing::error!("doublecheck error {}", err);
             return Err(err);
         }
         (Err(err), Err(err_doublecheck)) => {
             if err.to_string() != err_doublecheck.to_string() {
-                tracing::error!("limbo and doublecheck errors do not match");
-                tracing::error!("limbo error {}", err);
+                tracing::error!("zefirdb and doublecheck errors do not match");
+                tracing::error!("zefirdb error {}", err);
                 tracing::error!("doublecheck error {}", err_doublecheck);
-                return Err(turso_core::LimboError::InternalError(
-                    "limbo and doublecheck errors do not match".into(),
+                return Err(zefirdb_core::ZefirError::InternalError(
+                    "zefirdb and doublecheck errors do not match".into(),
                 ));
             }
             ExecutionContinuation::NextInteraction

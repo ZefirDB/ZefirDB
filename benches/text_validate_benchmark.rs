@@ -35,7 +35,7 @@ enum Content {
     Truncated,
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_text_validate(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("text_validate");
     group.warm_up_time(Duration::from_secs(1));
@@ -132,7 +132,7 @@ fn text_validate_batch(fixtures: &[Fixture]) {
 
 #[inline(never)]
 fn read_production(data: &[u8]) -> bool {
-    turso_core::storage::sqlite3_ondisk::read_text(data).is_ok()
+    zefirdb_core::storage::sqlite3_ondisk::read_text(data).is_ok()
 }
 
 criterion_group!(benches, bench_text_validate);

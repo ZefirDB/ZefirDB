@@ -15,10 +15,10 @@ mod tests {
     }
 
     #[test]
-    fn test_turso_assert_details_in_panic_message() {
+    fn test_zefirdb_assert_details_in_panic_message() {
         let msg = panic_message(|| {
             let page_id = 42;
-            turso_macros::turso_assert!(false, "page must be dirty", { "page_id": page_id });
+            zefirdb_macros::zefirdb_assert!(false, "page must be dirty", { "page_id": page_id });
         });
         assert_that!(msg)
             .contains("page must be dirty")
@@ -26,11 +26,11 @@ mod tests {
     }
 
     #[test]
-    fn test_turso_assert_multiple_details() {
+    fn test_zefirdb_assert_multiple_details() {
         let msg = panic_message(|| {
             let x = 1;
             let y = 2;
-            turso_macros::turso_assert!(false, "check failed", { "x": x, "y": y });
+            zefirdb_macros::zefirdb_assert!(false, "check failed", { "x": x, "y": y });
         });
         assert_that!(msg)
             .contains("check failed")
@@ -39,18 +39,18 @@ mod tests {
     }
 
     #[test]
-    fn test_turso_assert_no_details_still_works() {
+    fn test_zefirdb_assert_no_details_still_works() {
         let msg = panic_message(|| {
-            turso_macros::turso_assert!(false, "simple message");
+            zefirdb_macros::zefirdb_assert!(false, "simple message");
         });
         assert_that!(msg).contains("simple message");
     }
 
     #[test]
-    fn test_turso_assert_eq_details_in_panic_message() {
+    fn test_zefirdb_assert_eq_details_in_panic_message() {
         let msg = panic_message(|| {
             let expected = 10;
-            turso_macros::turso_assert_eq!(1, 2, "values must match", { "expected": expected });
+            zefirdb_macros::zefirdb_assert_eq!(1, 2, "values must match", { "expected": expected });
         });
         assert_that!(msg)
             .contains("values must match")
@@ -58,10 +58,10 @@ mod tests {
     }
 
     #[test]
-    fn test_turso_assert_greater_than_details() {
+    fn test_zefirdb_assert_greater_than_details() {
         let msg = panic_message(|| {
             let limit = 100;
-            turso_macros::turso_assert_greater_than!(5, 10, "must be greater", { "limit": limit });
+            zefirdb_macros::zefirdb_assert_greater_than!(5, 10, "must be greater", { "limit": limit });
         });
         assert_that!(msg)
             .contains("must be greater")
@@ -69,18 +69,18 @@ mod tests {
     }
 
     #[test]
-    fn test_turso_assert_string_detail_values() {
+    fn test_zefirdb_assert_string_detail_values() {
         let msg = panic_message(|| {
             let state = format!("{:?}", vec![1, 2, 3]);
-            turso_macros::turso_assert!(false, "bad state", { "state": state });
+            zefirdb_macros::zefirdb_assert!(false, "bad state", { "state": state });
         });
         assert_that!(msg).contains("bad state").contains("state=");
     }
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_some_passes_when_one_true() {
-        turso_macros::turso_assert_some!(
+    fn test_zefirdb_assert_some_passes_when_one_true() {
+        zefirdb_macros::zefirdb_assert_some!(
             {a: true, b: false},
             "at least one should be true"
         );
@@ -88,8 +88,8 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_some_passes_when_all_true() {
-        turso_macros::turso_assert_some!(
+    fn test_zefirdb_assert_some_passes_when_all_true() {
+        zefirdb_macros::zefirdb_assert_some!(
             {a: true, b: true},
             "at least one should be true"
         );
@@ -97,9 +97,9 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_some_panics_when_none_true() {
+    fn test_zefirdb_assert_some_panics_when_none_true() {
         let msg = panic_message(|| {
-            turso_macros::turso_assert_some!(
+            zefirdb_macros::zefirdb_assert_some!(
                 {a: false, b: false},
                 "at least one should be true"
             );
@@ -109,10 +109,10 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_some_details_in_panic() {
+    fn test_zefirdb_assert_some_details_in_panic() {
         let msg = panic_message(|| {
             let table = "users";
-            turso_macros::turso_assert_some!(
+            zefirdb_macros::zefirdb_assert_some!(
                 {a: false, b: false},
                 "row must have data",
                 { "table": table }
@@ -125,8 +125,8 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_all_passes_when_all_true() {
-        turso_macros::turso_assert_all!(
+    fn test_zefirdb_assert_all_passes_when_all_true() {
+        zefirdb_macros::zefirdb_assert_all!(
             {a: true, b: true},
             "all should be true"
         );
@@ -134,9 +134,9 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_all_panics_when_one_false() {
+    fn test_zefirdb_assert_all_panics_when_one_false() {
         let msg = panic_message(|| {
-            turso_macros::turso_assert_all!(
+            zefirdb_macros::zefirdb_assert_all!(
                 {a: true, b: false},
                 "all should be true"
             );
@@ -146,9 +146,9 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_all_panics_when_all_false() {
+    fn test_zefirdb_assert_all_panics_when_all_false() {
         let msg = panic_message(|| {
-            turso_macros::turso_assert_all!(
+            zefirdb_macros::zefirdb_assert_all!(
                 {a: false, b: false},
                 "all should be true"
             );
@@ -158,10 +158,10 @@ mod tests {
 
     #[test]
     #[allow(clippy::nonminimal_bool)]
-    fn test_turso_assert_all_details_in_panic() {
+    fn test_zefirdb_assert_all_details_in_panic() {
         let msg = panic_message(|| {
             let magic = 0xDEAD;
-            turso_macros::turso_assert_all!(
+            zefirdb_macros::zefirdb_assert_all!(
                 {a: true, b: false},
                 "file must be well-formed",
                 { "magic": magic }

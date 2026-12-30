@@ -1156,7 +1156,7 @@ pub struct UpdateStmt {
     /// Emit `NOT INDEXED` on the target and every FROM/JOIN table, forcing a
     /// rowid-order table scan. An `UPDATE ... FROM` where a target row matches
     /// several source rows uses one of them, and which one depends on the scan
-    /// order the planner picks — Turso favors a covering index, SQLite a table
+    /// order the planner picks — ZefirDB favors a covering index, SQLite a table
     /// scan, so the results differ. Pinning both engines to a table scan makes
     /// the choice deterministic.
     pub(crate) not_indexed: bool,

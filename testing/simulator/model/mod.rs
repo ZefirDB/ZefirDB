@@ -18,9 +18,9 @@ use sql_generation::model::{
     },
     table::{Column, ColumnType, Index, JoinTable, JoinType, SimValue, Table, TableContext},
 };
-use turso_core::Value;
-use turso_core::ast::{ColumnConstraint, Distinctness};
-use turso_core::turso_assert_eq;
+use zefirdb_core::Value;
+use zefirdb_core::ast::{ColumnConstraint, Distinctness};
+use zefirdb_core::zefirdb_assert_eq;
 
 use crate::model::lateral::LateralSelect;
 use crate::runner::env::TransactionMode;
@@ -59,7 +59,7 @@ fn check_unique_row(
             continue;
         }
 
-        if candidate_row[col_idx].0 == turso_core::Value::Null {
+        if candidate_row[col_idx].0 == zefirdb_core::Value::Null {
             continue;
         }
 
@@ -242,7 +242,7 @@ pub(crate) mod lateral;
 pub mod metrics;
 pub mod property;
 
-pub(crate) type ResultSet = turso_core::Result<Vec<Vec<SimValue>>>;
+pub(crate) type ResultSet = zefirdb_core::Result<Vec<Vec<SimValue>>>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Savepoint {
@@ -982,7 +982,7 @@ impl Shadow for Insert {
 
                             let target_val = &excluded_row[target_col_idx];
 
-                            let conflict_idx = if target_val.0 == turso_core::Value::Null {
+                            let conflict_idx = if target_val.0 == zefirdb_core::Value::Null {
                                 None
                             } else {
                                 let mut found = None;
@@ -1343,7 +1343,7 @@ impl Shadow for Update {
                                     else_column,
                                 } => {
                                     #[cfg(debug_assertions)]
-                                    turso_assert_eq!(else_column, column);
+                                    zefirdb_assert_eq!(else_column, column);
                                     if condition.test(old_row, &t2) {
                                         new_row[idx] = then_value.clone();
                                     }
@@ -1389,7 +1389,7 @@ impl Shadow for Update {
                 // before its new one is checked).
                 for (i, (_, _, new_row)) in updates.iter().enumerate() {
                     let v = &new_row[col_idx];
-                    if v.0 == turso_core::Value::Null {
+                    if v.0 == zefirdb_core::Value::Null {
                         continue;
                     }
                     if updates[..i]
@@ -1500,7 +1500,7 @@ impl Shadow for AlterTable {
             AlterTableType::AddColumn { column } => {
                 table.columns.push(column.clone());
                 table.rows.iter_mut().for_each(|row| {
-                    row.push(SimValue(turso_core::Value::Null));
+                    row.push(SimValue(zefirdb_core::Value::Null));
                 });
             }
             AlterTableType::AlterColumn { old, new } => {

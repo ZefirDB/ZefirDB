@@ -2,7 +2,7 @@
 
 ## Mobibench
 
-1. Clone the source repository of Mobibench fork for Turso:
+1. Clone the source repository of Mobibench fork for ZefirDB:
 
 ```console
 git clone git@github.com:penberg/Mobibench.git
@@ -12,8 +12,8 @@ git clone git@github.com:penberg/Mobibench.git
 
 ```console
 cd Mobibench/shell
-LIBS="../../target/release/libturso_sqlite3.a -lm" make
-mv mobibench mobibench-turso
+LIBS="../../target/release/libzefirdb_sqlite3.a -lm" make
+mv mobibench mobibench-zefirdb
 ```
 
 3. Run Mobibench:
@@ -23,7 +23,7 @@ mv mobibench mobibench-turso
 ```console
 # with strace, from target/release
 
-strace -f -c ../../Mobibench/shell/mobibench-turso -f 1024 -r 4 -a 0 -y 0 -t 1 -d 0 -n 10000 -j 3 -s 2 -T 3 -D 1
+strace -f -c ../../Mobibench/shell/mobibench-zefirdb -f 1024 -r 4 -a 0 -y 0 -t 1 -d 0 -n 10000 -j 3 -s 2 -T 3 -D 1
 
 
 ./mobibench -p <benchmark-directory> -n 1000 -d 0 -j 4
@@ -38,8 +38,8 @@ We have a modified version of the Clickbench benchmark script that can be run wi
 make clickbench
 ```
 
-This will build Turso in release mode, create a database, and run the benchmarks with a small subset of the Clickbench dataset.
-It will run the queries for both Turso and SQLite, and print the results.
+This will build ZefirDB in release mode, create a database, and run the benchmarks with a small subset of the Clickbench dataset.
+It will run the queries for both ZefirDB and SQLite, and print the results.
 
 
 ## Comparing VFS's/IO Back-ends (io_uring | syscall)
@@ -48,7 +48,7 @@ It will run the queries for both Turso and SQLite, and print the results.
 make bench-vfs SQL="select * from users;" N=500
 ```
 
-The naive script will build and run limbo in release mode and execute the given SQL (against a copy of the `testing/testing.db` file)
+The naive script will build and run zefirdb in release mode and execute the given SQL (against a copy of the `testing/testing.db` file)
 `N` times with each `vfs`. This is not meant to be a definitive or thorough performance benchmark but serves to compare the two.
 
 

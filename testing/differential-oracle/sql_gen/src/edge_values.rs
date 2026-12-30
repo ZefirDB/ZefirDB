@@ -7,10 +7,10 @@
 /// The i64 limits are left out. i64::MAX, stored as a rowid, makes the next
 /// automatic rowid random in both engines, so the databases would differ
 /// without a bug. i64::MIN and i64::MIN + 1 make ABS, negation and SUM
-/// overflow, and Turso evaluates some uncorrelated subqueries that SQLite never
+/// overflow, and ZefirDB evaluates some uncorrelated subqueries that SQLite never
 /// evaluates: in a select-list column of a query that returns no rows, in a
 /// CASE branch that is not taken, and in the FILTER clause of an aggregate over
-/// no rows. Turso then fails with "integer overflow" where SQLite succeeds
+/// no rows. ZefirDB then fails with "integer overflow" where SQLite succeeds
 /// ([`crate::KnownGap::SubqueryRunsWhereSqliteSkipsIt`]).
 pub const INTEGERS: &[i64] = &[0, 1, -1, i32::MAX as i64 + 1, i32::MIN as i64 - 1];
 

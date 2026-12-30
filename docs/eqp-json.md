@@ -1,9 +1,9 @@
 # Machine-readable execution plan (`EXPLAIN QUERY PLAN FORMAT=JSON`)
 
-Turso can output machine-readable execution plans with `EXPLAIN QUERY PLAN FORMAT=JSON`. For example:
+ZefirDB can output machine-readable execution plans with `EXPLAIN QUERY PLAN FORMAT=JSON`. For example:
 
 ```console
-tursodb> EXPLAIN QUERY PLAN FORMAT=JSON SELECT * FROM users WHERE age > 21;
+zefirdb> EXPLAIN QUERY PLAN FORMAT=JSON SELECT * FROM users WHERE age > 21;
 {"version":1,"sql":"EXPLAIN QUERY PLAN FORMAT=JSON SELECT * FROM users WHERE age > 21;","result_columns":["id","name","age"],"nodes":[...]}
 ```
 
@@ -11,7 +11,7 @@ tursodb> EXPLAIN QUERY PLAN FORMAT=JSON SELECT * FROM users WHERE age > 21;
 one row with one TEXT column named `plan_json`.
 
 This can be used to monitor the execution plans, or to visualize them. For example,
-the [Turso plan visualizer](https://github.com/tursodatabase/turso-explain) generates a graph visualization that can be
+the [upstream plan visualizer](https://github.com/tursodatabase/turso-explain) generates a graph visualization that can be
 used to optimize queries.
 
 ## The JSON format

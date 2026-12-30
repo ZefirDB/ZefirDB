@@ -66,9 +66,9 @@ impl Profile for UpdateChurn {
                     items.push(WorkItem {
                         sql: "INSERT INTO bench (id, data, value) VALUES (?, ?, ?)".to_string(),
                         params: vec![
-                            turso::Value::Integer(id as i64),
-                            turso::Value::Text(format!("seed_{id}")),
-                            turso::Value::Real(id as f64 * 0.5),
+                            zefirdb::Value::Integer(id as i64),
+                            zefirdb::Value::Text(format!("seed_{id}")),
+                            zefirdb::Value::Real(id as f64 * 0.5),
                         ],
                     });
                 }
@@ -98,12 +98,12 @@ impl Profile for UpdateChurn {
                         items.push(WorkItem {
                             sql: "UPDATE bench SET data = ?, value = ? WHERE id = ?".to_string(),
                             params: vec![
-                                turso::Value::Text(format!(
+                                zefirdb::Value::Text(format!(
                                     "upd_{}_{}",
                                     self.current_iteration, id
                                 )),
-                                turso::Value::Real(id as f64 * 1.1),
-                                turso::Value::Integer(id),
+                                zefirdb::Value::Real(id as f64 * 1.1),
+                                zefirdb::Value::Integer(id),
                             ],
                         });
                     }

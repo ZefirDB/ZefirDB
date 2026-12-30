@@ -4,7 +4,7 @@
 # new object's name token exactly as the user wrote it, quotes included:
 # `CREATE TABLE "t2"` fails with `table "t2" already exists`. Index names are
 # reported without quotes, and a clash between the index and table namespaces
-# uses "there is already a[n] ..." instead of "already exists". Turso used to
+# uses "there is already a[n] ..." instead of "already exists". ZefirDB used to
 # strip quotes everywhere and had its own spellings ("Trigger t already
 # exists", "Error: index with name 't' already exists.").
 

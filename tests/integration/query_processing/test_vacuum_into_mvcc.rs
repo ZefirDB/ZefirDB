@@ -1,7 +1,7 @@
 use crate::common::{compute_dbhash, ExecRows, TempDatabase};
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::Connection;
+use zefirdb_core::Connection;
 
 fn run_integrity_check(conn: &Arc<Connection>) -> String {
     let rows: Vec<(String,)> = conn.exec_rows("PRAGMA integrity_check");
@@ -24,9 +24,9 @@ fn assert_same_content_unless_mvcc(source: &TempDatabase, dest: &TempDatabase) {
     }
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE employees (id INTEGER, name TEXT, department TEXT, salary INTEGER)",
@@ -51,7 +51,7 @@ fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db);
@@ -101,9 +101,9 @@ fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)")?;
     conn.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, product_id INTEGER)")?;
@@ -128,7 +128,7 @@ fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db);
@@ -175,9 +175,9 @@ fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1)")?;
     let dest_dir = TempDir::new()?;
 
@@ -189,7 +189,7 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{}'", dest_path1.to_str().unwrap()))?;
 
     let dest_db1 = TempDatabase::new_with_existent_with_opts(&dest_path1, tmp_db.db_opts);
-    let dest_conn1 = dest_db1.connect_limbo();
+    let dest_conn1 = dest_db1.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn1), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db1);
 
@@ -211,7 +211,7 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{}'", dest_path2.to_str().unwrap()))?;
 
     let dest_db2 = TempDatabase::new_with_existent_with_opts(&dest_path2, tmp_db.db_opts);
-    let dest_conn2 = dest_db2.connect_limbo();
+    let dest_conn2 = dest_db2.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn2), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db2);
 
@@ -227,9 +227,9 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE large_data (id INTEGER PRIMARY KEY, data BLOB)")?;
     for i in 0..100 {
@@ -251,7 +251,7 @@ fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db);
@@ -269,9 +269,9 @@ fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Resul
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_partial_indexes(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE orders (
             id INTEGER PRIMARY KEY,
@@ -298,7 +298,7 @@ fn test_vacuum_into_with_partial_indexes(tmp_db: TempDatabase) -> anyhow::Result
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_same_content_unless_mvcc(&tmp_db, &dest_db);

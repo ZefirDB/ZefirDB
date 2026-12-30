@@ -9,7 +9,7 @@ use std::{
 use rand::{Rng as _, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use tracing::{Level, instrument};
-use turso_core::{Completion, CompletionError, File, LimboError, Result};
+use zefirdb_core::{Completion, CompletionError, File, Result, ZefirError};
 
 use crate::runner::{
     clock::SimulatorClock,
@@ -108,7 +108,7 @@ impl MemorySimFile {
 
     fn ensure_open(&self) -> Result<()> {
         if !self.is_open() {
-            return Err(LimboError::CompletionError(CompletionError::IOError(
+            return Err(ZefirError::CompletionError(CompletionError::IOError(
                 std::io::ErrorKind::Other,
                 "memory simulator file is closed",
             )));
@@ -154,7 +154,7 @@ impl MemorySimFile {
     }
 
     #[instrument(skip_all, level = Level::TRACE)]
-    fn generate_latency(&self) -> Option<turso_core::WallClockInstant> {
+    fn generate_latency(&self) -> Option<zefirdb_core::WallClockInstant> {
         let mut rng = self.rng.borrow_mut();
         // Chance to introduce some latency
         rng.random_bool(self.latency_probability as f64 / 100.0)
@@ -212,7 +212,7 @@ impl File for MemorySimFile {
     fn pwrite(
         &self,
         pos: u64,
-        buffer: Arc<turso_core::Buffer>,
+        buffer: Arc<zefirdb_core::Buffer>,
         c: Completion,
     ) -> Result<Completion> {
         self.ensure_open()?;
@@ -229,7 +229,7 @@ impl File for MemorySimFile {
     fn pwritev(
         &self,
         pos: u64,
-        buffers: Vec<Arc<turso_core::Buffer>>,
+        buffers: Vec<Arc<zefirdb_core::Buffer>>,
         c: Completion,
     ) -> Result<Completion> {
         self.ensure_open()?;
@@ -250,7 +250,11 @@ impl File for MemorySimFile {
         Ok(c)
     }
 
-    fn sync(&self, c: Completion, _sync_type: turso_core::io::FileSyncType) -> Result<Completion> {
+    fn sync(
+        &self,
+        c: Completion,
+        _sync_type: zefirdb_core::io::FileSyncType,
+    ) -> Result<Completion> {
         self.ensure_open()?;
         self.io_tracker.borrow_mut().sync_calls += 1;
         let op = OperationType::Sync {
@@ -264,7 +268,7 @@ impl File for MemorySimFile {
     fn size(&self) -> Result<u64> {
         self.ensure_open()?;
         // TODO: size operation should also be scheduled. But this requires a change in how we
-        // Use this function internally in Turso
+        // Use this function internally in ZefirDB
         Ok(self.state.borrow().buffer.len as u64)
     }
 

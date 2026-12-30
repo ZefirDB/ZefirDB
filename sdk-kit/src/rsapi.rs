@@ -17,13 +17,13 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
     EnvFilter, Layer,
 };
-use turso_core::{
+use zefirdb_core::{
     storage::database::DatabaseFile, types::AsValueRef, ConnectOpts, Connection, Database,
-    DatabaseOpts, DatabaseStorage, EncryptionKey, IOResult, LimboError, OpenDbAsyncState,
-    OpenFlags, OpenOptions, PageCodec, PageCodecContext, PageCodecHeaderInfo, PageCodecId,
-    PageLocation, QueryMode, Statement, StepResult, IO,
+    DatabaseOpts, DatabaseStorage, EncryptionKey, IOResult, OpenDbAsyncState, OpenFlags,
+    OpenOptions, PageCodec, PageCodecContext, PageCodecHeaderInfo, PageCodecId, PageLocation,
+    QueryMode, Statement, StepResult, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::{
     assert_send, assert_sync,
@@ -31,8 +31,8 @@ use crate::{
     ConcurrentGuard, IoBackend,
 };
 
-assert_send!(TursoDatabase, TursoConnection, TursoStatement);
-assert_sync!(TursoDatabase);
+assert_send!(ZefirDatabase, ZefirConnection, ZefirStatement);
+assert_sync!(ZefirDatabase);
 
 #[derive(Default)]
 pub struct SyncBusyGate {
@@ -66,21 +66,21 @@ impl Drop for SyncBusyGuard {
     }
 }
 
-pub use turso_core::types::FromValue;
-use turso_core::SessionRole;
-pub use turso_ext::{
+pub use zefirdb_core::types::FromValue;
+use zefirdb_core::SessionRole;
+pub use zefirdb_ext::{
     AggCtx, ContextDestructor, FinalizeFunction, InitAggFunction, ResultCode, ScalarFunction,
     StepFunction, Value as ExtensionValue, ValueDestructor,
 };
-pub type EncryptionOpts = turso_core::EncryptionOpts;
-pub type Value = turso_core::Value;
-pub type ValueRef<'a> = turso_core::types::ValueRef<'a>;
-pub type Text = turso_core::types::Text;
-pub type TextRef<'a> = turso_core::types::TextRef<'a>;
-pub type Numeric = turso_core::Numeric;
-pub type Double = turso_core::Double;
+pub type EncryptionOpts = zefirdb_core::EncryptionOpts;
+pub type Value = zefirdb_core::Value;
+pub type ValueRef<'a> = zefirdb_core::types::ValueRef<'a>;
+pub type Text = zefirdb_core::types::Text;
+pub type TextRef<'a> = zefirdb_core::types::TextRef<'a>;
+pub type Numeric = zefirdb_core::Numeric;
+pub type Double = zefirdb_core::Double;
 
-pub struct TursoLog<'a> {
+pub struct ZefirLog<'a> {
     pub message: &'a str,
     pub target: &'a str,
     pub file: &'a str,
@@ -89,13 +89,13 @@ pub struct TursoLog<'a> {
     pub level: &'a str,
 }
 
-type Logger = dyn Fn(TursoLog<'_>) + Send + Sync + 'static;
-pub struct TursoSetupConfig {
+type Logger = dyn Fn(ZefirLog<'_>) + Send + Sync + 'static;
+pub struct ZefirSetupConfig {
     pub logger: Option<Box<Logger>>,
     pub log_level: Option<String>,
 }
 
-fn logger_wrap(log: TursoLog<'_>, logger: unsafe extern "C" fn(*const c::turso_log_t)) {
+fn logger_wrap(log: ZefirLog<'_>, logger: unsafe extern "C" fn(*const c::zefirdb_log_t)) {
     let Ok(message_cstr) = std::ffi::CString::new(log.message) else {
         return;
     };
@@ -106,32 +106,32 @@ fn logger_wrap(log: TursoLog<'_>, logger: unsafe extern "C" fn(*const c::turso_l
         return;
     };
     unsafe {
-        logger(&c::turso_log_t {
+        logger(&c::zefirdb_log_t {
             message: message_cstr.as_ptr(),
             target: target_cstr.as_ptr(),
             file: file_cstr.as_ptr(),
             timestamp: log.timestamp,
             line: log.line,
             level: match log.level {
-                "TRACE" => capi::c::turso_tracing_level_t::TURSO_TRACING_LEVEL_TRACE,
-                "DEBUG" => capi::c::turso_tracing_level_t::TURSO_TRACING_LEVEL_DEBUG,
-                "INFO" => capi::c::turso_tracing_level_t::TURSO_TRACING_LEVEL_INFO,
-                "WARN" => capi::c::turso_tracing_level_t::TURSO_TRACING_LEVEL_WARN,
-                _ => capi::c::turso_tracing_level_t::TURSO_TRACING_LEVEL_ERROR,
+                "TRACE" => capi::c::zefirdb_tracing_level_t::ZEFIRDB_TRACING_LEVEL_TRACE,
+                "DEBUG" => capi::c::zefirdb_tracing_level_t::ZEFIRDB_TRACING_LEVEL_DEBUG,
+                "INFO" => capi::c::zefirdb_tracing_level_t::ZEFIRDB_TRACING_LEVEL_INFO,
+                "WARN" => capi::c::zefirdb_tracing_level_t::ZEFIRDB_TRACING_LEVEL_WARN,
+                _ => capi::c::zefirdb_tracing_level_t::ZEFIRDB_TRACING_LEVEL_ERROR,
             },
         })
     };
 }
 
-impl TursoSetupConfig {
-    /// helper method to restore [TursoSetupConfig] instance from C representation
+impl ZefirSetupConfig {
+    /// helper method to restore [ZefirSetupConfig] instance from C representation
     /// this method is used in the capi wrappers
     ///
     /// # Safety
-    /// [c::turso_config_t::log_level] field must be valid C-string pointer or null
-    pub unsafe fn from_capi(config: *const c::turso_config_t) -> Result<Self, TursoError> {
+    /// [c::zefirdb_config_t::log_level] field must be valid C-string pointer or null
+    pub unsafe fn from_capi(config: *const c::zefirdb_config_t) -> Result<Self, ZefirDBError> {
         if config.is_null() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "config pointer must be not null".to_string(),
             ));
         }
@@ -152,7 +152,7 @@ impl TursoSetupConfig {
 }
 
 #[derive(Clone)]
-pub struct TursoDatabaseConfig {
+pub struct ZefirDatabaseConfig {
     /// path to the database file or ":memory:" for in-memory connection
     pub path: String,
 
@@ -179,7 +179,7 @@ pub struct TursoDatabaseConfig {
     pub io: Option<Arc<dyn IO>>,
 
     /// optional custom DatabaseStorage provided by the caller
-    /// if provided, caller must guarantee that IO used by the TursoDatabase will be consistent with underlying DatabaseStorage IO
+    /// if provided, caller must guarantee that IO used by the ZefirDatabase will be consistent with underlying DatabaseStorage IO
     pub db_file: Option<Arc<dyn DatabaseStorage>>,
 
     /// optional external page codec provided by the caller
@@ -195,13 +195,13 @@ struct CApiPageCodec {
 }
 
 struct CApiPageCodecInner {
-    raw: c::turso_page_codec_v1_t,
+    raw: c::zefirdb_page_codec_v1_t,
 }
 
 // SAFETY: external page codecs are an FFI contract. Callers that install a codec must keep the
 // context and callbacks valid and thread-safe for the database lifetime.
 unsafe impl Send for CApiPageCodecInner {}
-// SAFETY: see the Send impl; Turso may read/write pages through shared database state.
+// SAFETY: see the Send impl; ZefirDB may read/write pages through shared database state.
 unsafe impl Sync for CApiPageCodecInner {}
 
 impl std::fmt::Debug for CApiPageCodec {
@@ -222,14 +222,14 @@ impl Drop for CApiPageCodecInner {
 }
 
 impl CApiPageCodec {
-    unsafe fn from_capi(codec: *const c::turso_page_codec_v1_t) -> Result<Self, TursoError> {
+    unsafe fn from_capi(codec: *const c::zefirdb_page_codec_v1_t) -> Result<Self, ZefirDBError> {
         if codec.is_null() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "page codec pointer must be not null".to_string(),
             ));
         }
         let raw = unsafe {
-            c::turso_page_codec_v1_t {
+            c::zefirdb_page_codec_v1_t {
                 abi_version: (*codec).abi_version,
                 ctx: (*codec).ctx,
                 reserved_space: (*codec).reserved_space,
@@ -241,18 +241,18 @@ impl CApiPageCodec {
             }
         };
         if raw.abi_version != 1 {
-            return Err(TursoError::Misuse(format!(
+            return Err(ZefirDBError::Misuse(format!(
                 "unsupported page codec ABI version {}",
                 raw.abi_version
             )));
         }
         if raw.decode_page.is_none() || raw.encode_page.is_none() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "page codec decode_page and encode_page callbacks are required".to_string(),
             ));
         }
         if raw.codec_id == [0; 16] {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "page codec codec_id must be a stable non-zero identifier".to_string(),
             ));
         }
@@ -261,31 +261,31 @@ impl CApiPageCodec {
         })
     }
 
-    fn callback_error(error: *const std::ffi::c_char, operation: &str) -> LimboError {
+    fn callback_error(error: *const std::ffi::c_char, operation: &str) -> ZefirError {
         if error.is_null() {
-            return LimboError::InvalidArgument(format!("page codec {operation} failed"));
+            return ZefirError::InvalidArgument(format!("page codec {operation} failed"));
         }
         let message = unsafe { CStr::from_ptr(error) }.to_string_lossy();
-        LimboError::InvalidArgument(format!("page codec {operation} failed: {message}"))
+        ZefirError::InvalidArgument(format!("page codec {operation} failed: {message}"))
     }
 
-    fn location_to_c(location: PageLocation) -> c::turso_codec_location_t {
+    fn location_to_c(location: PageLocation) -> c::zefirdb_codec_location_t {
         match location {
-            PageLocation::Database => c::turso_codec_location_t_TURSO_CODEC_LOCATION_DATABASE,
-            PageLocation::Wal => c::turso_codec_location_t_TURSO_CODEC_LOCATION_WAL,
+            PageLocation::Database => c::zefirdb_codec_location_t_ZEFIRDB_CODEC_LOCATION_DATABASE,
+            PageLocation::Wal => c::zefirdb_codec_location_t_ZEFIRDB_CODEC_LOCATION_WAL,
         }
     }
 
     fn transform(
         &self,
         operation: &str,
-        callback: c::turso_page_codec_transform_t,
+        callback: c::zefirdb_page_codec_transform_t,
         context: PageCodecContext,
         page: &[u8],
         output: &mut [u8],
-    ) -> Result<(), LimboError> {
+    ) -> Result<(), ZefirError> {
         let Some(callback) = callback else {
-            return Err(LimboError::InvalidArgument(format!(
+            return Err(ZefirError::InvalidArgument(format!(
                 "page codec {operation} callback is not configured"
             )));
         };
@@ -317,11 +317,11 @@ impl PageCodec for CApiPageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> Result<PageCodecHeaderInfo, LimboError> {
+    ) -> Result<PageCodecHeaderInfo, ZefirError> {
         let Some(probe_header) = self.inner.raw.probe_header else {
             return PageCodecHeaderInfo::from_visible_sqlite_header(raw_page1_prefix);
         };
-        let mut out = c::turso_page_codec_header_info_t::default();
+        let mut out = c::zefirdb_page_codec_header_info_t::default();
         let mut error = std::ptr::null();
         let status = unsafe {
             probe_header(
@@ -336,7 +336,7 @@ impl PageCodec for CApiPageCodec {
             return Err(Self::callback_error(error, "probe_header"));
         }
         if out.is_supported == 0 {
-            return Err(LimboError::NotADB);
+            return Err(ZefirError::NotADB);
         }
         Ok(PageCodecHeaderInfo {
             page_size: out.page_size as usize,
@@ -353,7 +353,7 @@ impl PageCodec for CApiPageCodec {
         context: PageCodecContext,
         page: &[u8],
         output: &mut [u8],
-    ) -> Result<(), LimboError> {
+    ) -> Result<(), ZefirError> {
         self.transform(
             "encode_page",
             self.inner.raw.encode_page,
@@ -368,7 +368,7 @@ impl PageCodec for CApiPageCodec {
         context: PageCodecContext,
         page: &[u8],
         output: &mut [u8],
-    ) -> Result<(), LimboError> {
+    ) -> Result<(), ZefirError> {
         self.transform(
             "decode_page",
             self.inner.raw.decode_page,
@@ -379,13 +379,13 @@ impl PageCodec for CApiPageCodec {
     }
 }
 
-impl TursoDatabaseConfig {
-    /// Build the typed [`turso_core::DatabaseOpts`] from the comma-separated
+impl ZefirDatabaseConfig {
+    /// Build the typed [`zefirdb_core::DatabaseOpts`] from the comma-separated
     /// [`Self::experimental_features`] string. The feature-name tokens are the
     /// SDK/CLI-facing names; unknown names are ignored and `"strict"` is a
     /// no-op (strict tables are always enabled). This keeps the
     /// string -> typed-options translation in the SDK layer where the string
-    /// representation lives, instead of in `turso_core`.
+    /// representation lives, instead of in `zefirdb_core`.
     pub fn database_opts(&self) -> DatabaseOpts {
         let mut opts = DatabaseOpts::new();
         let Some(experimental_features) = &self.experimental_features else {
@@ -411,15 +411,15 @@ impl TursoDatabaseConfig {
     }
 }
 
-pub fn turso_slice_from_bytes(bytes: &[u8]) -> capi::c::turso_slice_ref_t {
-    capi::c::turso_slice_ref_t {
+pub fn zefirdb_slice_from_bytes(bytes: &[u8]) -> capi::c::zefirdb_slice_ref_t {
+    capi::c::zefirdb_slice_ref_t {
         ptr: bytes.as_ptr() as *const std::ffi::c_void,
         len: bytes.len(),
     }
 }
 
-pub fn turso_slice_null() -> capi::c::turso_slice_ref_t {
-    capi::c::turso_slice_ref_t {
+pub fn zefirdb_slice_null() -> capi::c::zefirdb_slice_ref_t {
+    capi::c::zefirdb_slice_ref_t {
         ptr: std::ptr::null(),
         len: 0,
     }
@@ -427,16 +427,16 @@ pub fn turso_slice_null() -> capi::c::turso_slice_ref_t {
 
 /// # Safety
 /// ptr must be valid C-string pointer or null
-pub unsafe fn str_from_c_str<'a>(ptr: *const std::ffi::c_char) -> Result<&'a str, TursoError> {
+pub unsafe fn str_from_c_str<'a>(ptr: *const std::ffi::c_char) -> Result<&'a str, ZefirDBError> {
     if ptr.is_null() {
-        return Err(TursoError::Misuse(
+        return Err(ZefirDBError::Misuse(
             "expected zero terminated c string, got null pointer".to_string(),
         ));
     }
     let c_str = std::ffi::CStr::from_ptr(ptr);
     match c_str.to_str() {
         Ok(s) => Ok(s),
-        Err(err) => Err(TursoError::Misuse(format!(
+        Err(err) => Err(ZefirDBError::Misuse(format!(
             "expected zero terminated c-string representing utf-8 value: {err}"
         ))),
     }
@@ -447,11 +447,11 @@ pub unsafe fn str_from_c_str<'a>(ptr: *const std::ffi::c_char) -> Result<&'a str
 pub unsafe fn str_from_slice<'a>(
     ptr: *const std::ffi::c_char,
     len: usize,
-) -> Result<&'a str, TursoError> {
+) -> Result<&'a str, ZefirDBError> {
     let slice = bytes_from_slice(ptr, len)?;
     match std::str::from_utf8(slice) {
         Ok(s) => Ok(s),
-        Err(err) => Err(TursoError::Misuse(format!(
+        Err(err) => Err(ZefirDBError::Misuse(format!(
             "expected string slice representing utf-8 value: {err}"
         ))),
     }
@@ -462,12 +462,12 @@ pub unsafe fn str_from_slice<'a>(
 pub unsafe fn bytes_from_slice<'a>(
     ptr: *const std::ffi::c_char,
     len: usize,
-) -> Result<&'a [u8], TursoError> {
+) -> Result<&'a [u8], ZefirDBError> {
     if len == 0 {
         return Ok(&[]);
     }
     if ptr.is_null() {
-        return Err(TursoError::Misuse(
+        return Err(ZefirDBError::Misuse(
             "expected slice, got null pointer".to_string(),
         ));
     }
@@ -475,11 +475,11 @@ pub unsafe fn bytes_from_slice<'a>(
 }
 
 /// SAFETY: slice must points to the valid memory
-pub fn bytes_from_turso_slice<'a>(
-    slice: capi::c::turso_slice_ref_t,
-) -> Result<&'a [u8], TursoError> {
+pub fn bytes_from_zefirdb_slice<'a>(
+    slice: capi::c::zefirdb_slice_ref_t,
+) -> Result<&'a [u8], ZefirDBError> {
     if slice.ptr.is_null() {
-        return Err(TursoError::Misuse(
+        return Err(ZefirDBError::Misuse(
             "expected slice representing utf-8 value, got null".to_string(),
         ));
     }
@@ -487,31 +487,35 @@ pub fn bytes_from_turso_slice<'a>(
 }
 
 /// SAFETY: slice must points to the valid memory
-pub fn str_from_turso_slice<'a>(slice: capi::c::turso_slice_ref_t) -> Result<&'a str, TursoError> {
+pub fn str_from_zefirdb_slice<'a>(
+    slice: capi::c::zefirdb_slice_ref_t,
+) -> Result<&'a str, ZefirDBError> {
     if slice.ptr.is_null() {
-        return Err(TursoError::Misuse(
+        return Err(ZefirDBError::Misuse(
             "expected slice representing utf-8 value, got null".to_string(),
         ));
     }
     let s = unsafe { std::slice::from_raw_parts(slice.ptr as *const u8, slice.len) };
     match std::str::from_utf8(s) {
         Ok(s) => Ok(s),
-        Err(err) => Err(TursoError::Misuse(format!(
+        Err(err) => Err(ZefirDBError::Misuse(format!(
             "expected slice representing utf-8 value: {err}"
         ))),
     }
 }
 
-impl TursoDatabaseConfig {
-    /// helper method to restore [TursoSetupConfig] instance from C representation
+impl ZefirDatabaseConfig {
+    /// helper method to restore [ZefirSetupConfig] instance from C representation
     /// this method is used in the capi wrappers
     ///
     /// # Safety
-    /// [c::turso_database_config_t::path] field must be valid C-string pointer
-    /// [c::turso_database_config_t::experimental_features] field must be valid C-string pointer or null
-    pub unsafe fn from_capi(config: *const c::turso_database_config_t) -> Result<Self, TursoError> {
+    /// [c::zefirdb_database_config_t::path] field must be valid C-string pointer
+    /// [c::zefirdb_database_config_t::experimental_features] field must be valid C-string pointer or null
+    pub unsafe fn from_capi(
+        config: *const c::zefirdb_database_config_t,
+    ) -> Result<Self, ZefirDBError> {
         if config.is_null() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "config pointer must be not null".to_string(),
             ));
         }
@@ -527,12 +531,12 @@ impl TursoDatabaseConfig {
             None
         };
         if encryption_cipher.is_some() != encryption_hexkey.is_some() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "either both encryption cipher and key must be set or no".to_string(),
             ));
         }
         if encryption_cipher.is_some() && !config.page_codec.is_null() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "built-in encryption cannot be combined with an external page codec".to_string(),
             ));
         }
@@ -566,10 +570,10 @@ impl TursoDatabaseConfig {
     }
 }
 
-fn open_flags_from_capi(flags: u32) -> Result<OpenFlags, TursoError> {
-    const READONLY: u32 = c::turso_database_open_flags_t_TURSO_DATABASE_OPEN_READONLY;
+fn open_flags_from_capi(flags: u32) -> Result<OpenFlags, ZefirDBError> {
+    const READONLY: u32 = c::zefirdb_database_open_flags_t_ZEFIRDB_DATABASE_OPEN_READONLY;
     if flags & !READONLY != 0 {
-        return Err(TursoError::Misuse(format!(
+        return Err(ZefirDBError::Misuse(format!(
             "unknown database open flags: 0x{flags:x}"
         )));
     }
@@ -581,25 +585,25 @@ fn open_flags_from_capi(flags: u32) -> Result<OpenFlags, TursoError> {
     }
 }
 
-pub struct TursoDatabase {
-    config: TursoDatabaseConfig,
-    open_state: Mutex<TursoDatabaseOpenState>,
+pub struct ZefirDatabase {
+    config: ZefirDatabaseConfig,
+    open_state: Mutex<ZefirDatabaseOpenState>,
     db: Arc<Mutex<Option<Arc<Database>>>>,
-    io: Mutex<Option<Arc<dyn turso_core::IO>>>,
+    io: Mutex<Option<Arc<dyn zefirdb_core::IO>>>,
 }
 
-/// Phase tracking for async TursoDatabase opening
+/// Phase tracking for async ZefirDatabase opening
 #[derive(Default, Clone, Copy)]
-pub enum TursoDatabaseOpenPhase {
+pub enum ZefirDatabaseOpenPhase {
     #[default]
     Init,
     Opening,
     Done,
 }
 
-/// State machine for async TursoDatabase opening
-pub struct TursoDatabaseOpenState {
-    phase: TursoDatabaseOpenPhase,
+/// State machine for async ZefirDatabase opening
+pub struct ZefirDatabaseOpenState {
+    phase: ZefirDatabaseOpenPhase,
     io: Option<Arc<dyn IO>>,
     db_file: Option<Arc<dyn DatabaseStorage>>,
     opts: Option<DatabaseOpts>,
@@ -610,16 +614,16 @@ pub struct TursoDatabaseOpenState {
     open_db_state: Option<Box<OpenDbAsyncState>>,
 }
 
-impl Default for TursoDatabaseOpenState {
+impl Default for ZefirDatabaseOpenState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl TursoDatabaseOpenState {
+impl ZefirDatabaseOpenState {
     pub fn new() -> Self {
         Self {
-            phase: TursoDatabaseOpenPhase::Init,
+            phase: ZefirDatabaseOpenPhase::Init,
             io: None,
             db_file: None,
             opts: None,
@@ -631,14 +635,14 @@ impl TursoDatabaseOpenState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
-pub enum TursoStatusCode {
+pub enum ZefirStatusCode {
     Done,
     Row,
     Io,
 }
 
 #[derive(Debug, Clone)]
-pub enum TursoError {
+pub enum ZefirDBError {
     Busy(String),
     BusySnapshot(String),
     Interrupt(String),
@@ -655,70 +659,70 @@ pub enum TursoError {
     Mismatch(String),
 }
 
-impl TursoStatusCode {
-    pub fn to_capi(self) -> capi::c::turso_status_code_t {
+impl ZefirStatusCode {
+    pub fn to_capi(self) -> capi::c::zefirdb_status_code_t {
         match self {
-            TursoStatusCode::Done => capi::c::turso_status_code_t::TURSO_DONE,
-            TursoStatusCode::Row => capi::c::turso_status_code_t::TURSO_ROW,
-            TursoStatusCode::Io => capi::c::turso_status_code_t::TURSO_IO,
+            ZefirStatusCode::Done => capi::c::zefirdb_status_code_t::ZEFIRDB_DONE,
+            ZefirStatusCode::Row => capi::c::zefirdb_status_code_t::ZEFIRDB_ROW,
+            ZefirStatusCode::Io => capi::c::zefirdb_status_code_t::ZEFIRDB_IO,
         }
     }
 }
 
-fn result_code_to_result(result: ResultCode, operation: &str) -> Result<(), TursoError> {
+fn result_code_to_result(result: ResultCode, operation: &str) -> Result<(), ZefirDBError> {
     if result.is_ok() {
         Ok(())
     } else {
-        Err(TursoError::Error(format!("{operation} failed: {result}")))
+        Err(ZefirDBError::Error(format!("{operation} failed: {result}")))
     }
 }
 
-impl TursoError {
+impl ZefirDBError {
     /// # Safety
     /// error_opt_out must be a valid pointer or null
     pub unsafe fn to_capi(
         &self,
         error_opt_out: *mut *const std::ffi::c_char,
-    ) -> capi::c::turso_status_code_t {
+    ) -> capi::c::zefirdb_status_code_t {
         if !error_opt_out.is_null() {
             let message = str_to_c_string(&self.to_string());
             unsafe { *error_opt_out = message };
         }
         self.to_capi_code()
     }
-    pub fn to_capi_code(&self) -> capi::c::turso_status_code_t {
+    pub fn to_capi_code(&self) -> capi::c::zefirdb_status_code_t {
         match self {
-            TursoError::Busy(_) => capi::c::turso_status_code_t::TURSO_BUSY,
-            TursoError::BusySnapshot(_) => capi::c::turso_status_code_t::TURSO_BUSY_SNAPSHOT,
-            TursoError::Interrupt(_) => capi::c::turso_status_code_t::TURSO_INTERRUPT,
-            TursoError::Error(_) => capi::c::turso_status_code_t::TURSO_ERROR,
-            TursoError::Misuse(_) => capi::c::turso_status_code_t::TURSO_MISUSE,
-            TursoError::Constraint(_) => capi::c::turso_status_code_t::TURSO_CONSTRAINT,
-            TursoError::Readonly(_) => capi::c::turso_status_code_t::TURSO_READONLY,
-            TursoError::DatabaseFull(_) => capi::c::turso_status_code_t::TURSO_DATABASE_FULL,
-            TursoError::NotAdb(_) => capi::c::turso_status_code_t::TURSO_NOTADB,
-            TursoError::Corrupt(_) => capi::c::turso_status_code_t::TURSO_CORRUPT,
-            TursoError::IoError(..) => capi::c::turso_status_code_t::TURSO_IOERR,
-            TursoError::Mismatch(_) => capi::c::turso_status_code_t::TURSO_MISMATCH,
+            ZefirDBError::Busy(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_BUSY,
+            ZefirDBError::BusySnapshot(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_BUSY_SNAPSHOT,
+            ZefirDBError::Interrupt(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_INTERRUPT,
+            ZefirDBError::Error(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_ERROR,
+            ZefirDBError::Misuse(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_MISUSE,
+            ZefirDBError::Constraint(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_CONSTRAINT,
+            ZefirDBError::Readonly(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_READONLY,
+            ZefirDBError::DatabaseFull(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_DATABASE_FULL,
+            ZefirDBError::NotAdb(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_NOTADB,
+            ZefirDBError::Corrupt(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_CORRUPT,
+            ZefirDBError::IoError(..) => capi::c::zefirdb_status_code_t::ZEFIRDB_IOERR,
+            ZefirDBError::Mismatch(_) => capi::c::zefirdb_status_code_t::ZEFIRDB_MISMATCH,
         }
     }
 }
 
-impl Display for TursoError {
+impl Display for ZefirDBError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TursoError::Busy(s)
-            | TursoError::BusySnapshot(s)
-            | TursoError::Interrupt(s)
-            | TursoError::Error(s)
-            | TursoError::Misuse(s)
-            | TursoError::Constraint(s)
-            | TursoError::Readonly(s)
-            | TursoError::DatabaseFull(s)
-            | TursoError::NotAdb(s)
-            | TursoError::Corrupt(s)
-            | TursoError::Mismatch(s) => f.write_str(s),
-            TursoError::IoError(kind, op) => write!(f, "I/O error ({op}): {kind}"),
+            ZefirDBError::Busy(s)
+            | ZefirDBError::BusySnapshot(s)
+            | ZefirDBError::Interrupt(s)
+            | ZefirDBError::Error(s)
+            | ZefirDBError::Misuse(s)
+            | ZefirDBError::Constraint(s)
+            | ZefirDBError::Readonly(s)
+            | ZefirDBError::DatabaseFull(s)
+            | ZefirDBError::NotAdb(s)
+            | ZefirDBError::Corrupt(s)
+            | ZefirDBError::Mismatch(s) => f.write_str(s),
+            ZefirDBError::IoError(kind, op) => write!(f, "I/O error ({op}): {kind}"),
         }
     }
 }
@@ -734,50 +738,52 @@ pub fn c_string_to_str(ptr: *const std::ffi::c_char) -> std::ffi::CString {
     unsafe { std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char) }
 }
 
-impl From<Box<LimboError>> for TursoError {
-    fn from(value: Box<LimboError>) -> Self {
+impl From<Box<ZefirError>> for ZefirDBError {
+    fn from(value: Box<ZefirError>) -> Self {
         (*value).into()
     }
 }
 
-impl From<LimboError> for TursoError {
-    fn from(value: LimboError) -> Self {
+impl From<ZefirError> for ZefirDBError {
+    fn from(value: ZefirError) -> Self {
         match value {
-            LimboError::ForeignKeyConstraint(e) | LimboError::Constraint(e) => {
-                TursoError::Constraint(e)
+            ZefirError::ForeignKeyConstraint(e) | ZefirError::Constraint(e) => {
+                ZefirDBError::Constraint(e)
             }
             // A Raise is a RAISE(ABORT | FAIL | ROLLBACK) error, and SQLite
             // reports it as SQLITE_CONSTRAINT.
-            LimboError::Raise(_, e) => TursoError::Constraint(e.to_string()),
-            LimboError::ConstraintViolation(violation) => TursoError::Constraint(violation.message),
-            e if e.is_constraint_failure() => TursoError::Constraint(e.to_string()),
-            LimboError::Corrupt(e) => TursoError::Corrupt(e),
-            e @ LimboError::DatatypeMismatch => TursoError::Mismatch(e.to_string()),
-            LimboError::NotADB => TursoError::NotAdb("file is not a database".to_string()),
-            e @ (LimboError::DatabaseFull | LimboError::SequenceExhausted(_)) => {
-                TursoError::DatabaseFull(e.to_string())
+            ZefirError::Raise(_, e) => ZefirDBError::Constraint(e.to_string()),
+            ZefirError::ConstraintViolation(violation) => {
+                ZefirDBError::Constraint(violation.message)
             }
-            LimboError::ReadOnly => TursoError::Readonly("database is readonly".to_string()),
-            LimboError::Busy => TursoError::Busy("database is locked".to_string()),
+            e if e.is_constraint_failure() => ZefirDBError::Constraint(e.to_string()),
+            ZefirError::Corrupt(e) => ZefirDBError::Corrupt(e),
+            e @ ZefirError::DatatypeMismatch => ZefirDBError::Mismatch(e.to_string()),
+            ZefirError::NotADB => ZefirDBError::NotAdb("file is not a database".to_string()),
+            e @ (ZefirError::DatabaseFull | ZefirError::SequenceExhausted(_)) => {
+                ZefirDBError::DatabaseFull(e.to_string())
+            }
+            ZefirError::ReadOnly => ZefirDBError::Readonly("database is readonly".to_string()),
+            ZefirError::Busy => ZefirDBError::Busy("database is locked".to_string()),
             // Same-connection rejections carry SQLITE_BUSY semantics, but the
             // caller must finish/reset its own statement rather than wait.
-            err @ LimboError::StatementsInProgress(_) => TursoError::Busy(err.to_string()),
-            LimboError::BusySnapshot => TursoError::BusySnapshot(
+            err @ ZefirError::StatementsInProgress(_) => ZefirDBError::Busy(err.to_string()),
+            ZefirError::BusySnapshot => ZefirDBError::BusySnapshot(
                 "database snapshot is stale, rollback and retry the transaction".to_string(),
             ),
-            LimboError::CommitDependencyAborted => TursoError::BusySnapshot(
+            ZefirError::CommitDependencyAborted => ZefirDBError::BusySnapshot(
                 "Commit dependency aborted, rollback and retry the whole transaction".to_string(),
             ),
-            LimboError::CompletionError(turso_core::CompletionError::IOError(kind, op)) => {
-                TursoError::IoError(kind, op)
+            ZefirError::CompletionError(zefirdb_core::CompletionError::IOError(kind, op)) => {
+                ZefirDBError::IoError(kind, op)
             }
-            _ => TursoError::Error(value.to_string()),
+            _ => ZefirDBError::Error(value.to_string()),
         }
     }
 }
 
-fn sync_busy_error() -> TursoError {
-    TursoError::Busy("database is locked".to_string())
+fn sync_busy_error() -> ZefirDBError {
+    ZefirDBError::Busy("database is locked".to_string())
 }
 
 /// While a sync operation is active, statements fail with Busy, except on a connection that
@@ -790,16 +796,16 @@ fn sync_operation_active(sync_busy: Option<&Arc<SyncBusyGate>>, connection: &Con
 
 fn map_sync_transient_error(
     sync_busy: Option<&Arc<SyncBusyGate>>,
-    error: LimboError,
-) -> TursoError {
+    error: ZefirError,
+) -> ZefirDBError {
     match error {
-        LimboError::SchemaUpdated
-        | LimboError::CompletionError(turso_core::CompletionError::ShortRead { .. })
+        ZefirError::SchemaUpdated
+        | ZefirError::CompletionError(zefirdb_core::CompletionError::ShortRead { .. })
             if sync_busy.is_some() =>
         {
             sync_busy_error()
         }
-        other => TursoError::from(other),
+        other => ZefirDBError::from(other),
     }
 }
 
@@ -808,7 +814,7 @@ static SETUP: Once = Once::new();
 
 struct CallbackLayer<F>
 where
-    F: Fn(TursoLog<'_>) + Send + Sync + 'static,
+    F: Fn(ZefirLog<'_>) + Send + Sync + 'static,
 {
     callback: F,
 }
@@ -816,7 +822,7 @@ where
 impl<S, F> tracing_subscriber::Layer<S> for CallbackLayer<F>
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
-    F: Fn(TursoLog<'_>) + Send + Sync + 'static,
+    F: Fn(ZefirLog<'_>) + Send + Sync + 'static,
 {
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
         let mut buffer = String::new();
@@ -824,7 +830,7 @@ where
 
         event.record(&mut visitor);
 
-        let log = TursoLog {
+        let log = ZefirLog {
             level: event.metadata().level().as_str(),
             target: event.metadata().target(),
             message: &buffer,
@@ -840,8 +846,8 @@ where
     }
 }
 
-pub fn turso_setup(config: TursoSetupConfig) -> Result<(), TursoError> {
-    fn callback(log: TursoLog<'_>) {
+pub fn zefirdb_setup(config: ZefirSetupConfig) -> Result<(), ZefirDBError> {
+    fn callback(log: ZefirLog<'_>) {
         let Ok(logger) = LOGGER.try_read() else {
             return;
         };
@@ -863,7 +869,7 @@ pub fn turso_setup(config: TursoSetupConfig) -> Result<(), TursoError> {
             "info" => Some(LevelFilter::INFO),
             "debug" => Some(LevelFilter::DEBUG),
             "trace" => Some(LevelFilter::TRACE),
-            _ => return Err(TursoError::Error("unknown log level".to_string())),
+            _ => return Err(ZefirDBError::Error("unknown log level".to_string())),
         }
     } else {
         None
@@ -884,60 +890,60 @@ pub fn turso_setup(config: TursoSetupConfig) -> Result<(), TursoError> {
     Ok(())
 }
 
-impl TursoDatabase {
-    /// return turso version
+impl ZefirDatabase {
+    /// return zefirdb version
     pub const fn version() -> &'static str {
         env!("CARGO_PKG_VERSION")
     }
-    /// method to get [turso_core::Database] instance which can be useful for code which integrates with sdk-kit
-    pub fn db_core(&self) -> Result<Arc<turso_core::Database>, TursoError> {
+    /// method to get [zefirdb_core::Database] instance which can be useful for code which integrates with sdk-kit
+    pub fn db_core(&self) -> Result<Arc<zefirdb_core::Database>, ZefirDBError> {
         let db = self.db.lock().unwrap();
         match &*db {
             Some(db) => Ok(db.clone()),
-            None => Err(TursoError::Misuse("database must be opened".to_string())),
+            None => Err(ZefirDBError::Misuse("database must be opened".to_string())),
         }
     }
 
-    /// method to get [turso_core::IO] instance which can be useful for code which integrates with sdk-kit
-    pub fn io(&self) -> Result<Arc<dyn turso_core::IO>, TursoError> {
+    /// method to get [zefirdb_core::IO] instance which can be useful for code which integrates with sdk-kit
+    pub fn io(&self) -> Result<Arc<dyn zefirdb_core::IO>, ZefirDBError> {
         let io = self.io.lock().unwrap();
         match &*io {
             Some(io) => Ok(io.clone()),
-            None => Err(TursoError::Misuse("io must be opened".to_string())),
+            None => Err(ZefirDBError::Misuse("io must be opened".to_string())),
         }
     }
 
     /// create database holder struct but do not initialize it yet
     /// this can be useful for some environments, where IO operations must be executed in certain fashion (and open do IO under the hood)
-    pub fn new(config: TursoDatabaseConfig) -> Arc<Self> {
+    pub fn new(config: ZefirDatabaseConfig) -> Arc<Self> {
         Arc::new(Self {
             config,
             db: Arc::new(Mutex::new(None)),
-            open_state: Mutex::new(TursoDatabaseOpenState::new()),
+            open_state: Mutex::new(ZefirDatabaseOpenState::new()),
             io: Mutex::new(None),
         })
     }
 
     /// Get the config IO or open a new vfs IO from the config
-    fn open_vfs_io(&self) -> Result<Arc<dyn turso_core::IO>, TursoError> {
-        let io: Arc<dyn turso_core::IO + 'static> = if let Some(io) = &self.config.io {
+    fn open_vfs_io(&self) -> Result<Arc<dyn zefirdb_core::IO>, ZefirDBError> {
+        let io: Arc<dyn zefirdb_core::IO + 'static> = if let Some(io) = &self.config.io {
             io.clone()
         } else {
             match self.config.vfs {
-                IoBackend::Memory => Arc::new(turso_core::MemoryIO::new()),
+                IoBackend::Memory => Arc::new(zefirdb_core::MemoryIO::new()),
                 IoBackend::Syscall => {
                     #[cfg(all(target_family = "unix", not(miri)))]
                     {
-                        Arc::new(turso_core::UnixIO::new().map_err(|e| {
-                            TursoError::Error(format!(
+                        Arc::new(zefirdb_core::UnixIO::new().map_err(|e| {
+                            ZefirDBError::Error(format!(
                                 "unable to create generic syscall backend: {e}"
                             ))
                         })?)
                     }
                     #[cfg(any(not(target_family = "unix"), miri))]
                     {
-                        Arc::new(turso_core::PlatformIO::new().map_err(|e| {
-                            TursoError::Error(format!(
+                        Arc::new(zefirdb_core::PlatformIO::new().map_err(|e| {
+                            ZefirDBError::Error(format!(
                                 "unable to create generic syscall backend: {e}"
                             ))
                         })?)
@@ -945,30 +951,30 @@ impl TursoDatabase {
                 }
                 #[cfg(all(target_os = "linux", not(miri)))]
                 IoBackend::IoUring => Arc::new(
-                    turso_core::UringIO::new().map_err(|e| TursoError::Error(e.to_string()))?,
+                    zefirdb_core::UringIO::new().map_err(|e| ZefirDBError::Error(e.to_string()))?,
                 ),
                 #[cfg(all(target_os = "windows", not(miri)))]
-                IoBackend::IOCP => Arc::new(turso_core::WindowsIOCP::new().map_err(|e| {
-                    TursoError::Error(format!("unable to create win_iocp backend: {e}"))
+                IoBackend::IOCP => Arc::new(zefirdb_core::WindowsIOCP::new().map_err(|e| {
+                    ZefirDBError::Error(format!("unable to create win_iocp backend: {e}"))
                 })?),
                 #[cfg(any(not(target_os = "linux"), miri))]
                 IoBackend::IoUring => {
-                    return Err(TursoError::Error(
+                    return Err(ZefirDBError::Error(
                         "io_uring is only available on Linux targets".to_string(),
                     ));
                 }
                 #[cfg(any(not(target_os = "windows"), miri))]
                 IoBackend::IOCP => {
-                    return Err(TursoError::Error(
+                    return Err(ZefirDBError::Error(
                         "win_iocp is only available on Windows targets".to_string(),
                     ));
                 }
                 IoBackend::Other(ref vfs) => {
-                    Database::io_for_vfs(vfs).map_err(|e| TursoError::Error(format!("{e}")))?
+                    Database::io_for_vfs(vfs).map_err(|e| ZefirDBError::Error(format!("{e}")))?
                 }
                 IoBackend::Default => match self.config.path.as_str() {
-                    ":memory:" => Arc::new(turso_core::MemoryIO::new()),
-                    _ => Arc::new(turso_core::PlatformIO::new()?),
+                    ":memory:" => Arc::new(zefirdb_core::MemoryIO::new()),
+                    _ => Arc::new(zefirdb_core::PlatformIO::new()?),
                 },
             }
         };
@@ -978,20 +984,20 @@ impl TursoDatabase {
     /// Async version of database opening that returns IOResult.
     /// Caller must drive the IO loop and pass state between calls.
     /// This is useful for environments where IO operations must be executed in a specific fashion.
-    pub fn open(&self) -> Result<IOResult<()>, TursoError> {
+    pub fn open(&self) -> Result<IOResult<()>, ZefirDBError> {
         loop {
             let mut state = self.open_state.lock().unwrap();
             match state.phase {
-                TursoDatabaseOpenPhase::Init => {
+                ZefirDatabaseOpenPhase::Init => {
                     let inner_db = self.db.lock().unwrap();
                     if inner_db.is_some() {
-                        return Err(TursoError::Misuse(
+                        return Err(ZefirDBError::Misuse(
                             "database must be opened only once".to_string(),
                         ));
                     }
                     // keep lock for the whole method since open_async must be called only once and never will be called concurrently
 
-                    let io: Arc<dyn turso_core::IO> = self.open_vfs_io()?;
+                    let io: Arc<dyn zefirdb_core::IO> = self.open_vfs_io()?;
 
                     // Store the IO so that it can be retrieved with `io()` call even if the database is still opening
                     *self.io.lock().unwrap() = Some(io.clone());
@@ -1003,12 +1009,12 @@ impl TursoDatabase {
                     let opts = self.config.database_opts();
 
                     if self.config.encryption.is_some() && !opts.enable_encryption {
-                        return Err(TursoError::Error(
+                        return Err(ZefirDBError::Error(
                             "encryption is experimental and must be explicitly enabled through experimental features list".to_string(),
                         ));
                     }
                     if self.config.encryption.is_some() && self.config.page_codec.is_some() {
-                        return Err(TursoError::Misuse(
+                        return Err(ZefirDBError::Misuse(
                             "built-in encryption cannot be combined with an external page codec"
                                 .to_string(),
                         ));
@@ -1035,10 +1041,10 @@ impl TursoDatabase {
                     state.db_file = Some(db_file);
                     state.opts = Some(opts);
                     state.open_flags = open_flags;
-                    state.phase = TursoDatabaseOpenPhase::Opening;
+                    state.phase = ZefirDatabaseOpenPhase::Opening;
                 }
 
-                TursoDatabaseOpenPhase::Opening => {
+                ZefirDatabaseOpenPhase::Opening => {
                     let io = state
                         .io
                         .as_ref()
@@ -1071,7 +1077,7 @@ impl TursoDatabase {
                             let mut inner_db = self.db.lock().unwrap();
                             *inner_db = Some(db);
                             state.open_db_state = None;
-                            state.phase = TursoDatabaseOpenPhase::Done;
+                            state.phase = ZefirDatabaseOpenPhase::Done;
                             return Ok(IOResult::Done(()));
                         }
                         IOResult::IO(io_completion) => {
@@ -1084,7 +1090,7 @@ impl TursoDatabase {
                     }
                 }
 
-                TursoDatabaseOpenPhase::Done => {
+                ZefirDatabaseOpenPhase::Done => {
                     return Ok(IOResult::Done(()));
                 }
             }
@@ -1093,10 +1099,10 @@ impl TursoDatabase {
 
     /// creates database connection
     /// database must be already opened with [Self::open] method
-    pub fn connect(&self) -> Result<Arc<TursoConnection>, TursoError> {
+    pub fn connect(&self) -> Result<Arc<ZefirConnection>, ZefirDBError> {
         let inner_db = self.db.lock().unwrap();
         let Some(db) = inner_db.as_ref() else {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "database must be opened first".to_string(),
             ));
         };
@@ -1118,54 +1124,54 @@ impl TursoDatabase {
             )?
         };
 
-        Ok(TursoConnection::new(&self.config, connection))
+        Ok(ZefirConnection::new(&self.config, connection))
     }
 
-    /// helper method to get C raw container with TursoDatabase instance
+    /// helper method to get C raw container with ZefirDatabase instance
     /// this method is used in the capi wrappers
-    pub fn to_capi(self: Arc<Self>) -> *mut capi::c::turso_database_t {
-        Arc::into_raw(self) as *mut capi::c::turso_database_t
+    pub fn to_capi(self: Arc<Self>) -> *mut capi::c::zefirdb_database_t {
+        Arc::into_raw(self) as *mut capi::c::zefirdb_database_t
     }
 
-    /// helper method to restore TursoDatabase ref from C raw container
+    /// helper method to restore ZefirDatabase ref from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
     pub unsafe fn ref_from_capi<'a>(
-        value: *const capi::c::turso_database_t,
-    ) -> Result<&'a Self, TursoError> {
+        value: *const capi::c::zefirdb_database_t,
+    ) -> Result<&'a Self, ZefirDBError> {
         if value.is_null() {
-            Err(TursoError::Misuse("got null pointer".to_string()))
+            Err(ZefirDBError::Misuse("got null pointer".to_string()))
         } else {
             Ok(&*(value as *const Self))
         }
     }
 
-    /// helper method to restore TursoDatabase instance from C raw container
+    /// helper method to restore ZefirDatabase instance from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
-    pub unsafe fn arc_from_capi(value: *const capi::c::turso_database_t) -> Arc<Self> {
+    pub unsafe fn arc_from_capi(value: *const capi::c::zefirdb_database_t) -> Arc<Self> {
         Arc::from_raw(value as *const Self)
     }
 }
 
 struct CachedStatement {
-    program: Arc<turso_core::PreparedProgram>,
+    program: Arc<zefirdb_core::PreparedProgram>,
     query_mode: QueryMode,
 }
 
 #[derive(Clone)]
-pub struct TursoConnection {
+pub struct ZefirConnection {
     async_io: bool,
     connection: Arc<Connection>,
     sync_busy: Option<Arc<SyncBusyGate>>,
     shared: Arc<ConnectionShared>,
 }
 
-/// The state that a [TursoConnection] shares with its clones and its
+/// The state that a [ZefirConnection] shares with its clones and its
 /// statements. One `Arc` holds all of it, so that a new connection makes one
 /// allocation for it and a statement keeps one reference to it.
 struct ConnectionShared {
@@ -1181,13 +1187,13 @@ struct ConnectionShared {
     next_stmt_id: AtomicUsize,
 }
 
-impl TursoConnection {
-    pub fn new(config: &TursoDatabaseConfig, connection: Arc<Connection>) -> Arc<Self> {
+impl ZefirConnection {
+    pub fn new(config: &ZefirDatabaseConfig, connection: Arc<Connection>) -> Arc<Self> {
         Self::new_with_sync_busy(config, connection, None)
     }
 
     pub fn new_with_sync_busy(
-        config: &TursoDatabaseConfig,
+        config: &ZefirDatabaseConfig,
         connection: Arc<Connection>,
         sync_busy: Option<Arc<SyncBusyGate>>,
     ) -> Arc<Self> {
@@ -1208,7 +1214,7 @@ impl TursoConnection {
         sync_operation_active(self.sync_busy.as_ref(), &self.connection)
     }
 
-    fn map_sync_transient_error(&self, error: LimboError) -> TursoError {
+    fn map_sync_transient_error(&self, error: ZefirError) -> ZefirDBError {
         map_sync_transient_error(self.sync_busy.as_ref(), error)
     }
     /// Set busy timeout for the connection
@@ -1247,13 +1253,13 @@ impl TursoConnection {
     pub fn last_insert_rowid(&self) -> i64 {
         self.connection.last_insert_rowid()
     }
-    /// See `turso_core::Connection::materialized_view_chosen_value_collations`.
+    /// See `zefirdb_core::Connection::materialized_view_chosen_value_collations`.
     /// For test oracles only.
     #[cfg(feature = "test_helper")]
     pub fn materialized_view_chosen_value_collations(
         &self,
         view_name: &str,
-    ) -> Result<Vec<Option<String>>, TursoError> {
+    ) -> Result<Vec<Option<String>>, ZefirDBError> {
         Ok(self
             .connection
             .materialized_view_chosen_value_collations(view_name)?)
@@ -1269,13 +1275,13 @@ impl TursoConnection {
         callback: ScalarFunction,
         context_destructor: Option<ContextDestructor>,
         value_destructor: Option<ValueDestructor>,
-    ) -> Result<(), TursoError> {
+    ) -> Result<(), ZefirDBError> {
         let name = CString::new(name).map_err(|err| {
-            TursoError::Misuse(format!(
+            ZefirDBError::Misuse(format!(
                 "external scalar function name contains interior NUL: {err}"
             ))
         })?;
-        let api = unsafe { self.connection._build_turso_ext() };
+        let api = unsafe { self.connection._build_zefirdb_ext() };
         let result = unsafe {
             (api.register_scalar_function)(
                 api.ctx,
@@ -1304,13 +1310,13 @@ impl TursoConnection {
         context_destructor: Option<ContextDestructor>,
         aggregate_destructor: Option<ContextDestructor>,
         value_destructor: Option<ValueDestructor>,
-    ) -> Result<(), TursoError> {
+    ) -> Result<(), ZefirDBError> {
         let name = CString::new(name).map_err(|err| {
-            TursoError::Misuse(format!(
+            ZefirDBError::Misuse(format!(
                 "external aggregate function name contains interior NUL: {err}"
             ))
         })?;
-        let api = unsafe { self.connection._build_turso_ext() };
+        let api = unsafe { self.connection._build_zefirdb_ext() };
         let result = unsafe {
             (api.register_aggregate_function)(
                 api.ctx,
@@ -1329,13 +1335,13 @@ impl TursoConnection {
         result_code_to_result(result, "register external aggregate function")
     }
 
-    pub fn unregister_external_function(&self, name: &str) -> Result<(), TursoError> {
+    pub fn unregister_external_function(&self, name: &str) -> Result<(), ZefirDBError> {
         let name = CString::new(name).map_err(|err| {
-            TursoError::Misuse(format!(
+            ZefirDBError::Misuse(format!(
                 "external function name contains interior NUL: {err}"
             ))
         })?;
-        let api = unsafe { self.connection._build_turso_ext() };
+        let api = unsafe { self.connection._build_zefirdb_ext() };
         let result = unsafe { (api.unregister_function)(api.ctx, name.as_ptr()) };
         unsafe { self.connection._free_extension_ctx(api) };
         result_code_to_result(result, "unregister external function")
@@ -1345,7 +1351,7 @@ impl TursoConnection {
         &self,
         name: String,
         context: usize,
-        callback: turso_core::ContextCollationFunction,
+        callback: zefirdb_core::ContextCollationFunction,
         context_destructor: Option<ContextDestructor>,
     ) {
         self.connection
@@ -1361,14 +1367,17 @@ impl TursoConnection {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub fn load_extension(&self, path: &str) -> Result<(), TursoError> {
-        turso_core::resolve_ext_path(path)
+    pub fn load_extension(&self, path: &str) -> Result<(), ZefirDBError> {
+        zefirdb_core::resolve_ext_path(path)
             .and_then(|path| self.connection.load_extension(path))
-            .map_err(TursoError::from)
+            .map_err(ZefirDBError::from)
     }
 
     /// prepares single SQL statement
-    pub fn prepare_single(&self, sql: impl AsRef<str>) -> Result<Box<TursoStatement>, TursoError> {
+    pub fn prepare_single(
+        &self,
+        sql: impl AsRef<str>,
+    ) -> Result<Box<ZefirStatement>, ZefirDBError> {
         if self.sync_operation_active() {
             return Err(sync_busy_error());
         }
@@ -1380,7 +1389,10 @@ impl TursoConnection {
     }
 
     /// Prepare a statement from the provided SQL string and cache it for future use.
-    pub fn prepare_cached(&self, sql: impl AsRef<str>) -> Result<Box<TursoStatement>, TursoError> {
+    pub fn prepare_cached(
+        &self,
+        sql: impl AsRef<str>,
+    ) -> Result<Box<ZefirStatement>, ZefirDBError> {
         if self.sync_operation_active() {
             return Err(sync_busy_error());
         }
@@ -1389,7 +1401,7 @@ impl TursoConnection {
         // Check if we have a cached version
         if let Some(cached) = self.shared.cached_statements.lock().unwrap().get(sql_str) {
             if cached.program.is_compatible_with(&self.connection) {
-                let program = turso_core::Program::from_prepared(cached.program.clone());
+                let program = zefirdb_core::Program::from_prepared(cached.program.clone());
                 let statement = Statement::new(
                     program,
                     self.connection.clone(),
@@ -1426,7 +1438,7 @@ impl TursoConnection {
     pub fn prepare_first(
         &self,
         sql: impl AsRef<str>,
-    ) -> Result<Option<(Box<TursoStatement>, usize)>, TursoError> {
+    ) -> Result<Option<(Box<ZefirStatement>, usize)>, ZefirDBError> {
         if self.sync_operation_active() {
             return Err(sync_busy_error());
         }
@@ -1442,7 +1454,7 @@ impl TursoConnection {
 
     /// close the connection preventing any further operations executed over it
     /// SAFETY: caller must guarantee that no ongoing operations are running over connection before calling close(...) method
-    pub fn close(&self) -> Result<(), TursoError> {
+    pub fn close(&self) -> Result<(), ZefirDBError> {
         // Finalize all outstanding statements to release their Arc chain:
         // Statement → Program → Arc<Connection> → Arc<Database>.
         // Without this, un-finalized statements keep the Database alive in
@@ -1450,7 +1462,7 @@ impl TursoConnection {
         let mut stmts = self.shared.stmts.lock().unwrap();
         for (_id, weak) in stmts.drain() {
             if let Some(handle) = weak.upgrade() {
-                // Setting to None drops the turso_core::Statement,
+                // Setting to None drops the zefirdb_core::Statement,
                 // releasing Arc<Connection> → Arc<Database>.
                 *handle.lock().unwrap() = None;
             }
@@ -1460,7 +1472,7 @@ impl TursoConnection {
     }
 
     /// low-level method used only by the Rust SDK
-    pub fn cacheflush(&self) -> Result<(), TursoError> {
+    pub fn cacheflush(&self) -> Result<(), ZefirDBError> {
         let completions = self.connection.cacheflush()?;
         let pager = self.connection.get_pager();
         for c in completions {
@@ -1469,40 +1481,40 @@ impl TursoConnection {
         Ok(())
     }
 
-    /// helper method to get C raw container to the TursoConnection instance
+    /// helper method to get C raw container to the ZefirConnection instance
     /// this method is used in the capi wrappers
-    pub fn to_capi(self: Arc<Self>) -> *mut capi::c::turso_connection_t {
-        Arc::into_raw(self) as *mut capi::c::turso_connection_t
+    pub fn to_capi(self: Arc<Self>) -> *mut capi::c::zefirdb_connection_t {
+        Arc::into_raw(self) as *mut capi::c::zefirdb_connection_t
     }
 
-    /// helper method to restore TursoConnection ref from C raw container
+    /// helper method to restore ZefirConnection ref from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
     pub unsafe fn ref_from_capi<'a>(
-        value: *const capi::c::turso_connection_t,
-    ) -> Result<&'a Self, TursoError> {
+        value: *const capi::c::zefirdb_connection_t,
+    ) -> Result<&'a Self, ZefirDBError> {
         if value.is_null() {
-            Err(TursoError::Misuse("got null pointer".to_string()))
+            Err(ZefirDBError::Misuse("got null pointer".to_string()))
         } else {
             Ok(&*(value as *const Self))
         }
     }
 
-    /// helper method to restore TursoConnection instance from C raw container
+    /// helper method to restore ZefirConnection instance from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
-    pub unsafe fn arc_from_capi(value: *const capi::c::turso_connection_t) -> Arc<Self> {
+    pub unsafe fn arc_from_capi(value: *const capi::c::zefirdb_connection_t) -> Arc<Self> {
         Arc::from_raw(value as *const Self)
     }
 
     /// Wrap a prepared statement of this connection and register its handle.
     /// The statement removes itself from the registry on drop via its
     /// `stmt_id` and its reference to the shared state of the connection.
-    fn new_statement(&self, statement: Statement) -> Box<TursoStatement> {
+    fn new_statement(&self, statement: Statement) -> Box<ZefirStatement> {
         let handle: StatementHandle = Arc::new(Mutex::new(Some(statement)));
         let stmt_id = self.shared.next_stmt_id.fetch_add(1, Ordering::Relaxed);
         self.shared
@@ -1510,7 +1522,7 @@ impl TursoConnection {
             .lock()
             .unwrap()
             .insert(stmt_id, Arc::downgrade(&handle));
-        Box::new(TursoStatement {
+        Box::new(ZefirStatement {
             async_io: self.async_io,
             sync_busy: self.sync_busy.clone(),
             handle,
@@ -1520,7 +1532,7 @@ impl TursoConnection {
     }
 }
 
-/// Shared ownership of a `turso_core::Statement` that can be explicitly finalized.
+/// Shared ownership of a `zefirdb_core::Statement` that can be explicitly finalized.
 /// When the inner `Option` is set to `None`, the statement is considered finalized
 /// and all operations on it will return errors / defaults.
 type StatementHandle = Arc<Mutex<Option<Statement>>>;
@@ -1528,14 +1540,14 @@ type StatementHandle = Arc<Mutex<Option<Statement>>>;
 const FINALIZED_ERR: &str = "statement has been finalized";
 
 /// Advance one step of a statement's execution.
-/// Factored out of `TursoStatement` so it can be called while holding
+/// Factored out of `ZefirStatement` so it can be called while holding
 /// the `StatementHandle` lock without re-entrancy issues.
 fn step_inner(
     stmt: &mut Statement,
     async_io: bool,
     waker: Option<&Waker>,
     sync_busy: Option<&Arc<SyncBusyGate>>,
-) -> Result<TursoStatusCode, TursoError> {
+) -> Result<ZefirStatusCode, ZefirDBError> {
     loop {
         let result = if let Some(waker) = waker {
             stmt.step_with_waker(waker)
@@ -1544,13 +1556,13 @@ fn step_inner(
         };
         let result = result.map_err(|error| map_sync_transient_error(sync_busy, error))?;
         return match result {
-            StepResult::Done => Ok(TursoStatusCode::Done),
-            StepResult::Row => Ok(TursoStatusCode::Row),
-            StepResult::Busy => Err(TursoError::Busy("database is locked".to_string())),
-            StepResult::Interrupt => Err(TursoError::Interrupt("interrupted".to_string())),
+            StepResult::Done => Ok(ZefirStatusCode::Done),
+            StepResult::Row => Ok(ZefirStatusCode::Row),
+            StepResult::Busy => Err(ZefirDBError::Busy("database is locked".to_string())),
+            StepResult::Interrupt => Err(ZefirDBError::Interrupt("interrupted".to_string())),
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => {
                 if async_io {
-                    Ok(TursoStatusCode::Io)
+                    Ok(ZefirStatusCode::Io)
                 } else {
                     stmt._io()
                         .step()
@@ -1562,7 +1574,7 @@ fn step_inner(
     }
 }
 
-pub struct TursoStatement {
+pub struct ZefirStatement {
     async_io: bool,
     sync_busy: Option<Arc<SyncBusyGate>>,
     pub(crate) handle: StatementHandle,
@@ -1570,7 +1582,7 @@ pub struct TursoStatement {
     shared: Arc<ConnectionShared>,
 }
 
-impl Drop for TursoStatement {
+impl Drop for ZefirStatement {
     fn drop(&mut self) {
         self.shared.stmts.lock().unwrap().remove(&self.stmt_id);
         let statement = self.handle.lock().unwrap().take();
@@ -1581,12 +1593,12 @@ impl Drop for TursoStatement {
 }
 
 #[derive(Debug, Clone)]
-pub struct TursoExecutionResult {
-    pub status: TursoStatusCode,
+pub struct ZefirExecutionResult {
+    pub status: ZefirStatusCode,
     pub rows_changed: u64,
 }
 
-impl TursoStatement {
+impl ZefirStatement {
     /// return amount of row modifications (insert/delete operations) made by the most recent executed statement
     pub fn n_change(&self) -> i64 {
         let handle = self.handle.lock().unwrap();
@@ -1616,19 +1628,19 @@ impl TursoStatement {
     pub fn bind_positional(
         &mut self,
         index: usize,
-        value: turso_core::Value,
-    ) -> Result<(), TursoError> {
+        value: zefirdb_core::Value,
+    ) -> Result<(), ZefirDBError> {
         let mut handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_mut()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         let Ok(index) = index.try_into() else {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "bind index must be non-zero".to_string(),
             ));
         };
         if !stmt.parameters().has_slot(index) {
-            return Err(TursoError::Misuse(format!(
+            return Err(ZefirDBError::Misuse(format!(
                 "bind index {index} is out of bounds"
             )));
         }
@@ -1638,11 +1650,11 @@ impl TursoStatement {
     /// named parameter position.
     ///
     /// The name must include the SQL placeholder prefix, e.g. `:name`, `@name`, `$name`, or `?1`.
-    pub fn named_position(&mut self, name: impl AsRef<str>) -> Result<usize, TursoError> {
+    pub fn named_position(&mut self, name: impl AsRef<str>) -> Result<usize, ZefirDBError> {
         let handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_ref()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         let name = name.as_ref();
         if let Some(index) = stmt.parameter_index(name) {
             return Ok(index.into());
@@ -1660,22 +1672,22 @@ impl TursoStatement {
             }
         }
 
-        Err(TursoError::Error(format!(
+        Err(ZefirDBError::Error(format!(
             "named parameter {name} not found"
         )))
     }
     /// make one execution step of the statement
-    /// method returns [TursoStatusCode::Done] if execution is finished
-    /// method returns [TursoStatusCode::Row] if execution generated a row
-    /// method returns [TursoStatusCode::Io] if async_io was set and execution needs IO in order to make progress
+    /// method returns [ZefirStatusCode::Done] if execution is finished
+    /// method returns [ZefirStatusCode::Row] if execution generated a row
+    /// method returns [ZefirStatusCode::Io] if async_io was set and execution needs IO in order to make progress
     #[inline]
-    pub fn step(&mut self, waker: Option<&Waker>) -> Result<TursoStatusCode, TursoError> {
+    pub fn step(&mut self, waker: Option<&Waker>) -> Result<ZefirStatusCode, ZefirDBError> {
         let shared = self.shared.clone();
         let _guard = shared.concurrent_guard.try_use()?;
         let mut handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_mut()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         if sync_operation_active(self.sync_busy.as_ref(), stmt.get_connection()) {
             return Err(sync_busy_error());
         }
@@ -1683,63 +1695,63 @@ impl TursoStatement {
     }
 
     /// execute statement to completion
-    /// method returns [TursoStatusCode::Done] if execution completed
-    /// method returns [TursoStatusCode::Io] if async_io was set and execution needs IO in order to make progress
-    pub fn execute(&mut self, waker: Option<&Waker>) -> Result<TursoExecutionResult, TursoError> {
+    /// method returns [ZefirStatusCode::Done] if execution completed
+    /// method returns [ZefirStatusCode::Io] if async_io was set and execution needs IO in order to make progress
+    pub fn execute(&mut self, waker: Option<&Waker>) -> Result<ZefirExecutionResult, ZefirDBError> {
         let shared = self.shared.clone();
         let _guard = shared.concurrent_guard.try_use()?;
         let mut handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_mut()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         if sync_operation_active(self.sync_busy.as_ref(), stmt.get_connection()) {
             return Err(sync_busy_error());
         }
 
         loop {
             let status = step_inner(stmt, self.async_io, waker, self.sync_busy.as_ref())?;
-            if status == TursoStatusCode::Row {
+            if status == ZefirStatusCode::Row {
                 continue;
-            } else if status == TursoStatusCode::Io {
-                return Ok(TursoExecutionResult {
+            } else if status == ZefirStatusCode::Io {
+                return Ok(ZefirExecutionResult {
                     status,
                     rows_changed: 0,
                 });
-            } else if status == TursoStatusCode::Done {
-                return Ok(TursoExecutionResult {
-                    status: TursoStatusCode::Done,
+            } else if status == ZefirStatusCode::Done {
+                return Ok(ZefirExecutionResult {
+                    status: ZefirStatusCode::Done,
                     rows_changed: stmt.n_change() as u64,
                 });
             }
-            return Err(TursoError::Error(format!(
+            return Err(ZefirDBError::Error(format!(
                 "internal error: unexpected status code: {status:?}",
             )));
         }
     }
     /// run iteration of the IO backend
-    pub fn run_io(&self) -> Result<(), TursoError> {
+    pub fn run_io(&self) -> Result<(), ZefirDBError> {
         let handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_ref()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         stmt._io().step()?;
         Ok(())
     }
     /// get row value as an owned Value
     #[inline]
-    pub fn row_value(&self, index: usize) -> Result<turso_core::Value, TursoError> {
+    pub fn row_value(&self, index: usize) -> Result<zefirdb_core::Value, ZefirDBError> {
         let handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_ref()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         if sync_operation_active(self.sync_busy.as_ref(), stmt.get_connection()) {
             return Err(sync_busy_error());
         }
         let Some(row) = stmt.row() else {
-            return Err(TursoError::Misuse("statement holds no row".to_string()));
+            return Err(ZefirDBError::Misuse("statement holds no row".to_string()));
         };
         if index >= row.len() {
-            return Err(TursoError::Misuse(
+            return Err(ZefirDBError::Misuse(
                 "attempt to access row value out of bounds".to_string(),
             ));
         }
@@ -1747,7 +1759,7 @@ impl TursoStatement {
             .get_value(index)
             .as_value_ref()
             .to_owned()
-            .map_err(LimboError::from)?)
+            .map_err(ZefirError::from)?)
     }
     /// returns true if the statement does not write to the database, like sqlite3_stmt_readonly
     pub fn is_readonly(&self) -> bool {
@@ -1766,13 +1778,15 @@ impl TursoStatement {
         }
     }
     /// returns column name
-    pub fn column_name(&self, index: usize) -> Result<String, TursoError> {
+    pub fn column_name(&self, index: usize) -> Result<String, ZefirDBError> {
         let handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_ref()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         if index >= stmt.num_columns() {
-            return Err(TursoError::Misuse("column index out of bounds".to_string()));
+            return Err(ZefirDBError::Misuse(
+                "column index out of bounds".to_string(),
+            ));
         }
         Ok(stmt.get_column_name(index).into_owned())
     }
@@ -1788,7 +1802,7 @@ impl TursoStatement {
 
     /// finalize statement execution
     /// this method must be called in the end of statement execution (either successfull or not)
-    pub fn finalize(&mut self, waker: Option<&Waker>) -> Result<TursoStatusCode, TursoError> {
+    pub fn finalize(&mut self, waker: Option<&Waker>) -> Result<ZefirStatusCode, ZefirDBError> {
         let shared = self.shared.clone();
         let _guard = shared.concurrent_guard.try_use()?;
         let mut handle = self.handle.lock().unwrap();
@@ -1799,56 +1813,56 @@ impl TursoStatement {
             // below rolls it back, as `sqlite3_finalize` would.
             while stmt.has_returned_row() && stmt.execution_state().is_running() {
                 let status = step_inner(stmt, self.async_io, waker, None)?;
-                if status == TursoStatusCode::Io {
+                if status == ZefirStatusCode::Io {
                     return Ok(status);
                 }
             }
         }
         // Drop the inner statement to release the Arc chain
         *handle = None;
-        Ok(TursoStatusCode::Done)
+        Ok(ZefirStatusCode::Done)
     }
     /// reset internal statement state and bindings
-    pub fn reset(&mut self) -> Result<(), TursoError> {
+    pub fn reset(&mut self) -> Result<(), ZefirDBError> {
         // Resetting a running statement can roll back the transaction of the connection.
         let shared = self.shared.clone();
         let _guard = shared.concurrent_guard.try_use()?;
         let mut handle = self.handle.lock().unwrap();
         let stmt = handle
             .as_mut()
-            .ok_or_else(|| TursoError::Misuse(FINALIZED_ERR.to_string()))?;
+            .ok_or_else(|| ZefirDBError::Misuse(FINALIZED_ERR.to_string()))?;
         stmt.reset()?;
         stmt.clear_bindings();
         Ok(())
     }
 
-    /// helper method to get C raw container to the TursoStatement instance
+    /// helper method to get C raw container to the ZefirStatement instance
     /// this method is used in the capi wrappers
-    pub fn to_capi(self: Box<Self>) -> *mut capi::c::turso_statement_t {
-        Box::into_raw(self) as *mut capi::c::turso_statement_t
+    pub fn to_capi(self: Box<Self>) -> *mut capi::c::zefirdb_statement_t {
+        Box::into_raw(self) as *mut capi::c::zefirdb_statement_t
     }
 
-    /// helper method to restore TursoStatement ref from C raw container
+    /// helper method to restore ZefirStatement ref from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
     pub unsafe fn ref_from_capi<'a>(
-        value: *const capi::c::turso_statement_t,
-    ) -> Result<&'a mut Self, TursoError> {
+        value: *const capi::c::zefirdb_statement_t,
+    ) -> Result<&'a mut Self, ZefirDBError> {
         if value.is_null() {
-            Err(TursoError::Misuse("got null pointer".to_string()))
+            Err(ZefirDBError::Misuse("got null pointer".to_string()))
         } else {
             Ok(&mut *(value as *mut Self))
         }
     }
 
-    /// helper method to restore TursoStatement instance from C raw container
+    /// helper method to restore ZefirStatement instance from C raw container
     /// this method is used in the capi wrappers
     ///
     /// # Safety
     /// value must be a pointer returned from [Self::to_capi] method
-    pub unsafe fn box_from_capi(value: *const capi::c::turso_statement_t) -> Box<Self> {
+    pub unsafe fn box_from_capi(value: *const capi::c::zefirdb_statement_t) -> Box<Self> {
         Box::from_raw(value as *mut Self)
     }
 }
@@ -1858,7 +1872,7 @@ mod tests {
     use super::{c, CApiPageCodec};
     use crate::{
         rsapi::{
-            OpenFlags, TursoDatabase, TursoDatabaseConfig, TursoError, TursoStatusCode,
+            OpenFlags, ZefirDBError, ZefirDatabase, ZefirDatabaseConfig, ZefirStatusCode,
             FINALIZED_ERR,
         },
         IoBackend,
@@ -1868,64 +1882,67 @@ mod tests {
         mem::MaybeUninit,
         sync::Arc,
     };
-    use turso_core::{
-        LimboError, PageCodec, PageCodecContext, PageCodecHeaderInfo, PageCodecId, Value,
+    use zefirdb_core::{
+        PageCodec, PageCodecContext, PageCodecHeaderInfo, PageCodecId, Value, ZefirError,
     };
 
     #[test]
     fn structured_constraint_errors_keep_sqlite_codes() {
         for kind in [
-            turso_core::ConstraintKind::PrimaryKey,
-            turso_core::ConstraintKind::Unique,
-            turso_core::ConstraintKind::ForeignKey,
-            turso_core::ConstraintKind::NotNull,
-            turso_core::ConstraintKind::Check,
-            turso_core::ConstraintKind::Trigger,
-            turso_core::ConstraintKind::Datatype,
-            turso_core::ConstraintKind::Other,
+            zefirdb_core::ConstraintKind::PrimaryKey,
+            zefirdb_core::ConstraintKind::Unique,
+            zefirdb_core::ConstraintKind::ForeignKey,
+            zefirdb_core::ConstraintKind::NotNull,
+            zefirdb_core::ConstraintKind::Check,
+            zefirdb_core::ConstraintKind::Trigger,
+            zefirdb_core::ConstraintKind::Datatype,
+            zefirdb_core::ConstraintKind::Other,
         ] {
-            let error = LimboError::ConstraintViolation(Box::new(
-                turso_core::ConstraintViolation::new(kind, "constraint message".to_string()),
+            let error = ZefirError::ConstraintViolation(Box::new(
+                zefirdb_core::ConstraintViolation::new(kind, "constraint message".to_string()),
             ));
-            let error = TursoError::from(error);
+            let error = ZefirDBError::from(error);
             assert!(
-                matches!(&error, TursoError::Constraint(message) if message == "constraint message"),
+                matches!(&error, ZefirDBError::Constraint(message) if message == "constraint message"),
                 "{kind:?}: {error:?}"
             );
             assert!(matches!(
                 error.to_capi_code(),
-                c::turso_status_code_t::TURSO_CONSTRAINT
+                c::zefirdb_status_code_t::ZEFIRDB_CONSTRAINT
             ));
         }
     }
 
     #[test]
     fn datatype_mismatch_has_its_own_status_code() {
-        let error = TursoError::from(LimboError::DatatypeMismatch);
+        let error = ZefirDBError::from(ZefirError::DatatypeMismatch);
         assert!(
-            matches!(&error, TursoError::Mismatch(message) if message == "datatype mismatch"),
+            matches!(&error, ZefirDBError::Mismatch(message) if message == "datatype mismatch"),
             "{error:?}"
         );
-        assert_eq!(error.to_capi_code(), c::turso_status_code_t::TURSO_MISMATCH);
+        assert_eq!(
+            error.to_capi_code(),
+            c::zefirdb_status_code_t::ZEFIRDB_MISMATCH
+        );
     }
 
     #[test]
     fn commit_dependency_abort_requires_transaction_retry() {
         for error in [
-            TursoError::from(LimboError::CommitDependencyAborted),
-            TursoError::from(Box::new(LimboError::CommitDependencyAborted)),
+            ZefirDBError::from(ZefirError::CommitDependencyAborted),
+            ZefirDBError::from(Box::new(ZefirError::CommitDependencyAborted)),
         ] {
-            assert!(matches!(error, TursoError::BusySnapshot(_)), "{error:?}");
+            assert!(matches!(error, ZefirDBError::BusySnapshot(_)), "{error:?}");
             assert!(matches!(
                 error.to_capi_code(),
-                c::turso_status_code_t::TURSO_BUSY_SNAPSHOT
+                c::zefirdb_status_code_t::ZEFIRDB_BUSY_SNAPSHOT
             ));
             assert!(error.to_string().contains("Commit dependency aborted"));
         }
     }
 
-    fn config_with_features(features: Option<&str>) -> TursoDatabaseConfig {
-        TursoDatabaseConfig {
+    fn config_with_features(features: Option<&str>) -> ZefirDatabaseConfig {
+        ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: features.map(str::to_string),
             async_io: false,
@@ -1943,7 +1960,7 @@ mod tests {
         unsafe extern "C" fn transform(
             _ctx: *mut c_void,
             _page_no: u32,
-            _location: c::turso_codec_location_t,
+            _location: c::zefirdb_codec_location_t,
             _input: *const u8,
             _input_len: usize,
             _output: *mut u8,
@@ -1953,7 +1970,7 @@ mod tests {
             0
         }
 
-        let mut codec = MaybeUninit::<c::turso_page_codec_v1_t>::uninit();
+        let mut codec = MaybeUninit::<c::zefirdb_page_codec_v1_t>::uninit();
         let codec = codec.as_mut_ptr();
         unsafe {
             std::ptr::addr_of_mut!((*codec).abi_version).write(1);
@@ -1991,7 +2008,7 @@ mod tests {
             }
 
             let mut hash1 = 0xcbf2_9ce4_8422_2325;
-            for byte in b"turso-sdk-xor-page-codec-v1" {
+            for byte in b"zefirdb-sdk-xor-page-codec-v1" {
                 hash1 = mix(hash1, *byte);
             }
             hash1 = mix(hash1, b'm');
@@ -2000,7 +2017,7 @@ mod tests {
             hash1 = mix(hash1, self.reserved_bytes);
 
             let mut hash2 = 0x9ae1_6a3b_2f90_404f;
-            for byte in b"turso-sdk-xor-page-codec-v1".iter().rev() {
+            for byte in b"zefirdb-sdk-xor-page-codec-v1".iter().rev() {
                 hash2 = mix(hash2, *byte);
             }
             hash2 = mix(hash2, b'r');
@@ -2023,9 +2040,9 @@ mod tests {
         fn bootstrap_page_info(
             &self,
             raw_page1_prefix: &[u8],
-        ) -> turso_core::Result<PageCodecHeaderInfo> {
+        ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
             if raw_page1_prefix.len() < 21 {
-                return Err(LimboError::NotADB);
+                return Err(ZefirError::NotADB);
             }
 
             let decoded_magic = raw_page1_prefix[..16]
@@ -2033,7 +2050,7 @@ mod tests {
                 .map(|byte| byte ^ self.mask)
                 .collect::<Vec<_>>();
             if decoded_magic.as_slice() != b"SQLite format 3\0" {
-                return Err(LimboError::NotADB);
+                return Err(ZefirError::NotADB);
             }
 
             let ps_raw = u16::from_be_bytes([
@@ -2056,7 +2073,7 @@ mod tests {
             _context: PageCodecContext,
             page: &[u8],
             output: &mut [u8],
-        ) -> turso_core::Result<()> {
+        ) -> zefirdb_core::Result<()> {
             self.transform(page, output);
             Ok(())
         }
@@ -2066,7 +2083,7 @@ mod tests {
             _context: PageCodecContext,
             page: &[u8],
             output: &mut [u8],
-        ) -> turso_core::Result<()> {
+        ) -> zefirdb_core::Result<()> {
             self.transform(page, output);
             Ok(())
         }
@@ -2094,8 +2111,8 @@ mod tests {
         assert_ne!(base, different_reserved_bytes);
     }
 
-    fn open_database_with_page_codec(path: &str, codec: Arc<dyn PageCodec>) -> Arc<TursoDatabase> {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+    fn open_database_with_page_codec(path: &str, codec: Arc<dyn PageCodec>) -> Arc<ZefirDatabase> {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: path.to_string(),
             experimental_features: None,
             async_io: false,
@@ -2116,7 +2133,7 @@ mod tests {
         // No features -> all defaults.
         assert_eq!(
             config_with_features(None).database_opts(),
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::DatabaseOpts::new()
         );
 
         // Each token toggles its corresponding flag.
@@ -2139,7 +2156,7 @@ mod tests {
         assert!(opts.enable_views);
         assert_eq!(
             config_with_features(Some("strict,generated_columns,unknown")).database_opts(),
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::DatabaseOpts::new()
         );
     }
 
@@ -2159,17 +2176,17 @@ mod tests {
             let mut stmt = conn
                 .prepare_single("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT)")
                 .unwrap();
-            assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+            assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
 
             let mut stmt = conn
                 .prepare_single("INSERT INTO test (id, value) VALUES (1, 'secret_data')")
                 .unwrap();
-            assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+            assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
 
             let mut stmt = conn
                 .prepare_single("PRAGMA wal_checkpoint(TRUNCATE)")
                 .unwrap();
-            assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+            assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
         }
 
         let raw_database = std::fs::read(db_path).unwrap();
@@ -2182,14 +2199,14 @@ mod tests {
             let mut stmt = conn
                 .prepare_single("SELECT value FROM test WHERE id = 1")
                 .unwrap();
-            assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+            assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
             assert_eq!(stmt.row_value(0).unwrap().to_text(), Some("secret_data"));
         }
     }
 
     #[test]
     pub fn page_codec_rejects_multiprocess_wal_through_sdk_open() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: Some("multiprocess_wal".to_string()),
             async_io: false,
@@ -2206,7 +2223,7 @@ mod tests {
 
         let error = db.open().unwrap_err();
         match error {
-            TursoError::Error(message) => assert_eq!(
+            ZefirDBError::Error(message) => assert_eq!(
                 message,
                 "external page codecs are not supported with experimental multiprocess WAL"
             ),
@@ -2220,7 +2237,7 @@ mod tests {
 
         let mut errors = Vec::new();
         for _ in 0..16 {
-            let db = TursoDatabase::new(TursoDatabaseConfig {
+            let db = ZefirDatabase::new(ZefirDatabaseConfig {
                 path: ":memory:".to_string(),
                 experimental_features: None,
                 async_io: false,
@@ -2276,14 +2293,14 @@ mod tests {
             "misuse errors should be very likely with the test setup: {errors:?}"
         );
         assert!(
-            errors.iter().all(|e| matches!(e, TursoError::Misuse(_))),
+            errors.iter().all(|e| matches!(e, ZefirDBError::Misuse(_))),
             "all errors must have Misuse code: {errors:?}"
         );
     }
 
     #[test]
     pub fn test_db_statements_share_connection_guard() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2310,10 +2327,10 @@ mod tests {
         for mut stmt in statements {
             // Another thread that uses the connection holds the guard during its call.
             let token = conn.shared.concurrent_guard.try_use().unwrap();
-            assert!(matches!(stmt.step(None), Err(TursoError::Misuse(_))));
-            assert!(matches!(stmt.execute(None), Err(TursoError::Misuse(_))));
-            assert!(matches!(stmt.reset(), Err(TursoError::Misuse(_))));
-            assert!(matches!(stmt.finalize(None), Err(TursoError::Misuse(_))));
+            assert!(matches!(stmt.step(None), Err(ZefirDBError::Misuse(_))));
+            assert!(matches!(stmt.execute(None), Err(ZefirDBError::Misuse(_))));
+            assert!(matches!(stmt.reset(), Err(ZefirDBError::Misuse(_))));
+            assert!(matches!(stmt.finalize(None), Err(ZefirDBError::Misuse(_))));
             drop(token);
             assert_eq!(stmt.execute(None).unwrap().rows_changed, 1);
             stmt.finalize(None).unwrap();
@@ -2322,7 +2339,7 @@ mod tests {
 
     #[test]
     pub fn test_db_statement_drop_defers_to_connection_guard() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2342,7 +2359,7 @@ mod tests {
         let mut stmt = conn
             .prepare_single("INSERT INTO t VALUES (1), (2) RETURNING x")
             .unwrap();
-        assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert!(conn.connection.is_in_write_tx());
 
         // Another thread that uses the connection holds the guard during its call. It can
@@ -2365,7 +2382,7 @@ mod tests {
 
     #[test]
     pub fn test_db_rsapi_use() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2382,12 +2399,12 @@ mod tests {
         let mut stmt = conn
             .prepare_single("SELECT * FROM generate_series(1, 10000)")
             .unwrap();
-        assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+        assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
     }
 
     #[test]
     pub fn test_named_position_requires_prefixed_name() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2419,7 +2436,7 @@ mod tests {
 
     #[test]
     pub fn test_bind_positional_rejects_out_of_bounds_index() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2439,12 +2456,12 @@ mod tests {
         stmt.bind_positional(1, Value::from_i64(42)).unwrap();
 
         let err = stmt.bind_positional(2, Value::from_i64(7)).unwrap_err();
-        assert!(matches!(err, TursoError::Misuse(_)));
+        assert!(matches!(err, ZefirDBError::Misuse(_)));
     }
 
     #[test]
     pub fn test_execute_update_with_prefixed_named_parameters() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2465,7 +2482,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut insert_stmt = conn
@@ -2473,7 +2490,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             insert_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut update_stmt = conn
@@ -2490,13 +2507,13 @@ mod tests {
             .unwrap();
 
         let update_result = update_stmt.execute(None).unwrap();
-        assert_eq!(update_result.status, TursoStatusCode::Done);
+        assert_eq!(update_result.status, ZefirStatusCode::Done);
         assert_eq!(update_result.rows_changed, 1);
     }
 
     #[test]
     pub fn test_execute_update_with_mixed_placeholders() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2517,7 +2534,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut insert_stmt = conn
@@ -2527,7 +2544,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             insert_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut update_stmt = conn
@@ -2551,13 +2568,13 @@ mod tests {
             .unwrap();
 
         let update_result = update_stmt.execute(None).unwrap();
-        assert_eq!(update_result.status, TursoStatusCode::Done);
+        assert_eq!(update_result.status, ZefirStatusCode::Done);
         assert_eq!(update_result.rows_changed, 1);
     }
 
     #[test]
     pub fn test_select_named_and_positional_mapping_stays_sql_order() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2577,7 +2594,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut stmt = conn
@@ -2591,7 +2608,7 @@ mod tests {
 
     #[test]
     pub fn test_named_and_indexed_alias_share_slot() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2615,14 +2632,14 @@ mod tests {
         assert!(stmt.named_position("?1").is_err());
 
         stmt.bind_positional(1, Value::from_i64(7)).unwrap();
-        assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert_eq!(stmt.row_value(0).unwrap().as_int(), Some(7));
         assert_eq!(stmt.row_value(1).unwrap().as_int(), Some(7));
     }
 
     #[test]
     pub fn test_sparse_positional_index_uses_declared_slot() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2643,13 +2660,13 @@ mod tests {
         stmt.bind_positional(1, Value::from_i64(1)).unwrap();
 
         stmt.bind_positional(3, Value::from_i64(9)).unwrap();
-        assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert_eq!(stmt.row_value(0).unwrap().as_int(), Some(9));
     }
 
     #[test]
     pub fn test_sparse_positional_index_count_matches_sqlite() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2671,13 +2688,13 @@ mod tests {
         assert_eq!(stmt.named_position("?3").unwrap(), 3);
 
         stmt.bind_positional(3, Value::from_i64(11)).unwrap();
-        assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert_eq!(stmt.row_value(0).unwrap().as_int(), Some(11));
     }
 
     #[test]
     pub fn test_insert_with_mixed_placeholders() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2697,7 +2714,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut insert_stmt = conn
@@ -2717,19 +2734,19 @@ mod tests {
             .unwrap();
 
         let insert_result = insert_stmt.execute(None).unwrap();
-        assert_eq!(insert_result.status, TursoStatusCode::Done);
+        assert_eq!(insert_result.status, ZefirStatusCode::Done);
         assert_eq!(insert_result.rows_changed, 1);
 
         let mut verify_stmt = conn
             .prepare_single("SELECT age FROM users WHERE name = 'alice'")
             .unwrap();
-        assert_eq!(verify_stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(verify_stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert_eq!(verify_stmt.row_value(0).unwrap().as_int(), Some(30));
     }
 
     #[test]
     pub fn test_delete_with_mixed_placeholders() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -2749,7 +2766,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             create_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut seed_stmt = conn
@@ -2757,7 +2774,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             seed_stmt.execute(None).unwrap().status,
-            TursoStatusCode::Done
+            ZefirStatusCode::Done
         );
 
         let mut delete_stmt = conn
@@ -2777,11 +2794,11 @@ mod tests {
             .unwrap();
 
         let delete_result = delete_stmt.execute(None).unwrap();
-        assert_eq!(delete_result.status, TursoStatusCode::Done);
+        assert_eq!(delete_result.status, ZefirStatusCode::Done);
         assert_eq!(delete_result.rows_changed, 1);
 
         let mut verify_stmt = conn.prepare_single("SELECT count(*) FROM users").unwrap();
-        assert_eq!(verify_stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(verify_stmt.step(None).unwrap(), ZefirStatusCode::Row);
         assert_eq!(verify_stmt.row_value(0).unwrap().as_int(), Some(1));
     }
 
@@ -2803,9 +2820,9 @@ mod tests {
             }
         }
 
-        fn assert_integer(value: turso_core::Value, expected: i64) {
+        fn assert_integer(value: zefirdb_core::Value, expected: i64) {
             match value {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => {
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => {
                     assert_eq!(i, expected)
                 }
                 _ => panic!("Expected integer {expected}, got {value:?}"),
@@ -2819,7 +2836,7 @@ mod tests {
 
             // 1. Create encrypted database and insert data
             {
-                let db = TursoDatabase::new(TursoDatabaseConfig {
+                let db = ZefirDatabase::new(ZefirDatabaseConfig {
                     path: db_path.to_string(),
                     experimental_features: Some("encryption".to_string()),
                     async_io: false,
@@ -2861,7 +2878,7 @@ mod tests {
 
             // 3. Reopen with correct key and verify data
             {
-                let db = TursoDatabase::new(TursoDatabaseConfig {
+                let db = ZefirDatabase::new(ZefirDatabaseConfig {
                     path: db_path.to_string(),
                     experimental_features: Some("encryption".to_string()),
                     async_io: false,
@@ -2879,14 +2896,14 @@ mod tests {
                 let mut stmt = conn
                     .prepare_single("SELECT id, value FROM test WHERE id = 1")
                     .unwrap();
-                assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+                assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
                 assert_integer(stmt.row_value(0).unwrap(), 1);
                 assert_eq!(stmt.row_value(1).unwrap().to_text(), Some("secret_data"));
             }
 
             // 4. Verify opening with wrong key fails
             {
-                let db = TursoDatabase::new(TursoDatabaseConfig {
+                let db = ZefirDatabase::new(ZefirDatabaseConfig {
                     path: db_path.to_string(),
                     experimental_features: Some("encryption".to_string()),
                     async_io: false,
@@ -2905,7 +2922,7 @@ mod tests {
 
             // 5. Verify opening without encryption fails
             {
-                let db = TursoDatabase::new(TursoDatabaseConfig {
+                let db = ZefirDatabase::new(ZefirDatabaseConfig {
                     path: db_path.to_string(),
                     experimental_features: Some("encryption".to_string()),
                     async_io: false,
@@ -2926,7 +2943,7 @@ mod tests {
         }
     }
 
-    /// Reproducer: stale DATABASE_MANAGER entry when old TursoDatabase/TursoConnection
+    /// Reproducer: stale DATABASE_MANAGER entry when old ZefirDatabase/ZefirConnection
     /// haven't been GC'd (dropped) before reopening at the same path.
     ///
     /// Steps (mirrors the React Native bug report):
@@ -2942,7 +2959,7 @@ mod tests {
         let path_b = tmp_dir.path().join("B.db");
 
         // 1. Open database A via SDK and create a table.
-        let db_a = TursoDatabase::new(TursoDatabaseConfig {
+        let db_a = ZefirDatabase::new(ZefirDatabaseConfig {
             path: path_a.to_str().unwrap().to_string(),
             experimental_features: None,
             async_io: false,
@@ -2959,7 +2976,7 @@ mod tests {
         let mut stmt = conn_a
             .prepare_single("CREATE TABLE cache(x INTEGER)")
             .unwrap();
-        assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+        assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
         drop(stmt);
 
         // Close the connection but do NOT drop conn_a or db_a — simulates
@@ -2981,7 +2998,7 @@ mod tests {
         // 3. Open a new database at the same path A.db.
         //    The old db_a and conn_a are still alive — this is the key difference
         //    from test_sdk_close_finalizes_leaked_statements which drops everything.
-        let db_a2 = TursoDatabase::new(TursoDatabaseConfig {
+        let db_a2 = ZefirDatabase::new(ZefirDatabaseConfig {
             path: path_a.to_str().unwrap().to_string(),
             experimental_features: None,
             async_io: false,
@@ -3002,7 +3019,7 @@ mod tests {
         let result = stmt2.execute(None);
         assert_eq!(
             result.unwrap().status,
-            TursoStatusCode::Done,
+            ZefirStatusCode::Done,
             "CREATE TABLE cache on a fresh A.db should succeed — \
              stale DATABASE_MANAGER entry returned the old Database"
         );
@@ -3017,7 +3034,7 @@ mod tests {
     /// database alive in DATABASE_MANAGER after a file rename.
     #[test]
     pub fn test_close_finalizes_outstanding_statements() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -3035,7 +3052,7 @@ mod tests {
 
         // Create a statement but do NOT finalize or drop it
         let mut stmt = conn.prepare_single("SELECT 1").unwrap();
-        assert_eq!(stmt.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(stmt.step(None).unwrap(), ZefirStatusCode::Row);
 
         // close() should finalize the outstanding statement
         conn.close().unwrap();
@@ -3044,7 +3061,7 @@ mod tests {
         let result = stmt.step(None);
         assert!(result.is_err());
         match result.unwrap_err() {
-            TursoError::Misuse(msg) => assert_eq!(msg, FINALIZED_ERR),
+            ZefirDBError::Misuse(msg) => assert_eq!(msg, FINALIZED_ERR),
             other => panic!("expected Misuse error, got: {other:?}"),
         }
     }
@@ -3053,7 +3070,7 @@ mod tests {
     /// operations return "statement has been finalized".
     #[test]
     pub fn test_finalize_disposes_statement() {
-        let db = TursoDatabase::new(TursoDatabaseConfig {
+        let db = ZefirDatabase::new(ZefirDatabaseConfig {
             path: ":memory:".to_string(),
             experimental_features: None,
             async_io: false,
@@ -3071,7 +3088,7 @@ mod tests {
         let mut stmt = conn.prepare_single("SELECT 1").unwrap();
 
         // Finalize the statement
-        assert_eq!(stmt.finalize(None).unwrap(), TursoStatusCode::Done);
+        assert_eq!(stmt.finalize(None).unwrap(), ZefirStatusCode::Done);
 
         // All operations should now return "statement has been finalized"
         assert!(stmt.step(None).is_err());
@@ -3087,13 +3104,13 @@ mod tests {
     /// Opens a file database with two connections. The second one gives up on locks after 1ms.
     fn open_holder_and_writer() -> (
         tempfile::NamedTempFile,
-        Arc<super::TursoConnection>,
-        Arc<super::TursoConnection>,
+        Arc<super::ZefirConnection>,
+        Arc<super::ZefirConnection>,
     ) {
         let temp_file = tempfile::NamedTempFile::new().unwrap();
         let mut config = config_with_features(None);
         config.path = temp_file.path().to_str().unwrap().to_string();
-        let db = TursoDatabase::new(config);
+        let db = ZefirDatabase::new(config);
         let _ = db.open().unwrap();
         let holder = db.connect().unwrap();
         let writer = db.connect().unwrap();
@@ -3101,14 +3118,14 @@ mod tests {
         (temp_file, holder, writer)
     }
 
-    fn execute_sql(conn: &Arc<super::TursoConnection>, sql: &str) {
+    fn execute_sql(conn: &Arc<super::ZefirConnection>, sql: &str) {
         let mut stmt = conn.prepare_single(sql).unwrap();
-        assert_eq!(stmt.execute(None).unwrap().status, TursoStatusCode::Done);
+        assert_eq!(stmt.execute(None).unwrap().status, ZefirStatusCode::Done);
     }
 
-    fn count_rows(conn: &Arc<super::TursoConnection>) -> Value {
+    fn count_rows(conn: &Arc<super::ZefirConnection>) -> Value {
         let mut count = conn.prepare_single("SELECT count(*) FROM t").unwrap();
-        assert_eq!(count.step(None).unwrap(), TursoStatusCode::Row);
+        assert_eq!(count.step(None).unwrap(), ZefirStatusCode::Row);
         count.row_value(0).unwrap()
     }
 
@@ -3123,7 +3140,7 @@ mod tests {
             let mut stmt = writer.prepare_single(sql).unwrap();
             let result = stmt.execute(None);
             assert!(
-                matches!(result, Err(TursoError::Busy(_))),
+                matches!(result, Err(ZefirDBError::Busy(_))),
                 "{sql}: {result:?}"
             );
             failed.push(stmt);
@@ -3131,7 +3148,7 @@ mod tests {
 
         execute_sql(&holder, "ROLLBACK");
         for mut stmt in failed {
-            assert_eq!(stmt.finalize(None).unwrap(), TursoStatusCode::Done);
+            assert_eq!(stmt.finalize(None).unwrap(), ZefirStatusCode::Done);
         }
 
         assert!(
@@ -3153,8 +3170,8 @@ mod tests {
         let mut insert = writer
             .prepare_single("INSERT INTO t VALUES (1), (2), (3) RETURNING x")
             .unwrap();
-        assert_eq!(insert.step(None).unwrap(), TursoStatusCode::Row);
-        assert_eq!(insert.finalize(None).unwrap(), TursoStatusCode::Done);
+        assert_eq!(insert.step(None).unwrap(), ZefirStatusCode::Row);
+        assert_eq!(insert.finalize(None).unwrap(), ZefirStatusCode::Done);
 
         assert_eq!(count_rows(&holder), Value::from_i64(3));
         assert!(writer.get_auto_commit());
@@ -3168,12 +3185,12 @@ mod tests {
         execute_sql(&holder, "CREATE TABLE t(x INTEGER)");
         let gate = Arc::new(super::SyncBusyGate::default());
         let config = config_with_features(None);
-        let holder = super::TursoConnection::new_with_sync_busy(
+        let holder = super::ZefirConnection::new_with_sync_busy(
             &config,
             holder.connection.clone(),
             Some(gate.clone()),
         );
-        let other = super::TursoConnection::new_with_sync_busy(
+        let other = super::ZefirConnection::new_with_sync_busy(
             &config,
             other.connection.clone(),
             Some(gate.clone()),
@@ -3186,11 +3203,11 @@ mod tests {
             let _sync = super::SyncBusyGuard::new(gate.clone());
 
             let result = other.prepare_single("SELECT count(*) FROM t");
-            assert!(matches!(result, Err(TursoError::Busy(_))), "{end}");
+            assert!(matches!(result, Err(ZefirDBError::Busy(_))), "{end}");
 
             assert_eq!(
                 prepared_before_sync.execute(None).unwrap().status,
-                TursoStatusCode::Done
+                ZefirStatusCode::Done
             );
             execute_sql(&holder, "INSERT INTO t VALUES (2)");
             assert_eq!(
@@ -3201,7 +3218,7 @@ mod tests {
             execute_sql(&holder, end);
 
             let result = holder.prepare_single("SELECT count(*) FROM t");
-            assert!(matches!(result, Err(TursoError::Busy(_))), "{end}");
+            assert!(matches!(result, Err(ZefirDBError::Busy(_))), "{end}");
         }
         assert_eq!(count_rows(&other), Value::from_i64(2));
     }

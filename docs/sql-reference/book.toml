@@ -1,8 +1,8 @@
 [book]
-title = "Turso Reference"
-authors = ["Turso"]
+title = "ZefirDB Reference"
+authors = ["ZefirDB"]
 src = "src"
 
 [output.html]
 no-section-label = true
-git-repository-url = "https://github.com/tursodatabase/turso"
+git-repository-url = "https://github.com/ZefirDB/ZefirDB"

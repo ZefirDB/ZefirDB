@@ -4,13 +4,13 @@ set -e
 usage() {
     echo "Usage: $0 [warehouses] [connections] [warmup] [measure] [interval]"
     echo
-    echo "  Runs TPC-C benchmark against both turso and system sqlite3,"
+    echo "  Runs TPC-C benchmark against both zefirdb and system sqlite3,"
     echo "  then prints a comparison report."
     echo
     echo "  Defaults: 1 warehouse, 1 connection, 5s warmup, 30s measure, 1s interval"
     echo
-    echo "  Can run standalone (clones turso automatically) or inside the turso repo"
-    echo "  at e.g. perf/tpc-c/ (detects and uses the parent turso tree)."
+    echo "  Can run standalone (clones zefirdb automatically) or inside the zefirdb repo"
+    echo "  at e.g. perf/tpc-c/ (detects and uses the parent zefirdb tree)."
     exit 1
 }
 
@@ -28,41 +28,41 @@ cd "$SCRIPT_DIR"
 RESULTS_DIR="results"
 mkdir -p "$RESULTS_DIR"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-TURSO_LOG="$RESULTS_DIR/turso_${TIMESTAMP}.log"
+ZEFIRDB_LOG="$RESULTS_DIR/zefirdb_${TIMESTAMP}.log"
 SQLITE_LOG="$RESULTS_DIR/sqlite_${TIMESTAMP}.log"
 REPORT="$RESULTS_DIR/report_${TIMESTAMP}.txt"
 
-# ── Locate turso root ────────────────────────────────────────────────────────
-# Priority: 1) TURSO_ROOT env var  2) walk up to find turso repo  3) clone
+# ── Locate zefirdb root ────────────────────────────────────────────────────────
+# Priority: 1) ZEFIRDB_ROOT env var  2) walk up to find zefirdb repo  3) clone
 
-if [ -n "$TURSO_ROOT" ] && [ -f "$TURSO_ROOT/bindings/c/include/sqlite3.h" ]; then
-    echo "==> Using turso at $TURSO_ROOT (from environment)"
+if [ -n "$ZEFIRDB_ROOT" ] && [ -f "$ZEFIRDB_ROOT/bindings/c/include/sqlite3.h" ]; then
+    echo "==> Using zefirdb at $ZEFIRDB_ROOT (from environment)"
 else
-    TURSO_ROOT=""
+    ZEFIRDB_ROOT=""
     dir="$SCRIPT_DIR"
     while [ "$dir" != "/" ]; do
         dir="$(dirname "$dir")"
         if [ -f "$dir/bindings/c/include/sqlite3.h" ] && [ -f "$dir/Cargo.toml" ]; then
             if grep -q '"bindings/c"' "$dir/Cargo.toml" 2>/dev/null; then
-                TURSO_ROOT="$dir"
+                ZEFIRDB_ROOT="$dir"
                 break
             fi
         fi
     done
 
-    if [ -n "$TURSO_ROOT" ]; then
-        echo "==> Detected turso repo at $TURSO_ROOT"
+    if [ -n "$ZEFIRDB_ROOT" ]; then
+        echo "==> Detected zefirdb repo at $ZEFIRDB_ROOT"
     else
-        TURSO_ROOT="$SCRIPT_DIR/tmp-turso"
-        if [ ! -d "$TURSO_ROOT" ]; then
-            echo "==> Cloning turso into tmp-turso..."
-            git clone git@github.com:tursodatabase/turso.git "$TURSO_ROOT"
+        ZEFIRDB_ROOT="$SCRIPT_DIR/tmp-zefirdb"
+        if [ ! -d "$ZEFIRDB_ROOT" ]; then
+            echo "==> Cloning zefirdb into tmp-zefirdb..."
+            git clone git@github.com:ZefirDB/ZefirDB.git "$ZEFIRDB_ROOT"
         fi
-        echo "==> Using turso at $TURSO_ROOT"
+        echo "==> Using zefirdb at $ZEFIRDB_ROOT"
     fi
 fi
 
-MAKE="make -C src TURSO_ROOT=$TURSO_ROOT"
+MAKE="make -C src ZEFIRDB_ROOT=$ZEFIRDB_ROOT"
 
 create_db() {
     local dbfile="$1"
@@ -73,12 +73,12 @@ create_db() {
 
 # ── Build both sets of binaries ──────────────────────────────────────────────
 
-echo "==> Building turso sqlite3 library (release)..."
-(cd "$TURSO_ROOT" && cargo build -p turso_sqlite3 --release --quiet)
+echo "==> Building zefirdb sqlite3 library (release)..."
+(cd "$ZEFIRDB_ROOT" && cargo build -p zefirdb_sqlite3 --release --quiet)
 
-echo "==> Building tpcc (turso)..."
+echo "==> Building tpcc (zefirdb)..."
 $MAKE clean -s
-$MAKE -j all BACKEND=turso TURSO_PROFILE=release -s
+$MAKE -j all BACKEND=zefirdb ZEFIRDB_PROFILE=release -s
 
 echo "==> Building tpcc (sqlite)..."
 $MAKE clean -s
@@ -96,17 +96,17 @@ echo "==> Running benchmark (sqlite): ${WAREHOUSES}W / ${CONNECTIONS}C / ${WARMU
     -w "$WAREHOUSES" -c "$CONNECTIONS" -r "$WARMUP" -l "$MEASURE" -i "$INTERVAL" \
     2>&1 | tee "$SQLITE_LOG"
 
-# ── Run Turso benchmark ──────────────────────────────────────────────────────
+# ── Run ZefirDB benchmark ──────────────────────────────────────────────────────
 
 echo ""
-echo "==> Loading data (turso, ${WAREHOUSES} warehouse(s))..."
+echo "==> Loading data (zefirdb, ${WAREHOUSES} warehouse(s))..."
 create_db tpcc.db
 ./tpcc_load -w "$WAREHOUSES"
 
-echo "==> Running benchmark (turso): ${WAREHOUSES}W / ${CONNECTIONS}C / ${WARMUP}s warmup / ${MEASURE}s measure"
+echo "==> Running benchmark (zefirdb): ${WAREHOUSES}W / ${CONNECTIONS}C / ${WARMUP}s warmup / ${MEASURE}s measure"
 ./tpcc_start \
     -w "$WAREHOUSES" -c "$CONNECTIONS" -r "$WARMUP" -l "$MEASURE" -i "$INTERVAL" \
-    2>&1 | tee "$TURSO_LOG"
+    2>&1 | tee "$ZEFIRDB_LOG"
 
 # ── Generate report ──────────────────────────────────────────────────────────
 
@@ -136,7 +136,7 @@ parse_results() {
 }
 
 IFS='|' read -r S_TPMC S_RT0 S_RT1 S_RT2 S_RT3 S_RT4 S_SC0 S_LT0 S_SC1 S_LT1 S_SC2 S_LT2 S_SC3 S_LT3 S_SC4 S_LT4 S_TIME <<< "$(parse_results "$SQLITE_LOG")"
-IFS='|' read -r T_TPMC T_RT0 T_RT1 T_RT2 T_RT3 T_RT4 T_SC0 T_LT0 T_SC1 T_LT1 T_SC2 T_LT2 T_SC3 T_LT3 T_SC4 T_LT4 T_TIME <<< "$(parse_results "$TURSO_LOG")"
+IFS='|' read -r T_TPMC T_RT0 T_RT1 T_RT2 T_RT3 T_RT4 T_SC0 T_LT0 T_SC1 T_LT1 T_SC2 T_LT2 T_SC3 T_LT3 T_SC4 T_LT4 T_TIME <<< "$(parse_results "$ZEFIRDB_LOG")"
 
 S_TOTAL=$(( ${S_SC0:-0} + ${S_LT0:-0} + ${S_SC1:-0} + ${S_LT1:-0} + ${S_SC2:-0} + ${S_LT2:-0} + ${S_SC3:-0} + ${S_LT3:-0} + ${S_SC4:-0} + ${S_LT4:-0} ))
 T_TOTAL=$(( ${T_SC0:-0} + ${T_LT0:-0} + ${T_SC1:-0} + ${T_LT1:-0} + ${T_SC2:-0} + ${T_LT2:-0} + ${T_SC3:-0} + ${T_LT3:-0} + ${T_SC4:-0} + ${T_LT4:-0} ))
@@ -144,7 +144,7 @@ T_TOTAL=$(( ${T_SC0:-0} + ${T_LT0:-0} + ${T_SC1:-0} + ${T_LT1:-0} + ${T_SC2:-0} 
 if [ -n "$S_TPMC" ] && [ -n "$T_TPMC" ] && [ "$S_TPMC" != "0" ] && [ "$S_TPMC" != "0.000" ]; then
     RATIO=$(awk "BEGIN { printf \"%.2f\", $T_TPMC / $S_TPMC }")
     if awk "BEGIN { exit !($T_TPMC > $S_TPMC) }"; then
-        WINNER="turso"
+        WINNER="zefirdb"
         PCT=$(awk "BEGIN { printf \"%.1f\", (($T_TPMC / $S_TPMC) - 1) * 100 }")
     else
         WINNER="sqlite"
@@ -162,7 +162,7 @@ cat <<EOF
                         TPC-C Benchmark Comparison Report
 ================================================================================
 Date:         $(date)
-Turso:        $TURSO_ROOT
+ZefirDB:        $ZEFIRDB_ROOT
 Warehouses:   $WAREHOUSES
 Connections:  $CONNECTIONS
 Warmup:       ${WARMUP}s
@@ -171,7 +171,7 @@ Measurement:  ${MEASURE}s
 --------------------------------------------------------------------------------
   THROUGHPUT (TpmC = New-Order transactions per minute)
 --------------------------------------------------------------------------------
-                        SQLite              Turso
+                        SQLite              ZefirDB
   TpmC                  $(printf "%-20s" "${S_TPMC:-N/A}") ${T_TPMC:-N/A}
   Total transactions    $(printf "%-20s" "$S_TOTAL") $T_TOTAL
   Wall time (s)         $(printf "%-20s" "${S_TIME:-N/A}") ${T_TIME:-N/A}
@@ -179,7 +179,7 @@ Measurement:  ${MEASURE}s
 --------------------------------------------------------------------------------
   AVERAGE RESPONSE TIME (ms)
 --------------------------------------------------------------------------------
-  Transaction           SQLite              Turso
+  Transaction           SQLite              ZefirDB
   New-Order             $(printf "%-20s" "${S_RT0:-N/A}") ${T_RT0:-N/A}
   Payment               $(printf "%-20s" "${S_RT1:-N/A}") ${T_RT1:-N/A}
   Order-Status          $(printf "%-20s" "${S_RT2:-N/A}") ${T_RT2:-N/A}
@@ -189,7 +189,7 @@ Measurement:  ${MEASURE}s
 --------------------------------------------------------------------------------
   TRANSACTION COUNTS (success / late)
 --------------------------------------------------------------------------------
-  Transaction           SQLite              Turso
+  Transaction           SQLite              ZefirDB
   New-Order             $(printf "%-20s" "${S_SC0:-0} / ${S_LT0:-0}") ${T_SC0:-0} / ${T_LT0:-0}
   Payment               $(printf "%-20s" "${S_SC1:-0} / ${S_LT1:-0}") ${T_SC1:-0} / ${T_LT1:-0}
   Order-Status          $(printf "%-20s" "${S_SC2:-0} / ${S_LT2:-0}") ${T_SC2:-0} / ${T_LT2:-0}
@@ -199,12 +199,12 @@ Measurement:  ${MEASURE}s
 --------------------------------------------------------------------------------
   VERDICT
 --------------------------------------------------------------------------------
-  Turso / SQLite ratio: ${RATIO}x
+  ZefirDB / SQLite ratio: ${RATIO}x
   Winner: ${WINNER} (+${PCT}%)
 ================================================================================
 
   Logs: $SQLITE_LOG
-        $TURSO_LOG
+        $ZEFIRDB_LOG
 EOF
 } | tee "$REPORT"
 

@@ -16,7 +16,7 @@ def read_statements(input_path: Path) -> List[str]:
     return [line for line in lines if line.strip()]
 
 
-# Run a set of SQL statements using tursodb and then run integrity_check on the given db file using sqlite3.
+# Run a set of SQL statements using zefirdb and then run integrity_check on the given db file using sqlite3.
 # Return whether the integrity check passed or failed.
 def run_sql_and_do_integrity_check(
     workspace_root: Path,
@@ -69,7 +69,7 @@ def find_min_failing_prefix( # noqa: C901
     statements: Sequence[str],
 ) -> List[str]:
     # For performance reasons, reuse DB across attempts: keep last passing DB snapshot and apply only deltas.
-    with tempfile.TemporaryDirectory(prefix="limbo-bisect-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="zefirdb-bisect-") as tmpdir:
         tmpdir_path = Path(tmpdir)
         db_pass = tmpdir_path / "pass.db"
         db_work = tmpdir_path / "work.db"
@@ -169,7 +169,7 @@ def main(argv: List[str]) -> int:
         raise RuntimeError("Input file has no statements after filtering empty lines.")
 
     # Confirm the full input fails integrity check on a fresh DB
-    with tempfile.TemporaryDirectory(prefix="limbo-bisect-precheck-") as pretmp:
+    with tempfile.TemporaryDirectory(prefix="zefirdb-bisect-precheck-") as pretmp:
         pre_db = Path(pretmp) / "check.db"
         integrity_check_ok = run_sql_and_do_integrity_check(workspace_root, pre_db, statements)
         if integrity_check_ok:

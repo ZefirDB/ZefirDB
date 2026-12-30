@@ -5,8 +5,10 @@ use criterion::{black_box, criterion_group, criterion_main, Criterion};
 
 use std::sync::Arc;
 use std::time::Duration;
-use turso_core::{ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult,
+};
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -53,7 +55,7 @@ fn seed(conn: &Arc<Connection>) {
     conn.execute("COMMIT").unwrap();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_string_expr(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("string_expr");
     group.sample_size(10);

@@ -19,7 +19,7 @@ else
     SECTION="MODE: WITHOUT ANALYZE"
 fi
 
-echo "Query,Limbo,SQLite"
+echo "Query,ZefirDB,SQLite"
 
 in_section=false
 while IFS= read -r line; do
@@ -33,8 +33,8 @@ while IFS= read -r line; do
     fi
     if $in_section && [[ "$line" == *.sql,* ]]; then
         query=$(echo "$line" | cut -d, -f1 | sed 's/\.sql$//' | sed 's/^/Q/')
-        turso=$(echo "$line" | cut -d, -f2)
+        zefirdb=$(echo "$line" | cut -d, -f2)
         sqlite=$(echo "$line" | cut -d, -f3)
-        echo "$query,$turso,$sqlite"
+        echo "$query,$zefirdb,$sqlite"
     fi
 done < "$RESULTS_FILE"

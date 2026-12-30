@@ -9,7 +9,7 @@ mod subjournal_tests {
 
     use crate::helpers::{self, history_tail};
     use core_tester::common::{
-        limbo_exec_rows, limbo_exec_rows_fallible, sqlite_exec_rows, TempDatabase,
+        sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase,
     };
 
     const SAVEPOINT_NAMES: [&str; 6] = ["sp0", "sp1", "outer", "inner", "alpha", "beta"];
@@ -464,21 +464,21 @@ mod subjournal_tests {
     /// | t_pidx   | partial unique index               | UNIQUE (from partial index)      |
     /// | child    | FKs                                | deferred FK violations           |
     ///
-    /// Turso raises `PRAGMA cache_size=50` to its minimum of 200 pages, so the
-    /// pragma does not make Turso spill pages to the WAL.
-    #[turso_macros::test]
+    /// ZefirDB raises `PRAGMA cache_size=50` to its minimum of 200 pages, so the
+    /// pragma does not make ZefirDB spill pages to the WAL.
+    #[zefirdb_macros::test]
     fn subjournal_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subjournal_differential_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open(db.path.with_extension("sqlite")).unwrap();
 
-        limbo_conn.execute("PRAGMA cache_size = 50").unwrap();
+        zefirdb_conn.execute("PRAGMA cache_size = 50").unwrap();
         sqlite_conn
             .execute("PRAGMA cache_size = 50", params![])
             .unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -526,7 +526,7 @@ mod subjournal_tests {
         ];
 
         for schema in schemas {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
@@ -548,14 +548,14 @@ mod subjournal_tests {
         ];
 
         for trigger in triggers {
-            limbo_conn.execute(trigger).unwrap();
+            zefirdb_conn.execute(trigger).unwrap();
             sqlite_conn.execute(trigger, params![]).unwrap();
         }
 
         // Partial unique index: WHERE x > 10 means only rows with x>10 are subject
         // to uniqueness, so UPDATE has has_partial_unique=true → multi_write stays true.
         let pidx = "CREATE UNIQUE INDEX idx_pidx_partial ON t_pidx(x) WHERE x > 10";
-        limbo_conn.execute(pidx).unwrap();
+        zefirdb_conn.execute(pidx).unwrap();
         sqlite_conn.execute(pidx, params![]).unwrap();
 
         // ── Seed tables ─────────────────────────────────────────────────
@@ -566,7 +566,7 @@ mod subjournal_tests {
                 id * 10,
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -576,7 +576,7 @@ mod subjournal_tests {
                 id * 10,
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -586,7 +586,7 @@ mod subjournal_tests {
                 id * 5,
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -601,7 +601,7 @@ mod subjournal_tests {
                 "INSERT INTO t_trig(id, val, tag) VALUES ({id}, {val}, '{}')",
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -611,7 +611,7 @@ mod subjournal_tests {
                 id * 3,
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -625,7 +625,7 @@ mod subjournal_tests {
                 "INSERT INTO child(id, pid, note) VALUES ({id}, {pid}, '{}')",
                 TAG_POOL[id as usize % TAG_POOL.len()]
             );
-            limbo_conn.execute(&seed_stmt).unwrap();
+            zefirdb_conn.execute(&seed_stmt).unwrap();
             sqlite_conn.execute(&seed_stmt, params![]).unwrap();
         }
 
@@ -704,24 +704,24 @@ mod subjournal_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }));
-            let limbo_res = match limbo_res {
+            let zefirdb_res = match zefirdb_res {
                 Ok(res) => res,
                 Err(_) => {
                     panic!(
-                        "turso panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
+                        "zefirdb panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
             };
 
-            match (sqlite_res, limbo_res) {
+            match (sqlite_res, zefirdb_res) {
                 (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
-                (sqlite_outcome, limbo_outcome) => {
+                (sqlite_outcome, zefirdb_outcome) => {
                     panic!(
-                        "subjournal outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {sqlite_outcome:?}\nturso: {limbo_outcome:?}\nrecent:\n{}",
+                        "subjournal outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {sqlite_outcome:?}\nzefirdb: {zefirdb_outcome:?}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
@@ -731,20 +731,20 @@ mod subjournal_tests {
             if step % 10 == 0 {
                 for (label, verify_query) in verify_queries {
                     let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify_query);
-                    let limbo_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                        limbo_exec_rows(&limbo_conn, verify_query)
+                    let zefirdb_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        zefirdb_exec_rows(&zefirdb_conn, verify_query)
                     }));
-                    let limbo_rows = match limbo_rows {
+                    let zefirdb_rows = match zefirdb_rows {
                         Ok(rows) => rows,
                         Err(_) => {
                             panic!(
-                                "turso panicked during verify ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
+                                "zefirdb panicked during verify ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                                 history_tail(&history, 60)
                             );
                         }
                     };
                     assert_eq!(
-                        limbo_rows,
+                        zefirdb_rows,
                         sqlite_rows,
                         "subjournal state mismatch ({label})\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                         history_tail(&history, 60)
@@ -756,9 +756,9 @@ mod subjournal_tests {
         // Final full verification
         for (label, verify_query) in verify_queries {
             let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify_query);
-            let limbo_rows = limbo_exec_rows(&limbo_conn, verify_query);
+            let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, verify_query);
             assert_eq!(
-                limbo_rows,
+                zefirdb_rows,
                 sqlite_rows,
                 "final state mismatch ({label})\nseed: {seed}\nrecent:\n{}",
                 history_tail(&history, 60)
@@ -769,14 +769,14 @@ mod subjournal_tests {
     /// Targeted test: INSERT OR REPLACE inside a transaction with constraints.
     /// REPLACE is multi_write (deletes conflicting row + inserts new one) and
     /// may_abort (NOT NULL without default falls back to ABORT).
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subjournal_replace_abort_fallback(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subjournal_replace_abort_fallback");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open(db.path.with_extension("sqlite")).unwrap();
 
-        limbo_conn.execute("PRAGMA cache_size = 50").unwrap();
+        zefirdb_conn.execute("PRAGMA cache_size = 50").unwrap();
         sqlite_conn
             .execute("PRAGMA cache_size = 50", params![])
             .unwrap();
@@ -788,7 +788,7 @@ mod subjournal_tests {
             UNIQUE(val),
             CHECK(val > 0)
         )";
-        limbo_conn.execute(schema).unwrap();
+        zefirdb_conn.execute(schema).unwrap();
         sqlite_conn.execute(schema, params![]).unwrap();
 
         for id in 1..=100 {
@@ -796,7 +796,7 @@ mod subjournal_tests {
                 "INSERT INTO t(id, val, tag) VALUES ({id}, {}, 'seed')",
                 id * 10
             );
-            limbo_conn.execute(&stmt).unwrap();
+            zefirdb_conn.execute(&stmt).unwrap();
             sqlite_conn.execute(&stmt, params![]).unwrap();
         }
 
@@ -842,24 +842,24 @@ mod subjournal_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }));
-            let limbo_res = match limbo_res {
+            let zefirdb_res = match zefirdb_res {
                 Ok(res) => res,
                 Err(_) => {
                     panic!(
-                        "turso panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
+                        "zefirdb panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
             };
 
-            match (sqlite_res, limbo_res) {
+            match (sqlite_res, zefirdb_res) {
                 (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
                 (s, l) => {
                     panic!(
-                        "replace fallback outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nturso: {l:?}\nrecent:\n{}",
+                        "replace fallback outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nzefirdb: {l:?}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
@@ -868,20 +868,20 @@ mod subjournal_tests {
             if step % 5 == 0 {
                 let verify = "SELECT id, val, tag FROM t ORDER BY id";
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify);
-                let limbo_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                    limbo_exec_rows(&limbo_conn, verify)
+                let zefirdb_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    zefirdb_exec_rows(&zefirdb_conn, verify)
                 }));
-                let limbo_rows = match limbo_rows {
+                let zefirdb_rows = match zefirdb_rows {
                     Ok(rows) => rows,
                     Err(_) => {
                         panic!(
-                            "turso panicked during verify\nseed: {seed}\nstep: {step}\nrecent:\n{}",
+                            "zefirdb panicked during verify\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                             history_tail(&history, 60)
                         );
                     }
                 };
                 assert_eq!(
-                    limbo_rows,
+                    zefirdb_rows,
                     sqlite_rows,
                     "replace fallback state mismatch\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                     history_tail(&history, 60)
@@ -892,14 +892,14 @@ mod subjournal_tests {
 
     /// Targeted test: UPDATE OR REPLACE with UNIQUE constraint + nested savepoints.
     /// Tests the update path where REPLACE causes delete of conflicting row.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subjournal_update_replace_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subjournal_update_replace_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open(db.path.with_extension("sqlite")).unwrap();
 
-        limbo_conn.execute("PRAGMA cache_size = 50").unwrap();
+        zefirdb_conn.execute("PRAGMA cache_size = 50").unwrap();
         sqlite_conn
             .execute("PRAGMA cache_size = 50", params![])
             .unwrap();
@@ -910,7 +910,7 @@ mod subjournal_tests {
             tag TEXT,
             CHECK(val > 0)
         )";
-        limbo_conn.execute(schema).unwrap();
+        zefirdb_conn.execute(schema).unwrap();
         sqlite_conn.execute(schema, params![]).unwrap();
 
         for id in 1..=150 {
@@ -918,7 +918,7 @@ mod subjournal_tests {
                 "INSERT INTO t(id, val, tag) VALUES ({id}, {}, 'seed')",
                 id * 10
             );
-            limbo_conn.execute(&stmt).unwrap();
+            zefirdb_conn.execute(&stmt).unwrap();
             sqlite_conn.execute(&stmt, params![]).unwrap();
         }
 
@@ -968,24 +968,24 @@ mod subjournal_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }));
-            let limbo_res = match limbo_res {
+            let zefirdb_res = match zefirdb_res {
                 Ok(res) => res,
                 Err(_) => {
                     panic!(
-                        "turso panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
+                        "zefirdb panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
             };
 
-            match (sqlite_res, limbo_res) {
+            match (sqlite_res, zefirdb_res) {
                 (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
                 (s, l) => {
                     panic!(
-                        "update replace outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nturso: {l:?}\nrecent:\n{}",
+                        "update replace outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nzefirdb: {l:?}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
@@ -994,20 +994,20 @@ mod subjournal_tests {
             if step % 5 == 0 {
                 let verify = "SELECT id, val, tag FROM t ORDER BY id";
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify);
-                let limbo_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                    limbo_exec_rows(&limbo_conn, verify)
+                let zefirdb_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    zefirdb_exec_rows(&zefirdb_conn, verify)
                 }));
-                let limbo_rows = match limbo_rows {
+                let zefirdb_rows = match zefirdb_rows {
                     Ok(rows) => rows,
                     Err(_) => {
                         panic!(
-                            "turso panicked during verify\nseed: {seed}\nstep: {step}\nrecent:\n{}",
+                            "zefirdb panicked during verify\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                             history_tail(&history, 60)
                         );
                     }
                 };
                 assert_eq!(
-                    limbo_rows,
+                    zefirdb_rows,
                     sqlite_rows,
                     "update replace state mismatch\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                     history_tail(&history, 60)
@@ -1018,19 +1018,19 @@ mod subjournal_tests {
 
     /// Targeted test: DELETE with FK constraints inside nested savepoints.
     /// Exercises the delete path where may_abort depends on FK/trigger presence.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn subjournal_delete_fk_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("subjournal_delete_fk_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open(db.path.with_extension("sqlite")).unwrap();
 
-        limbo_conn.execute("PRAGMA cache_size = 50").unwrap();
+        zefirdb_conn.execute("PRAGMA cache_size = 50").unwrap();
         sqlite_conn
             .execute("PRAGMA cache_size = 50", params![])
             .unwrap();
 
-        limbo_conn.execute("PRAGMA foreign_keys = ON").unwrap();
+        zefirdb_conn.execute("PRAGMA foreign_keys = ON").unwrap();
         sqlite_conn
             .execute("PRAGMA foreign_keys = ON", params![])
             .unwrap();
@@ -1047,20 +1047,20 @@ mod subjournal_tests {
                 FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED
             )",
         ] {
-            limbo_conn.execute(schema).unwrap();
+            zefirdb_conn.execute(schema).unwrap();
             sqlite_conn.execute(schema, params![]).unwrap();
         }
 
         for id in 1..=100 {
             let stmt = format!("INSERT INTO parent(id, name) VALUES ({id}, 'p{id}')");
-            limbo_conn.execute(&stmt).unwrap();
+            zefirdb_conn.execute(&stmt).unwrap();
             sqlite_conn.execute(&stmt, params![]).unwrap();
         }
 
         for id in 1..=200 {
             let pid = (id % 100) + 1;
             let stmt = format!("INSERT INTO child(id, pid, note) VALUES ({id}, {pid}, 'c{id}')");
-            limbo_conn.execute(&stmt).unwrap();
+            zefirdb_conn.execute(&stmt).unwrap();
             sqlite_conn.execute(&stmt, params![]).unwrap();
         }
 
@@ -1127,24 +1127,24 @@ mod subjournal_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }));
-            let limbo_res = match limbo_res {
+            let zefirdb_res = match zefirdb_res {
                 Ok(res) => res,
                 Err(_) => {
                     panic!(
-                        "turso panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
+                        "zefirdb panicked\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
             };
 
-            match (sqlite_res, limbo_res) {
+            match (sqlite_res, zefirdb_res) {
                 (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
                 (s, l) => {
                     panic!(
-                        "delete FK outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nturso: {l:?}\nrecent:\n{}",
+                        "delete FK outcome mismatch\nseed: {seed}\nstep: {step}\nstmt: {stmt}\nsqlite: {s:?}\nzefirdb: {l:?}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );
                 }
@@ -1153,20 +1153,20 @@ mod subjournal_tests {
             if step % 10 == 0 {
                 for (label, verify_query) in verify_queries {
                     let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify_query);
-                    let limbo_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                        limbo_exec_rows(&limbo_conn, verify_query)
+                    let zefirdb_rows = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        zefirdb_exec_rows(&zefirdb_conn, verify_query)
                     }));
-                    let limbo_rows = match limbo_rows {
+                    let zefirdb_rows = match zefirdb_rows {
                         Ok(rows) => rows,
                         Err(_) => {
                             panic!(
-                                "turso panicked during verify ({label})\nseed: {seed}\nstep: {step}\nrecent:\n{}",
+                                "zefirdb panicked during verify ({label})\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                                 history_tail(&history, 60)
                             );
                         }
                     };
                     assert_eq!(
-                        limbo_rows, sqlite_rows,
+                        zefirdb_rows, sqlite_rows,
                         "delete FK state mismatch ({label})\nseed: {seed}\nstep: {step}\nrecent:\n{}",
                         history_tail(&history, 60)
                     );

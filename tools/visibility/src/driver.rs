@@ -24,7 +24,7 @@ use crate::facts::{Bound, Crate, Facts, Item, Key, Marker, Module, Use, Vis};
 
 /// The command sets this variable to the workspace root. Without it, the
 /// driver only compiles.
-pub(crate) const ROOT_ENV: &str = "TURSO_VISIBILITY_ROOT";
+pub(crate) const ROOT_ENV: &str = "ZEFIRDB_VISIBILITY_ROOT";
 
 /// Compiles a crate. `args` are the arguments of `rustc`, after the path of
 /// `rustc` itself.

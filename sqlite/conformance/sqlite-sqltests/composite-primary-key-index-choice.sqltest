@@ -28,7 +28,7 @@ setup tpcc_like {
 }
 
 @setup tpcc_like
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test full-primary-key-beats-index-on-key-prefix {
     EXPLAIN QUERY PLAN
     SELECT c_last FROM customer WHERE c_w_id = 1 AND c_d_id = 2 AND c_id = 3;
@@ -38,7 +38,7 @@ expect {
 }
 
 @setup tpcc_like
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test full-primary-key-beats-index-on-key-prefix-in-join {
     EXPLAIN QUERY PLAN
     SELECT c_discount, c_last, c_credit, w_tax FROM customer, warehouse
@@ -50,7 +50,7 @@ expect {
 }
 
 @setup tpcc_like
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test full-primary-key-beats-covering-index-on-key-prefix {
     EXPLAIN QUERY PLAN
     SELECT o_c_id FROM orders WHERE o_id = 1 AND o_d_id = 2 AND o_w_id = 3;
@@ -60,7 +60,7 @@ expect {
 }
 
 @setup tpcc_like
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test full-primary-key-beats-index-on-one-key-column {
     EXPLAIN QUERY PLAN
     SELECT s_quantity FROM stock WHERE s_i_id = 1 AND s_w_id = 2;
@@ -70,7 +70,7 @@ expect {
 }
 
 @setup tpcc_like
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test index-matching-more-columns-beats-primary-key-prefix {
     EXPLAIN QUERY PLAN
     SELECT count(c_id) FROM customer WHERE c_w_id = 1 AND c_d_id = 2 AND c_last = 'BAR';
@@ -88,7 +88,7 @@ setup non_leading_key_column {
 }
 
 @setup non_leading_key_column
-@skip-if sqlite "Turso prints query plan rows in a different format"
+@skip-if sqlite "ZefirDB prints query plan rows in a different format"
 test index-on-non-leading-key-column-and-other-column {
     EXPLAIN QUERY PLAN
     SELECT id FROM t WHERE d = 2 AND x = 52;

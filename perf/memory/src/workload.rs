@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 use clap::ValueEnum;
-use turso::Connection;
-use turso::params::Params;
+use zefirdb::Connection;
+use zefirdb::params::Params;
 
 use super::profile::{
     Phase, Profile, WorkItem, checkpoint::Checkpoint, indexed_insert::IndexedInsert,
@@ -120,7 +120,7 @@ pub async fn run_workload(
     let mut profile = create_profile(cfg.workload, cfg.iterations, cfg.batch_size, cfg.checkpoint);
     let workload_name = profile.name().to_string();
 
-    let db = turso::Builder::new_local(db_path).build().await?;
+    let db = zefirdb::Builder::new_local(db_path).build().await?;
 
     // Setup connection for schema/seeding and journal mode
     let setup_conn = db.connect()?;
@@ -197,7 +197,7 @@ pub async fn run_workload(
                         conn.execute(&begin, ()).await?;
                         execute_items(&conn, items).await?;
                         conn.execute("COMMIT", ()).await?;
-                        Ok::<_, turso::Error>(())
+                        Ok::<_, zefirdb::Error>(())
                     }));
                 }
                 for handle in handles {
@@ -219,7 +219,7 @@ pub async fn run_workload(
     Ok(workload_name)
 }
 
-async fn execute_items(conn: &Connection, items: Vec<WorkItem>) -> Result<(), turso::Error> {
+async fn execute_items(conn: &Connection, items: Vec<WorkItem>) -> Result<(), zefirdb::Error> {
     for item in items {
         let is_query = item
             .sql
@@ -244,7 +244,7 @@ async fn execute_items(conn: &Connection, items: Vec<WorkItem>) -> Result<(), tu
 async fn execute_checkpoint_items(
     conn: &Connection,
     items: Vec<WorkItem>,
-) -> Result<(), turso::Error> {
+) -> Result<(), zefirdb::Error> {
     for item in items {
         let mut rows = conn
             .query(&item.sql, Params::Positional(item.params))

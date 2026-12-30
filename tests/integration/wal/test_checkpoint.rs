@@ -1,20 +1,20 @@
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::sqlite3_ondisk;
-use turso_core::sync::Arc;
-use turso_core::CheckpointMode;
-use turso_core::CheckpointResult;
-use turso_core::ConnectOpts;
-use turso_core::Connection;
-use turso_core::Database;
-use turso_core::IOExt;
-use turso_core::IOResult;
-use turso_core::LimboError;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::sqlite3_ondisk;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::CheckpointMode;
+use zefirdb_core::CheckpointResult;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Connection;
+use zefirdb_core::Database;
+use zefirdb_core::IOExt;
+use zefirdb_core::IOResult;
 #[cfg(not(all(target_os = "windows", feature = "win_iocp")))]
-use turso_core::PlatformIO;
-use turso_core::SyncMode;
-use turso_core::WalAutoActions;
-use turso_core::IO;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::PlatformIO;
+use zefirdb_core::SyncMode;
+use zefirdb_core::WalAutoActions;
+use zefirdb_core::ZefirError;
+use zefirdb_core::IO;
+use zefirdb_sqlite::SqliteDialect;
 
 /// Returns an IO backend that supports shared WAL coordination on the host.
 /// On Windows the default `PlatformIO` (`WindowsIO`) lacks the byte-locking
@@ -23,7 +23,7 @@ use turso_sqlite::SqliteDialect;
 fn shared_wal_test_io() -> Arc<dyn IO> {
     #[cfg(all(target_os = "windows", feature = "win_iocp"))]
     {
-        Arc::new(turso_core::WindowsIOCP::new().unwrap())
+        Arc::new(zefirdb_core::WindowsIOCP::new().unwrap())
     }
     #[cfg(not(all(target_os = "windows", feature = "win_iocp")))]
     {
@@ -47,8 +47,8 @@ fn get_database() -> (Arc<Database>, tempfile::TempDir) {
     let db = Database::open_file_with_flags(
         io.clone(),
         path.to_str().unwrap(),
-        turso_core::OpenFlags::default(),
-        turso_core::DatabaseOpts::new().with_multiprocess_wal(true),
+        zefirdb_core::OpenFlags::default(),
+        zefirdb_core::DatabaseOpts::new().with_multiprocess_wal(true),
         None,
         Arc::new(SqliteDialect),
     )
@@ -155,12 +155,15 @@ fn count_test_table(conn: &Arc<Connection>) -> i64 {
     count
 }
 
-fn run_checkpoint_until_done(pager: &turso_core::Pager, mode: CheckpointMode) -> CheckpointResult {
+fn run_checkpoint_until_done(
+    pager: &zefirdb_core::Pager,
+    mode: CheckpointMode,
+) -> CheckpointResult {
     // Use pager.checkpoint() instead of wal.checkpoint() directly because
     // WAL truncation (for TRUNCATE mode) now happens in pager's TruncateWalFile phase.
     pager
         .io
-        .block(|| pager.checkpoint(mode, turso_core::SyncMode::Full, true))
+        .block(|| pager.checkpoint(mode, zefirdb_core::SyncMode::Full, true))
         .unwrap()
 }
 
@@ -496,7 +499,7 @@ fn test_wal_restart_blocks_readers() {
             }
             e => {
                 assert!(
-                    matches!(&e, Err(err) if matches!(**err, LimboError::Busy)),
+                    matches!(&e, Err(err) if matches!(**err, ZefirError::Busy)),
                     "reader is holding readmark0 we should return Busy"
                 );
                 break;
@@ -527,7 +530,7 @@ fn test_wal_restart_blocks_readers() {
             }
             Err(e) => {
                 assert!(
-                    matches!(*e, LimboError::Busy),
+                    matches!(*e, ZefirError::Busy),
                     "should return busy if we have readers"
                 );
                 break;
@@ -632,7 +635,7 @@ fn test_wal_writer_blocks_restart_checkpoint() {
     };
 
     assert!(
-        matches!(&result, Err(err) if matches!(**err, LimboError::Busy)),
+        matches!(&result, Err(err) if matches!(**err, ZefirError::Busy)),
         "Restart checkpoint should fail when write lock is held"
     );
 
@@ -677,7 +680,7 @@ fn test_wal_multiple_readers_at_different_frames() {
         .execute("CREATE TABLE test(id INTEGER PRIMARY KEY, value TEXT)")
         .unwrap();
 
-    fn start_reader(conn: &Arc<Connection>) -> (u64, turso_core::Statement) {
+    fn start_reader(conn: &Arc<Connection>) -> (u64, zefirdb_core::Statement) {
         conn.execute("BEGIN").unwrap();
         let mut stmt = conn.prepare("SELECT * FROM test").unwrap();
         stmt.step().unwrap();
@@ -774,7 +777,7 @@ fn test_wal_stale_snapshot_in_write_transaction() {
         wal.begin_write_tx(WalAutoActions::all_enabled())
     };
     // Should get BusySnapShot due to stale snapshot
-    assert!(matches!(result, Err(LimboError::BusySnapshot)));
+    assert!(matches!(result, Err(ZefirError::BusySnapshot)));
 
     // End read transaction and start a fresh one
     {
@@ -882,7 +885,7 @@ fn test_wal_full_waits_for_old_reader_then_succeeds() {
                     // Drive any pending IO (should quickly become Busy or Done)
                     io.wait(db.io.as_ref()).unwrap();
                 }
-                Err(err) if matches!(*err, LimboError::Busy) => {
+                Err(err) if matches!(*err, ZefirError::Busy) => {
                     break;
                 }
                 other => panic!("expected Busy from FULL with old reader, got {other:?}"),
@@ -994,7 +997,7 @@ fn test_savepoint_rollback_preserves_read_lock() {
 
 fn run_wal_checkpoint_until_done(
     db: &Database,
-    pager: &turso_core::Pager,
+    pager: &zefirdb_core::Pager,
     mode: CheckpointMode,
 ) -> CheckpointResult {
     let wal = pager.wal().expect("wal should be present");

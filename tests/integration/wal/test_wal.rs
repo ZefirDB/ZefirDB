@@ -6,18 +6,18 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
-use turso_core::storage::sqlite3_ondisk::{PageSize, WAL_FRAME_HEADER_SIZE, WAL_HEADER_SIZE};
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, LimboError,
-    OpenOptions, Result, SessionRole,
+use zefirdb_core::storage::sqlite3_ondisk::{PageSize, WAL_FRAME_HEADER_SIZE, WAL_HEADER_SIZE};
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, OpenOptions,
+    Result, SessionRole, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[allow(clippy::arc_with_non_send_sync)]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_wal_checkpoint_result(tmp_db: TempDatabase) -> Result<()> {
     maybe_setup_tracing();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t1 (id text);")?;
 
     let res = execute_and_get_strings(&conn, "pragma journal_mode;")?;
@@ -52,12 +52,12 @@ fn test_wal_checkpoint_result(tmp_db: TempDatabase) -> Result<()> {
 }
 
 #[allow(clippy::arc_with_non_send_sync)]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_passive_checkpoint_between_read_and_write_does_not_fail_the_write(
     tmp_db: TempDatabase,
 ) -> Result<()> {
-    let writer = tmp_db.connect_limbo();
-    let checkpointer = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let checkpointer = tmp_db.connect_zefirdb();
     writer.execute("CREATE TABLE t (x)")?;
     writer.execute("INSERT INTO t VALUES (1)")?;
 
@@ -77,10 +77,10 @@ fn test_passive_checkpoint_between_read_and_write_does_not_fail_the_write(
 }
 
 #[allow(clippy::arc_with_non_send_sync)]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_truncate_checkpoint_not_busy_after_rollback(tmp_db: TempDatabase) -> Result<()> {
     maybe_setup_tracing();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x);")?;
     conn.execute("INSERT INTO t VALUES (randomblob(10 * 4096 + 0));")?;
     conn.execute("INSERT INTO t VALUES (randomblob(10 * 4096 + 1));")?;
@@ -97,12 +97,12 @@ fn test_truncate_checkpoint_not_busy_after_rollback(tmp_db: TempDatabase) -> Res
 }
 
 #[allow(clippy::arc_with_non_send_sync)]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_savepoint_rollback_after_cache_spill_preserves_wal_pages(
     tmp_db: TempDatabase,
 ) -> Result<()> {
     maybe_setup_tracing();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size=512;")?;
     conn.execute("PRAGMA journal_mode=WAL;")?;
@@ -143,12 +143,12 @@ fn test_savepoint_rollback_after_cache_spill_preserves_wal_pages(
 }
 
 #[allow(clippy::arc_with_non_send_sync)]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_wal_cacheflush_savepoint_rollback_preserves_pre_savepoint_indexed_rows(
     tmp_db: TempDatabase,
 ) -> Result<()> {
     maybe_setup_tracing();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size=512;")?;
     conn.execute("PRAGMA journal_mode=WAL;")?;
@@ -225,7 +225,7 @@ fn test_wal_cacheflush_savepoint_rollback_preserves_pre_savepoint_indexed_rows(
 fn test_wal_1_writer_1_reader() -> Result<()> {
     maybe_setup_tracing();
     let tmp_db = Arc::new(Mutex::new(TempDatabase::new("test_wal.db")));
-    let db = tmp_db.lock().unwrap().limbo_database();
+    let db = tmp_db.lock().unwrap().zefirdb_database();
 
     {
         let conn = db
@@ -310,9 +310,9 @@ fn execute_and_get_ints(conn: &Arc<Connection>, sql: &str) -> Result<Vec<i64>> {
     stmt.run_with_row_callback(|row| {
         for value in row.get_values() {
             let out = match value {
-                turso_core::Value::Numeric(turso_core::Numeric::Integer(i)) => i,
+                zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(i)) => i,
                 _ => {
-                    return Err(LimboError::ConversionError(format!(
+                    return Err(ZefirError::ConversionError(format!(
                         "cannot convert {value} to int"
                     )))
                 }
@@ -329,7 +329,7 @@ fn execute_and_get_ints(conn: &Arc<Connection>, sql: &str) -> Result<Vec<i64>> {
 fn test_wal_read_lock_released_on_conn_drop() {
     maybe_setup_tracing();
     let tmp_db = TempDatabase::new("test_wal_read_lock_released.db");
-    let db = tmp_db.limbo_database();
+    let db = tmp_db.zefirdb_database();
 
     // Setup: create table and insert data so WAL has content
     let setup_conn = db
@@ -359,9 +359,9 @@ fn test_wal_read_lock_released_on_conn_drop() {
     // TRUNCATE checkpoint requires that there be no readers - this would hang/fail if read lock wasn't released
     let res = conn2.pragma_update("wal_checkpoint", "TRUNCATE").unwrap();
     let row = res.first().unwrap();
-    let truncate_succeeded = row.first().unwrap() == &turso_core::Value::from_i64(0)
-        && row.get(1).unwrap() == &turso_core::Value::from_i64(0)
-        && row.get(2).unwrap() == &turso_core::Value::from_i64(0);
+    let truncate_succeeded = row.first().unwrap() == &zefirdb_core::Value::from_i64(0)
+        && row.get(1).unwrap() == &zefirdb_core::Value::from_i64(0)
+        && row.get(2).unwrap() == &zefirdb_core::Value::from_i64(0);
 
     // Expect full truncate, i.e. 0 0 0 result.
     assert!(
@@ -376,8 +376,8 @@ fn test_deferred_transaction_first_write_retries_stale_snapshot() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let tmp_db = TempDatabase::new("test_deferred_first_write_stale_snapshot.db");
-    let db = tmp_db.limbo_database();
-    let setup = tmp_db.connect_limbo();
+    let db = tmp_db.zefirdb_database();
+    let setup = tmp_db.connect_zefirdb();
     setup
         .execute("CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT)")
         .unwrap();
@@ -391,18 +391,18 @@ fn test_deferred_transaction_first_write_retries_stale_snapshot() {
             .unwrap();
         while !writer_stop.load(Ordering::Relaxed) {
             match conn.execute("INSERT INTO t(source) VALUES ('writer')") {
-                Ok(()) | Err(LimboError::Busy) => {}
+                Ok(()) | Err(ZefirError::Busy) => {}
                 Err(err) => panic!("writer failed: {err:?}"),
             }
         }
     });
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut result = Ok(());
     for _ in 0..20_000 {
         conn.execute("BEGIN DEFERRED").unwrap();
         result = match conn.execute("INSERT INTO t(source) VALUES ('deferred')") {
-            Ok(()) | Err(LimboError::Busy) => Ok(()),
+            Ok(()) | Err(ZefirError::Busy) => Ok(()),
             Err(err) => Err(err),
         };
         conn.execute("ROLLBACK").unwrap();
@@ -422,7 +422,7 @@ fn test_deferred_transaction_first_write_retries_stale_snapshot() {
 fn test_wal_write_lock_released_on_conn_drop() {
     maybe_setup_tracing();
     let tmp_db = TempDatabase::new("test_wal_write_lock_released.db");
-    let db = tmp_db.limbo_database();
+    let db = tmp_db.zefirdb_database();
 
     let conn1 = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -481,7 +481,7 @@ fn test_wal_with_bad_header_checksum_is_ignored() -> anyhow::Result<()> {
 
     {
         let tmp_db = TempDatabase::new_with_existent(&db_path);
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         assert_eq!(
             execute_and_get_ints(&conn, "SELECT count(*) FROM t")?,
             vec![50]
@@ -510,7 +510,7 @@ fn test_wal_with_bad_header_checksum_is_ignored() -> anyhow::Result<()> {
 #[test]
 fn test_repeated_spills_of_a_page_overwrite_its_frame() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_table_for_repeated_spills(&conn, 10_000)?;
     // Commit changes to pages that the DELETE spills later, so that the WAL
     // has committed frames that a spill must not write over.
@@ -569,7 +569,7 @@ fn test_repeated_spills_of_a_page_overwrite_its_frame() -> anyhow::Result<()> {
 #[test]
 fn test_savepoint_rollback_restores_pages_with_overwritten_frames() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_table_for_repeated_spills(&conn, 10_000)?;
 
     conn.execute("BEGIN")?;
@@ -601,7 +601,7 @@ fn test_savepoint_rollback_restores_pages_with_overwritten_frames() -> anyhow::R
 #[test]
 fn test_spill_keeps_raw_frames_of_the_wal_session() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_table_for_repeated_spills(&conn, 10_000)?;
     let page_size = SPILL_TEST_PAGE_SIZE as usize;
     let db_file = std::fs::read(&tmp_db.path)?;
@@ -636,7 +636,7 @@ fn test_spill_keeps_raw_frames_of_the_wal_session() -> anyhow::Result<()> {
 #[test]
 fn test_raw_commit_frame_after_spills_overwrote_frames() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_table_for_repeated_spills(&conn, 10_000)?;
 
     conn.wal_insert_begin()?;
@@ -670,7 +670,7 @@ fn test_raw_commit_frame_after_spills_overwrote_frames() -> anyhow::Result<()> {
 /// drops the others. Recovery must give the state before or after the
 /// transaction, and must keep the transaction committed before it. Once the
 /// commit returns, power loss must keep the transaction, because the commit
-/// fsync returns only after the rewritten checksums are on disk. Turso and
+/// fsync returns only after the rewritten checksums are on disk. ZefirDB and
 /// SQLite must recover the same state from each crash image.
 #[test]
 fn test_power_loss_during_commit_after_spills_overwrote_frames() -> anyhow::Result<()> {
@@ -711,7 +711,7 @@ fn test_power_loss_during_commit_after_spills_overwrote_frames() -> anyhow::Resu
     let sqlite_count: i64 = sqlite.query_row("SELECT count(*) FROM t", (), |r| r.get(0))?;
     assert_eq!(
         sqlite_count, count,
-        "SQLite must recover the same state as Turso"
+        "SQLite must recover the same state as ZefirDB"
     );
 
     let (_dir, recovered) = io.crash_now_and_recover(db_path)?;
@@ -746,7 +746,7 @@ fn test_power_loss_during_commit_after_spills_overwrote_frames() -> anyhow::Resu
 /// earlier writes on disk and with only every second one. Power loss during
 /// the commit fsync is tried with each single write lost. Recovery must give
 /// the state before or after the transaction, and must keep the transaction
-/// committed before it. Turso and SQLite must recover the same state.
+/// committed before it. ZefirDB and SQLite must recover the same state.
 #[test]
 fn test_power_loss_at_each_wal_write_after_spills_overwrote_frames() -> anyhow::Result<()> {
     power_loss_at_each_wal_write_after_spills_overwrote_frames("power-loss-each-wal-write.db", None)
@@ -755,7 +755,7 @@ fn test_power_loss_at_each_wal_write_after_spills_overwrote_frames() -> anyhow::
 /// As [test_power_loss_at_each_wal_write_after_spills_overwrote_frames], for
 /// an encrypted database: the checksum rewrite must use the encrypted bytes of
 /// the frames, as the frame writer does. SQLite cannot read the database, so
-/// only Turso recovers it.
+/// only ZefirDB recovers it.
 #[test]
 fn test_power_loss_at_each_wal_write_of_an_encrypted_database_after_spills_overwrote_frames(
 ) -> anyhow::Result<()> {
@@ -928,7 +928,7 @@ fn frame_checksums(
         })
 }
 
-/// Recovers `image` with Turso and, for a database that is not encrypted,
+/// Recovers `image` with ZefirDB and, for a database that is not encrypted,
 /// with SQLite. Checks that recovery stops at a frame that `expected_at`
 /// knows, with its state, and that both agree. Runs the integrity checks for
 /// a recovered frame that is not in `integrity_checked_frames` yet. Returns
@@ -941,7 +941,7 @@ fn recover_and_check_image<'a>(
     expected_at: impl Fn(u64) -> Option<&'a RecoveredState>,
 ) -> anyhow::Result<u64> {
     let (_dir, recovered) =
-        UnreliableIo::recover_image(image, db_path, encryption).context("Turso recovery")?;
+        UnreliableIo::recover_image(image, db_path, encryption).context("ZefirDB recovery")?;
     let state = RecoveredState::of(&execute_and_get_ints(&recovered, RECOVERED_STATE_QUERY)?);
     let max_frame = recovered.wal_state()?.max_frame;
     let Some(expected) = expected_at(max_frame) else {
@@ -952,14 +952,14 @@ fn recover_and_check_image<'a>(
     };
     anyhow::ensure!(
         &state == expected,
-        "Turso recovered {state:?} at frame {max_frame}, expected {expected:?}"
+        "ZefirDB recovered {state:?} at frame {max_frame}, expected {expected:?}"
     );
     let check_integrity = integrity_checked_frames.insert(max_frame);
     if check_integrity {
         let integrity = execute_and_get_strings(&recovered, "PRAGMA integrity_check")?;
         anyhow::ensure!(
             integrity == ["ok"],
-            "Turso integrity_check at frame {max_frame}: {integrity:?}"
+            "ZefirDB integrity_check at frame {max_frame}: {integrity:?}"
         );
     }
     if encryption.is_none() {
@@ -974,7 +974,7 @@ fn recover_and_check_image<'a>(
         })?;
         anyhow::ensure!(
             &sqlite_state == expected,
-            "SQLite recovered {sqlite_state:?}, Turso recovered {state:?} at frame {max_frame}"
+            "SQLite recovered {sqlite_state:?}, ZefirDB recovered {state:?} at frame {max_frame}"
         );
         if check_integrity {
             let integrity: String = sqlite.query_row("PRAGMA integrity_check", (), |r| r.get(0))?;

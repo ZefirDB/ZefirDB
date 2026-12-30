@@ -2,8 +2,8 @@
 //! Each test asserts the observations that show it reached the
 //! state it is named after; a scenario that never reaches its state fails.
 //!
-//! Private connection-construction checks are in `core/database.rs`. Seeded
-//! Shuttle tests in `core/connection.rs` cover competing connection credentials,
+//! Private connection-construction checks are in `crates/zefirdb-core/database.rs`. Seeded
+//! Shuttle tests in `crates/zefirdb-core/connection.rs` cover competing connection credentials,
 //! encrypted first writes, and schema publication.
 
 use super::*;
@@ -81,14 +81,14 @@ fn connect(
     db: &Arc<Database>,
     cipher: CipherMode,
     byte: Option<u8>,
-) -> turso_core::Result<Arc<Connection>> {
+) -> zefirdb_core::Result<Arc<Connection>> {
     db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser)
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
             .with_encryption_key(byte.map(|byte| key(cipher, byte))),
     )
 }
 
-fn assert_refused<T>(result: turso_core::Result<T>, context: &str) -> Category {
+fn assert_refused<T>(result: zefirdb_core::Result<T>, context: &str) -> Category {
     match result {
         Ok(_) => panic!("{context}: expected a credential refusal, got success"),
         Err(error) => {
@@ -278,7 +278,7 @@ fn s11_ciphertext_corruption_is_refused_without_poisoning_a_later_open() {
             matches!(
                 classify(&error),
                 Category::CredentialWrong | Category::CredentialMissing
-            ) || matches!(error, LimboError::NotADB | LimboError::Corrupt(_)),
+            ) || matches!(error, ZefirError::NotADB | ZefirError::Corrupt(_)),
             "corrupted encrypted page failed with {error}"
         ),
     }
@@ -444,7 +444,7 @@ fn s03_encryption_assignments_fail_during_preparation() {
         let connection = if encrypted {
             connect(&db, CipherMode::Aegis256, Some(KEY_A)).unwrap()
         } else {
-            db.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+            db.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
                 .unwrap()
         };
         let before = connection.get_encryption_cipher_mode();
@@ -670,10 +670,10 @@ fn s08_an_earlier_connection_and_earlier_schema_statement() {
     let env = Env::new("s08-plaintext");
     let db = env.open(env.base());
     let owner = db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .unwrap();
     let peer = db
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .unwrap();
     let mut early = peer.prepare("SELECT name FROM sqlite_schema").unwrap();
     assert!(owner.execute("PRAGMA cipher = 'aegis256'").is_err());
@@ -729,7 +729,7 @@ fn s12_encrypted_page_size_is_fixed_before_first_write() {
     let env = Env::new("s12");
     let db = env.open(
         env.encrypted(cipher, KEY_A)
-            .page_size(turso_core::storage::sqlite3_ondisk::PageSize::new(8192).unwrap()),
+            .page_size(zefirdb_core::storage::sqlite3_ondisk::PageSize::new(8192).unwrap()),
     );
     let writer = connect(&db, cipher, Some(KEY_A)).unwrap();
     let peer = connect(&db, cipher, Some(KEY_A)).unwrap();
@@ -962,7 +962,7 @@ fn s17_negative_and_positive_boundary_controls() {
     .is_err());
     assert!(connect(&plain, CipherMode::Aegis256, Some(KEY_A)).is_err());
     let conn = plain
-        .connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        .connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
         .unwrap();
     assert!(conn.set_encryption_cipher(CipherMode::Aegis256).is_err());
     assert!(conn

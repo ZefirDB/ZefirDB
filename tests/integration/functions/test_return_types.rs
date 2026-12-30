@@ -5,15 +5,15 @@
 //! the function enums, so a new function is checked as soon as it is added.
 
 use crate::common::TempDatabase;
-use turso_core::native_ext::ReturnType;
-use turso_core::Func;
+use zefirdb_core::native_ext::ReturnType;
+use zefirdb_core::Func;
 
 /// One SQL literal of each kind, used as every argument of a call.
 const SAMPLE_ARGUMENTS: [&str; 6] = ["1", "2.5", "'abc'", "'12'", "x'0102'", "NULL"];
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn results_have_the_declared_return_type(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut checked_calls = 0;
     let mut wrong = Vec::new();
 

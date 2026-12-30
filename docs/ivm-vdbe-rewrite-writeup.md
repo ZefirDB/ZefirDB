@@ -230,7 +230,7 @@ tracks an exact integer total, a floating-point total, and two row counts
 (live non-integer contributions, live non-NULL contributions), every one of
 them a plain running sum that adds on insert and subtracts on retraction.
 This is IVM's own state, separate from the "approx"/"ovrfl" flags the
-window-function accumulator uses for the same functions (`core/types.rs`'s
+window-function accumulator uses for the same functions (`crates/zefirdb-core/types.rs`'s
 `SumAggState`): that flag is sticky by design (SQLite's window frames never
 clear it once set) and must stay that way for window functions, but a
 materialized view has to equal a fresh evaluation of its defining SELECT
@@ -248,7 +248,7 @@ A materialized view has no such per-query scan order, so IVM instead reports
 "integer overflow" exactly when every live contribution is an exact integer
 and their exact total does not fit in `i64`; a non-integer contribution in
 the same group always yields a REAL result rather than an error, matching
-`total()`'s behavior. See `finalize_ivm_sum` in `core/vdbe/execute.rs`.
+`total()`'s behavior. See `finalize_ivm_sum` in `crates/zefirdb-core/vdbe/execute.rs`.
 
 Floating-point addition is not associative, so a materialized view's
 incrementally maintained REAL result can differ from a fresh evaluation of
@@ -311,7 +311,7 @@ These are rejected at CREATE time:
 
 Non-recursive CTEs and FROM subqueries are not gaps.
 Recursive CTEs and writable `WITHOUT ROWID` tables are not counted as IVM gaps
-because Turso's regular engine does not currently support the relevant
+because ZefirDB's regular engine does not currently support the relevant
 behavior either.
 
 ## Verification

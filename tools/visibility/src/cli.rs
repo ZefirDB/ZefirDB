@@ -10,7 +10,7 @@ use crate::facts::Facts;
 use crate::fix::{self, Edit};
 
 const USAGE: &str = "\
-Usage: turso-visibility [--fix] [--base <commit>] [-- <cargo arguments>]
+Usage: zefirdb-visibility [--fix] [--base <commit>] [-- <cargo arguments>]
 
 Finds the items that the working tree adds or changes, compared with <commit>,
 and that have more visibility than their uses need. The default <commit> is

@@ -2,9 +2,9 @@
 name = "sqltest"
 version = "0.1.0"
 edition = "2024"
-description = "SQL test runner for Turso/Limbo with custom DSL"
-license = "MIT"
-repository = "https://github.com/tursodatabase/turso"
+description = "SQL test runner for ZefirDB/ZefirDB with custom DSL"
+license = "Apache-2.0 AND MIT"
+repository = "https://github.com/ZefirDB/ZefirDB"
 
 [lib]
 path = "src/lib.rs"
@@ -46,9 +46,9 @@ glob = "0.3"
 
 chumsky = { workspace = true }
 
-# Turso SQL parser (for splitting multi-statement SQL) and the AST it produces
-turso_ast = { workspace = true }
-turso_parser = { workspace = true }
+# ZefirDB SQL parser (for splitting multi-statement SQL) and the AST it produces
+zefirdb_ast = { workspace = true }
+zefirdb_parser = { workspace = true }
 query-result-oracle = { path = "../query-result-oracle" }
 
 # Bundled SQLite: the in-process oracle matrix cases are verified against.

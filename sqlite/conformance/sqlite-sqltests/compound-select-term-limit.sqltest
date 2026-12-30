@@ -4,7 +4,7 @@
 #
 # A compound with many terms overflowed the stack. SQLite stops at 500 terms
 # (SQLITE_MAX_COMPOUND_SELECT) with "too many terms in compound SELECT", and
-# Turso uses the same limit and the same message.
+# ZefirDB uses the same limit and the same message.
 
 test compound-select-with-500-terms {
     SELECT count(*) FROM (SELECT 1{{repeat:499: UNION ALL SELECT 1}});

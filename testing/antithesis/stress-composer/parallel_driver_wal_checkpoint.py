@@ -1,11 +1,11 @@
 #!/usr/bin/env -S python3 -u
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 from antithesis.random import get_random
 
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)

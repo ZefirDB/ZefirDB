@@ -38,8 +38,8 @@ index 0000000..4444444
 def test_basic():
     locs = squash(SAMPLE)["antithesis_targeted_coverage"]["locations"]
     assert locs == [
-        {"file": "core/foo.rs", "begin_line": 10, "end_line": 13},
-        {"file": "core/foo.rs", "begin_line": 41, "end_line": 42},
+        {"file": "crates/zefirdb-core/foo.rs", "begin_line": 10, "end_line": 13},
+        {"file": "crates/zefirdb-core/foo.rs", "begin_line": 41, "end_line": 42},
         {"file": "new.rs", "begin_line": 1, "end_line": 3},
     ], locs
 
@@ -63,7 +63,7 @@ def test_non_rust_files_are_excluded():
         "--- a/core/y.rs\n+++ b/core/y.rs\n@@ -1,1 +1,2 @@\n a\n+b\n"
     )
     locs = squash(diff)["antithesis_targeted_coverage"]["locations"]
-    assert locs == [{"file": "core/y.rs", "begin_line": 1, "end_line": 2}], locs
+    assert locs == [{"file": "crates/zefirdb-core/y.rs", "begin_line": 1, "end_line": 2}], locs
 
 
 def test_empty():

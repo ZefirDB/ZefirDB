@@ -1,10 +1,10 @@
 {
-  "name": "turso-integration-tests",
+  "name": "zefirdb-integration-tests",
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "npm run test:turso && npm run test:better-sqlite3",
-    "test:turso": "PROVIDER=turso ava __test__/*.test.js",
+    "test": "npm run test:zefirdb && npm run test:better-sqlite3",
+    "test:zefirdb": "PROVIDER=zefirdb ava __test__/*.test.js",
     "test:libsql": "PROVIDER=libsql ava __test__/*.test.js",
     "test:better-sqlite3": "PROVIDER=better-sqlite3 ava __test__/sync.test.js"
   },
@@ -12,7 +12,7 @@
     "ava": "^6.4.1"
   },
   "dependencies": {
-    "@tursodatabase/database": "../../../bindings/javascript/packages/native",
+    "zefirdb": "../../../bindings/javascript/packages/native",
     "better-sqlite3": "12.9.0",
     "libsql": "^0.6.0-pre.41",
     "@libsql/client": "^0.15.15"

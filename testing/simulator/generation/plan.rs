@@ -448,7 +448,7 @@ mod tests {
     fn mvcc_env(output_dir: &tempfile::TempDir) -> SimulatorEnv {
         let mut env = SimulatorEnv::new(
             0xB0BA,
-            &SimulatorCLI::parse_from(["limbo_sim", "--io-backend=memory"]),
+            &SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend=memory"]),
             Paths::new(output_dir.path()),
             SimulationType::Default,
             &Profile::simple_mvcc(),

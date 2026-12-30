@@ -258,7 +258,7 @@ impl Runnable for SnapshotCase {
 }
 
 /// One expansion of a `matrix` block. Runs like a test whose expectation is
-/// produced at run time by the bundled-SQLite oracle: Turso and SQLite must
+/// produced at run time by the bundled-SQLite oracle: ZefirDB and SQLite must
 /// return the same rows in the same order, or both must reject the
 /// statement.
 #[derive(Clone)]
@@ -305,7 +305,7 @@ impl Runnable for MatrixRunCase {
         options: &RunOptions,
     ) -> TestOutcome {
         assert!(results.len() == 1);
-        let turso = results.first().unwrap();
+        let zefirdb = results.first().unwrap();
 
         // Run the same setups + statement against the bundled SQLite. The
         // setup names were validated at parse time, so lookups can't miss.
@@ -322,24 +322,24 @@ impl Runnable for MatrixRunCase {
             Err(message) => return TestOutcome::Error { message },
         };
 
-        match (turso.error.as_ref(), oracle) {
+        match (zefirdb.error.as_ref(), oracle) {
             (Some(_), OracleOutcome::Error(_)) => TestOutcome::Passed,
-            (Some(turso_err), OracleOutcome::Rows(rows)) => TestOutcome::Failed {
+            (Some(zefirdb_err), OracleOutcome::Rows(rows)) => TestOutcome::Failed {
                 reason: format!(
-                    "Turso errored but SQLite returned {} row(s):\n  turso error: {}",
+                    "ZefirDB errored but SQLite returned {} row(s):\n  zefirdb error: {}",
                     rows.len(),
-                    turso_err
+                    zefirdb_err
                 ),
             },
             (None, OracleOutcome::Error(sqlite_err)) => TestOutcome::Failed {
                 reason: format!(
-                    "SQLite errored but Turso returned {} row(s):\n  sqlite error: {}",
-                    turso.rows.len(),
+                    "SQLite errored but ZefirDB returned {} row(s):\n  sqlite error: {}",
+                    zefirdb.rows.len(),
                     sqlite_err
                 ),
             },
             (None, OracleOutcome::Rows(sqlite_rows)) => {
-                if turso.rows == sqlite_rows {
+                if zefirdb.rows == sqlite_rows {
                     return TestOutcome::Passed;
                 }
                 let join = |rows: &[Vec<String>]| {
@@ -349,9 +349,9 @@ impl Runnable for MatrixRunCase {
                         .join("\n")
                 };
                 let sqlite_str = join(&sqlite_rows);
-                let turso_str = join(&turso.rows);
-                let diff = similar::TextDiff::from_lines(&sqlite_str, &turso_str);
-                let mut reason = String::from("--- sqlite (oracle)\n+++ turso\n");
+                let zefirdb_str = join(&zefirdb.rows);
+                let diff = similar::TextDiff::from_lines(&sqlite_str, &zefirdb_str);
+                let mut reason = String::from("--- sqlite (oracle)\n+++ zefirdb\n");
                 for change in diff.iter_all_changes() {
                     let sign = match change.tag() {
                         similar::ChangeTag::Delete => "-",
@@ -423,13 +423,13 @@ fn format_sqlite_snapshot_reference(
 
     let sqlite_explain = sqlite_rows(format!("EXPLAIN {}", snapshot.sql))?;
     reference.push_str(&format_snapshot_content(&sqlite_eqp, &sqlite_explain));
-    let turso_explain = &results.get(1).expect("EXPLAIN already succeeded").rows;
+    let zefirdb_explain = &results.get(1).expect("EXPLAIN already succeeded").rows;
     let sqlite_opcodes = snapshot_opcode_names(&sqlite_explain)?;
-    let turso_opcodes = snapshot_opcode_names(turso_explain)?;
-    let diff = similar::TextDiff::from_lines(&sqlite_opcodes, &turso_opcodes)
+    let zefirdb_opcodes = snapshot_opcode_names(zefirdb_explain)?;
+    let diff = similar::TextDiff::from_lines(&sqlite_opcodes, &zefirdb_opcodes)
         .unified_diff()
         .context_radius(1)
-        .header("sqlite opcodes", "turso opcodes")
+        .header("sqlite opcodes", "zefirdb opcodes")
         .to_string();
     reference.push_str("\n\nOPCODE DIFF\n");
     if diff.is_empty() {
@@ -601,7 +601,7 @@ async fn run_single<B: SqlBackend, R: Runnable>(
         // - test passed
         // - database is not readonly (readonly DBs are pre-generated)
         // - test doesn't expect an error
-        // - MVCC mode is off (MVCC databases have turso-specific format)
+        // - MVCC mode is off (MVCC databases have zefirdb-specific format)
         if test.cross_check_integrity()
             && matches!(outcome, TestOutcome::Passed)
             && !options.db_config.readonly
@@ -1397,16 +1397,16 @@ async fn run_cross_check_integrity(binary: &Path, db_path: &Path) -> Result<(), 
 
     let mut cmd = Command::new(binary);
 
-    // Detect if binary is tursodb (needs -q and list mode flags)
-    let is_turso = binary
+    // Detect if binary is zefirdb (needs -q and list mode flags)
+    let is_zefirdb = binary
         .file_name()
         .and_then(|n| n.to_str())
-        .map(|name| name.starts_with("tursodb") || name.starts_with("turso"))
+        .map(|name| name.starts_with("zefirdb") || name.starts_with("zefirdb"))
         .unwrap_or(false);
 
     cmd.arg(db_path);
 
-    if is_turso {
+    if is_zefirdb {
         cmd.arg("-q");
         cmd.arg("-m").arg("list");
     }

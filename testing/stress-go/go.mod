@@ -5,10 +5,9 @@ go 1.24.0
 toolchain go1.24.10
 
 require (
-	github.com/tursodatabase/turso-go-platform-libs v0.0.0-20251210190052-57d6c2f7db38
 	gorm.io/driver/sqlite v1.5.6
 	gorm.io/gorm v1.25.12
-	turso.tech/database/tursogo v0.0.0
+	github.com/ZefirDB/ZefirDB/bindings/go v0.0.0
 )
 
 require (
@@ -20,4 +19,4 @@ require (
 	golang.org/x/text v0.14.0 // indirect
 )
 
-replace turso.tech/database/tursogo => ../bindings/go
+replace github.com/ZefirDB/ZefirDB/bindings/go => ../bindings/go

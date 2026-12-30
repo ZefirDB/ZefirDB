@@ -57,7 +57,7 @@ expect {
     3|10|99
 }
 
-# SQLite scans the table for the terms that follow. Turso can find the rows with a scan of the
+# SQLite scans the table for the terms that follow. ZefirDB can find the rows with a scan of the
 # index, but it also updates them in rowid order.
 
 test update-or-ignore-where-expression-updates-lowest-rowid-first {
@@ -194,7 +194,7 @@ expect {
 }
 
 # After ANALYZE, SQLite can also seek with the second column, if each value of the first column
-# has many rows (skip-scan). Without the statistics, it scans the table. In a transaction, Turso
+# has many rows (skip-scan). Without the statistics, it scans the table. In a transaction, ZefirDB
 # has not loaded the statistics yet.
 test update-or-ignore-with-skip-scan-after-analyze-updates-in-index-order {
     CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, u INTEGER UNIQUE);
@@ -214,7 +214,7 @@ expect {
     206|2|6|999
 }
 
-# SQLite seeks in t_b. Turso scans t_ab, because it has all the columns that the UPDATE reads.
+# SQLite seeks in t_b. ZefirDB scans t_ab, because it has all the columns that the UPDATE reads.
 test update-or-ignore-with-seek-in-other-index-updates-in-index-order {
     CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, u INTEGER UNIQUE);
     CREATE INDEX t_ab ON t(a, b);

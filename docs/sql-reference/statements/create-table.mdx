@@ -100,7 +100,7 @@ CREATE TABLE events (
 );
 ```
 
-Without `AUTOINCREMENT`, Turso may reuse rowid values after rows are deleted. With `AUTOINCREMENT`, automatically generated rowids are greater than any rowid that has ever existed in a committed row for the table, even if rows have been deleted.
+Without `AUTOINCREMENT`, ZefirDB may reuse rowid values after rows are deleted. With `AUTOINCREMENT`, automatically generated rowids are greater than any rowid that has ever existed in a committed row for the table, even if rows have been deleted.
 
 <Info>
 `AUTOINCREMENT` adds minor overhead because it maintains a committed high-water mark. Rolled-back inserts do not have to permanently burn their generated rowids, but gaps are still possible when concurrent transactions commit later generated values.
@@ -110,12 +110,12 @@ Without `AUTOINCREMENT`, Turso may reuse rowid values after rows are deleted. Wi
 **AUTOINCREMENT under MVCC (`journal_mode=mvcc`)**: `sqlite_sequence` is updated lazily — only when the WAL is checkpointed. Between checkpoints it may lag the actual high-water mark or be empty for a freshly-created AUTOINCREMENT table. Do **not** rely on `sqlite_sequence` to recover the current value in MVCC mode. Instead, query the internal sequence backing table directly:
 
 ```sql
-SELECT MAX(value) FROM "__turso_internal_seq___turso_internal_autoincrement_<table_name>";
+SELECT MAX(value) FROM "__zefirdb_internal_seq___zefirdb_internal_autoincrement_<table_name>";
 ```
 
 This row is updated immediately by every committed (and durably-burnt) `nextval`. After `PRAGMA wal_checkpoint(TRUNCATE)`, `sqlite_sequence` is coalesced to a single row per AUTOINCREMENT table and is then safe to read with normal SQLite-compatible queries.
 
-Note also that MVCC autoincrement does **not** un-burn rolled-back rowids — a `ROLLBACK` after `INSERT` leaves a gap rather than recycling the rowid. SQLite WAL mode and Turso's WAL mode both un-burn on rollback; only MVCC mode keeps them burnt.
+Note also that MVCC autoincrement does **not** un-burn rolled-back rowids — a `ROLLBACK` after `INSERT` leaves a gap rather than recycling the rowid. SQLite WAL mode and ZefirDB's WAL mode both un-burn on rollback; only MVCC mode keeps them burnt.
 </Warning>
 
 ### NOT NULL
@@ -199,7 +199,7 @@ Specifies the collation sequence used for text comparisons and sorting on the co
 | `NOCASE` | Case-insensitive comparison for ASCII characters |
 | `RTRIM` | Like `BINARY`, but ignores trailing spaces |
 
-Turso also resolves locale-aware collations and custom collations registered on the connection. An unknown collation name now raises a `no such collation sequence` error rather than being silently ignored.
+ZefirDB also resolves locale-aware collations and custom collations registered on the connection. An unknown collation name now raises a `no such collation sequence` error rather than being silently ignored.
 
 ```sql
 CREATE TABLE contacts (
@@ -267,7 +267,7 @@ CREATE TABLE assignments (
 ### Sort Order and NULL Placement in Table Constraints
 
 <Info>
-**Turso Extension**: SQLite rejects `NULLS FIRST` and `NULLS LAST` in `PRIMARY KEY` and `UNIQUE` definitions. Turso supports them fully.
+**ZefirDB Extension**: SQLite rejects `NULLS FIRST` and `NULLS LAST` in `PRIMARY KEY` and `UNIQUE` definitions. ZefirDB supports them fully.
 </Info>
 
 Each column in a table-level `PRIMARY KEY` or `UNIQUE` constraint may declare a sort direction and a NULL placement for the automatic index that enforces the constraint. These work exactly like they do in [CREATE INDEX](/docs/sql-reference/statements/create-index#nulls-first-last): the placement decides where NULLs are stored in the index, and an `ORDER BY` that asks for the same ordering can read from the index without a sort step.
@@ -294,7 +294,7 @@ The clause is accepted but has no effect where the key can never hold a NULL:
 On an ordinary rowid table, a non-`INTEGER` `PRIMARY KEY` does allow NULLs (a long-standing SQLite quirk), so the declared placement is visible there.
 
 <Warning>
-A database whose schema uses `NULLS FIRST` or `NULLS LAST` cannot be opened by stock SQLite, because SQLite fails to parse the stored schema. Use this feature only for databases that stay on Turso.
+A database whose schema uses `NULLS FIRST` or `NULLS LAST` cannot be opened by stock SQLite, because SQLite fails to parse the stored schema. Use this feature only for databases that stay on ZefirDB.
 </Warning>
 
 ### Table-Level CHECK

@@ -1,5 +1,5 @@
 @database :memory:
-@skip-file-if sqlite "change data capture is a turso-specific feature"
+@skip-file-if sqlite "change data capture is a zefirdb-specific feature"
 
 # The PRAGMA can name the CDC table in a case that differs from the name in
 # sqlite_schema. The table must keep its version, or the changes get the v1
@@ -10,7 +10,7 @@ test cdc-table-name-in-new-case-keeps-version {
     PRAGMA capture_data_changes_conn('off');
     PRAGMA capture_data_changes_conn('full,MYCDC');
     INSERT INTO t VALUES (2, 3);
-    SELECT * FROM turso_cdc_version ORDER BY table_name;
+    SELECT * FROM zefirdb_cdc_version ORDER BY table_name;
     SELECT change_id, change_type, table_name, id FROM mycdc WHERE change_id > 2;
 }
 expect {
@@ -27,7 +27,7 @@ test cdc-legacy-table-name-in-new-case-is-v1 {
     CREATE TABLE t(a INTEGER PRIMARY KEY, b);
     PRAGMA capture_data_changes_conn('full,mycdc');
     INSERT INTO t VALUES (2, 3);
-    SELECT * FROM turso_cdc_version;
+    SELECT * FROM zefirdb_cdc_version;
     SELECT change_id, change_type, table_name, id FROM mycdc;
 }
 expect {
@@ -43,10 +43,10 @@ test cdc-drop-table-removes-version-rows-of-each-case {
     PRAGMA capture_data_changes_conn('full,MYCDC');
     PRAGMA capture_data_changes_conn('off');
     DROP TABLE mycdc;
-    SELECT count(*) FROM turso_cdc_version;
+    SELECT count(*) FROM zefirdb_cdc_version;
     CREATE TABLE mycdc (change_id INTEGER PRIMARY KEY AUTOINCREMENT, change_time INTEGER, change_type INTEGER, table_name TEXT, id, before BLOB, after BLOB, updates BLOB);
     PRAGMA capture_data_changes_conn('full,mycdc');
-    SELECT * FROM turso_cdc_version;
+    SELECT * FROM zefirdb_cdc_version;
 }
 expect {
     0

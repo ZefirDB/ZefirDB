@@ -10,10 +10,10 @@ DB_FILE="$TPCH_DIR/TPC-H.db"
 "$REPO_ROOT/scripts/install-sqlite3.sh"
 SQLITE3_BIN="$REPO_ROOT/.sqlite3/sqlite3"
 
-# Build Limbo in release mode if it's not already built
-if [ ! -f "$RELEASE_BUILD_DIR/tursodb" ]; then
-    echo "Building Limbo..."
-    cargo build --bin tursodb --release
+# Build ZefirDB in release mode if it's not already built
+if [ ! -f "$RELEASE_BUILD_DIR/zefirdb" ]; then
+    echo "Building ZefirDB..."
+    cargo build --bin zefirdb --release
 fi
 
 # Download the TPC-H database if it doesn't exist

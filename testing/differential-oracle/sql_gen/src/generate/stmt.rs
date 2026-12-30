@@ -632,7 +632,7 @@ fn generate_update_of_one_of<C: Capabilities>(
             returning,
             // An UPDATE ... FROM whose join matches a target row against several
             // source rows uses one of them, chosen by scan order. Force a table
-            // scan on the target and sources so SQLite and Turso pick the same
+            // scan on the target and sources so SQLite and ZefirDB pick the same
             // one. Plain UPDATEs are order-independent and keep their coverage.
             not_indexed: from_clause.is_some(),
         }))
@@ -802,7 +802,7 @@ fn generate_from_column_ref(
 ///
 /// `allow_fail` gates OR FAIL. OR FAIL keeps the rows updated before the
 /// conflicting one, so for a multi-row UPDATE the surviving rows depend on the
-/// order rows are visited — which SQLite and Turso need not share. Callers
+/// order rows are visited — which SQLite and ZefirDB need not share. Callers
 /// whose result would then be order-dependent pass `false`.
 fn generate_conflict_clause(
     ctx: &mut Context,
@@ -1236,7 +1236,7 @@ pub fn generate_create_table<C: Capabilities>(
         // Generated columns cannot have DEFAULT, NOT NULL, or UNIQUE.
         // A generated column without a declared type is not generated: the
         // bundled SQLite 3.50.2 stores an integral REAL that such a column
-        // copies from a REAL column as an INTEGER, while Turso and SQLite 3.54
+        // copies from a REAL column as an INTEGER, while ZefirDB and SQLite 3.54
         // keep the REAL.
         let generated = if default.is_none()
             && !matches!(data_type, DataType::Any | DataType::Blob | DataType::Null)

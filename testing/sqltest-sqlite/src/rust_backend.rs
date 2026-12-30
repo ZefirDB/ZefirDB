@@ -14,14 +14,14 @@ use sqltest::{
 use std::collections::HashSet;
 use std::sync::Arc;
 use tempfile::NamedTempFile;
-use turso::{Builder, Connection, Database, Value};
-use turso_ast::{Cmd, Stmt};
+use zefirdb::{Builder, Connection, Database, Value};
+use zefirdb_ast::{Cmd, Stmt};
 
-const TURSO_RUST_EXPERIMENTAL_FEATURES: &[&str] =
+const ZEFIRDB_RUST_EXPERIMENTAL_FEATURES: &[&str] =
     &["attach", "index_method", "views", "vacuum", "without_rowid"];
 
-fn apply_turso_experimental_features(mut builder: Builder) -> Builder {
-    for feature in TURSO_RUST_EXPERIMENTAL_FEATURES {
+fn apply_zefirdb_experimental_features(mut builder: Builder) -> Builder {
+    for feature in ZEFIRDB_RUST_EXPERIMENTAL_FEATURES {
         builder = match *feature {
             "attach" => builder.experimental_attach(true),
             "index_method" => builder.experimental_index_method(true),
@@ -34,7 +34,7 @@ fn apply_turso_experimental_features(mut builder: Builder) -> Builder {
     builder
 }
 
-/// Native Rust backend using Turso bindings directly
+/// Native Rust backend using ZefirDB bindings directly
 pub struct RustBackend {
     /// Resolver for default database paths
     default_db_resolver: Option<Arc<dyn DefaultDatabaseResolver>>,
@@ -123,8 +123,8 @@ impl SqlBackend for RustBackend {
             }
         };
 
-        // Create the database using the Turso builder
-        let db = apply_turso_experimental_features(Builder::new_local(&db_path))
+        // Create the database using the ZefirDB builder
+        let db = apply_zefirdb_experimental_features(Builder::new_local(&db_path))
             .build()
             .await
             .map_err(|e| BackendError::CreateDatabase(e.to_string()))?;
@@ -154,7 +154,7 @@ impl SqlBackend for RustBackend {
     }
 }
 
-/// A database instance backed by Turso Rust bindings
+/// A database instance backed by ZefirDB Rust bindings
 struct RustDatabaseInstance {
     /// The database handle (kept alive for the connection)
     _db: Database,
@@ -207,14 +207,14 @@ impl RustDatabaseInstance {
         &self,
         sql: &str,
         verify_materialized_views: bool,
-    ) -> Result<QueryResult, turso::Error> {
+    ) -> Result<QueryResult, zefirdb::Error> {
         let mut all_rows = Vec::new();
         let mut remaining = sql;
 
         // FIXME: Overhead of having to parse the query twice, but at least we are correct
-        // Use turso_parser to properly split SQL into statements
+        // Use zefirdb_parser to properly split SQL into statements
         while !remaining.trim().is_empty() {
-            let mut parser = turso_parser::parser::Parser::new(remaining.as_bytes());
+            let mut parser = zefirdb_parser::parser::Parser::new(remaining.as_bytes());
 
             match parser.next() {
                 Some(Ok(_cmd)) => {
@@ -250,7 +250,7 @@ impl RustDatabaseInstance {
                     remaining = &remaining[offset..];
                 }
                 Some(Err(e)) => {
-                    return Err(turso::Error::Error(e.to_string()));
+                    return Err(zefirdb::Error::Error(e.to_string()));
                 }
                 None => {
                     // No more statements
@@ -262,7 +262,7 @@ impl RustDatabaseInstance {
         Ok(QueryResult::success(all_rows))
     }
 
-    async fn collect_typed_result(&self, sql: &str) -> Result<ResultSet, turso::Error> {
+    async fn collect_typed_result(&self, sql: &str) -> Result<ResultSet, zefirdb::Error> {
         let mut stmt = self.conn.prepare(sql).await?;
         let column_count = stmt.column_count();
         let mut query_rows = stmt.query(()).await?;
@@ -275,10 +275,10 @@ impl RustDatabaseInstance {
             rows.push(TypedRow(values));
         }
         ResultSet::new(column_count, rows)
-            .map_err(|error| turso::Error::Error(format!("invalid typed query result: {error}")))
+            .map_err(|error| zefirdb::Error::Error(format!("invalid typed query result: {error}")))
     }
 
-    async fn materialized_view_definitions(&self) -> Result<Vec<(String, String)>, turso::Error> {
+    async fn materialized_view_definitions(&self) -> Result<Vec<(String, String)>, zefirdb::Error> {
         let mut stmt = self
             .conn
             .prepare(
@@ -294,7 +294,7 @@ impl RustDatabaseInstance {
             let name = match row.get_value(0)? {
                 Value::Text(name) => name,
                 value => {
-                    return Err(turso::Error::Error(format!(
+                    return Err(zefirdb::Error::Error(format!(
                         "materialized-view schema name is not text: {value:?}"
                     )));
                 }
@@ -302,23 +302,25 @@ impl RustDatabaseInstance {
             let create_sql = match row.get_value(1)? {
                 Value::Text(sql) => sql,
                 value => {
-                    return Err(turso::Error::Error(format!(
+                    return Err(zefirdb::Error::Error(format!(
                         "materialized-view schema SQL is not text for {name}: {value:?}"
                     )));
                 }
             };
-            let command = turso_parser::parser::Parser::new(create_sql.as_bytes())
+            let command = zefirdb_parser::parser::Parser::new(create_sql.as_bytes())
                 .next_cmd()
                 .map_err(|error| {
-                    turso::Error::Error(format!(
+                    zefirdb::Error::Error(format!(
                         "cannot parse stored materialized-view SQL for {name}: {error}"
                     ))
                 })?
                 .ok_or_else(|| {
-                    turso::Error::Error(format!("stored materialized-view SQL for {name} is empty"))
+                    zefirdb::Error::Error(format!(
+                        "stored materialized-view SQL for {name} is empty"
+                    ))
                 })?;
             let Cmd::Stmt(Stmt::CreateMaterializedView { select, .. }) = command else {
-                return Err(turso::Error::Error(format!(
+                return Err(zefirdb::Error::Error(format!(
                     "schema row for materialized view {name} is not CREATE MATERIALIZED VIEW"
                 )));
             };
@@ -330,7 +332,7 @@ impl RustDatabaseInstance {
     fn chosen_value_collations(
         &self,
         view_name: &str,
-    ) -> Result<Vec<Option<ChosenValue>>, turso::Error> {
+    ) -> Result<Vec<Option<ChosenValue>>, zefirdb::Error> {
         self.conn
             .materialized_view_chosen_value_collations(view_name)?
             .into_iter()
@@ -338,7 +340,7 @@ impl RustDatabaseInstance {
                 collation
                     .map(|name| {
                         ChosenValueCollation::from_name(&name).map(ChosenValue::from).ok_or_else(|| {
-                            turso::Error::Error(format!(
+                            zefirdb::Error::Error(format!(
                                 "materialized view {view_name} chose a value under collation {name}, which the verifier does not know"
                             ))
                         })
@@ -348,7 +350,7 @@ impl RustDatabaseInstance {
             .collect()
     }
 
-    async fn verify_materialized_views(&self, checkpoint_sql: &str) -> Result<(), turso::Error> {
+    async fn verify_materialized_views(&self, checkpoint_sql: &str) -> Result<(), zefirdb::Error> {
         let definitions = self.materialized_view_definitions().await?;
         let mut failures = Vec::new();
         let mut comparisons = Vec::new();
@@ -387,7 +389,7 @@ impl RustDatabaseInstance {
         if failures.is_empty() {
             Ok(())
         } else {
-            Err(turso::Error::Error(format!(
+            Err(zefirdb::Error::Error(format!(
                 "materialized-view invariant failed after statement:\n  {checkpoint_sql}\n\n{}",
                 failures.join("\n\n")
             )))
@@ -447,7 +449,7 @@ impl DatabaseInstance for RustDatabaseInstance {
     }
 }
 
-/// Convert a Turso Value to its string representation
+/// Convert a ZefirDB Value to its string representation
 ///
 /// This matches the output format expected by the test framework:
 /// - NULL becomes empty string (matching CLI list mode)

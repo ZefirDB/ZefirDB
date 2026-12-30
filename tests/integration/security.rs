@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use turso_core::ast;
-use turso_core::security::roles::SessionRole;
-use turso_core::Connection;
-use turso_core::Database;
-use turso_core::MemoryIO;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::ast;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::Connection;
+use zefirdb_core::Database;
+use zefirdb_core::MemoryIO;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn create_role_fails_under_a_dialect_without_roles() {
@@ -15,7 +15,7 @@ fn create_role_fails_under_a_dialect_without_roles() {
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
     let error = create_role(&conn, "alice").unwrap_err();
@@ -35,7 +35,7 @@ fn drop_role_fails_under_a_dialect_without_roles() {
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     let drop_role = ast::Cmd::Stmt(ast::Stmt::DropRole {
         if_exists: true,
@@ -53,7 +53,7 @@ fn drop_role_fails_under_a_dialect_without_roles() {
     );
 }
 
-fn create_role(conn: &Arc<Connection>, name: &str) -> turso_core::Result<()> {
+fn create_role(conn: &Arc<Connection>, name: &str) -> zefirdb_core::Result<()> {
     let create_role = ast::Cmd::Stmt(ast::Stmt::CreateRole {
         role_name: name.to_string(),
         options: ast::RoleOptions::default(),
@@ -69,14 +69,14 @@ fn row_security_statements_reject_a_materialized_view() {
     let db = Database::open_file_with_flags(
         Arc::new(MemoryIO::new()),
         "row-security-materialized-view.db",
-        turso_core::OpenFlags::default(),
-        turso_core::DatabaseOpts::new().with_views(true),
+        zefirdb_core::OpenFlags::default(),
+        zefirdb_core::DatabaseOpts::new().with_views(true),
         None,
         Arc::new(SqliteDialect),
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     conn.execute("CREATE TABLE t (x)").unwrap();
     conn.execute("CREATE MATERIALIZED VIEW mv AS SELECT x FROM t")
@@ -122,7 +122,7 @@ fn enabling_row_security_fails_under_a_dialect_without_it() {
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     conn.execute("CREATE TABLE t (x)").unwrap();
     let enable = ast::Cmd::Stmt(ast::Stmt::AlterTable(ast::AlterTable {
@@ -153,7 +153,7 @@ fn dialect_without_roles_refuses_role_owner_privilege_and_row_security_statement
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     conn.execute("CREATE TABLE t(a)").unwrap();
     conn.execute("CREATE SEQUENCE s").unwrap();
@@ -254,7 +254,7 @@ fn dialect_without_roles_refuses_role_owner_privilege_and_row_security_statement
     for (stmt, expected) in statements {
         let description = format!("{stmt:?}");
         match conn.prepare_ast_stmt(stmt) {
-            Err(turso_core::LimboError::ParseError(message)) => {
+            Err(zefirdb_core::ZefirError::ParseError(message)) => {
                 assert_eq!(message, expected, "{description}")
             }
             Err(other) => panic!("{description}: expected a parse error, got {other:?}"),

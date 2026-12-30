@@ -11,7 +11,7 @@ from time import perf_counter, sleep
 from typing import Dict
 
 from cli_tests.console import error, info, test
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 
 # Ask cargo where build artefacts live (honours CARGO_TARGET_DIR)
 _TARGET_DIR = subprocess.run(
@@ -20,7 +20,7 @@ _TARGET_DIR = subprocess.run(
     text=True,
     check=True,
 ).stdout.strip()
-LIMBO_BIN = Path(_TARGET_DIR) / "release" / "tursodb"
+ZEFIRDB_BIN = Path(_TARGET_DIR) / "release" / "zefirdb"
 DB_FILE = Path("testing/system/temp.db")
 vfs_list = ["syscall"]
 if platform.system() == "Linux":
@@ -37,11 +37,11 @@ def append_time(times, start, perf_counter):
 
 def bench_one(vfs: str, sql: str, iterations: int) -> list[float]:
     """
-    Launch a single Limbo process with the requested VFS, run `sql`
+    Launch a single ZefirDB process with the requested VFS, run `sql`
     `iterations` times, return a list of elapsed wall‑clock times.
     """
-    shell = TestTursoShell(
-        exec_name=str(LIMBO_BIN),
+    shell = TestZefirShell(
+        exec_name=str(ZEFIRDB_BIN),
         flags=f"-m list --vfs {vfs} {DB_FILE}",
         init_commands="",
     )
@@ -76,7 +76,7 @@ def cleanup_temp_db() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Benchmark a SQL statement against all Limbo VFS back‑ends.")
+    parser = argparse.ArgumentParser(description="Benchmark a SQL statement against all ZefirDB VFS back‑ends.")
     parser.add_argument("sql", help="SQL statement to execute (quote it)")
     parser.add_argument("iterations", type=int, help="number of repetitions")
     args = parser.parse_args()

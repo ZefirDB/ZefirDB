@@ -54,9 +54,9 @@ impl Profile for ScanHeavy {
                     items.push(WorkItem {
                         sql: "INSERT INTO bench (id, data, value) VALUES (?, ?, ?)".to_string(),
                         params: vec![
-                            turso::Value::Integer(id as i64),
-                            turso::Value::Text(format!("seed_{id}")),
-                            turso::Value::Real(id as f64 * 0.5),
+                            zefirdb::Value::Integer(id as i64),
+                            zefirdb::Value::Text(format!("seed_{id}")),
+                            zefirdb::Value::Real(id as f64 * 0.5),
                         ],
                     });
                 }
@@ -78,7 +78,7 @@ impl Profile for ScanHeavy {
                         let pattern = format!("seed_{}", self.current_iteration % SEED_ROWS);
                         items.push(WorkItem {
                             sql: "SELECT * FROM bench WHERE data LIKE ?".to_string(),
-                            params: vec![turso::Value::Text(format!("%{pattern}%"))],
+                            params: vec![zefirdb::Value::Text(format!("%{pattern}%"))],
                         });
                     }
                     batches.push(items);

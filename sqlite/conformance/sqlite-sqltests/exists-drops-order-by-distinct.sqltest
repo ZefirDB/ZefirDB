@@ -3,7 +3,7 @@
 # EXISTS only checks whether a row comes out, so SQLite drops ORDER BY and
 # DISTINCT from the subquery (select.c, "dropping superfluous ORDER BY").
 # Dropped ORDER BY terms are still name-resolved but never evaluated, so a
-# term that would fail at runtime must not fail the query. Turso previously
+# term that would fail at runtime must not fail the query. ZefirDB previously
 # kept both: an overflowing ORDER BY term errored the whole statement, and
 # DISTINCT+OFFSET counted distinct rows where SQLite counts plain rows.
 

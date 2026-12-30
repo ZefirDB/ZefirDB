@@ -23,14 +23,14 @@ path = "src/fts_memory.rs"
 required-features = ["fts"]
 
 [features]
-stacker = ["turso/stacker"]
-fts = ["turso/fts", "dep:tempfile", "dep:turso_core", "dep:turso_sqlite"]
+stacker = ["zefirdb/stacker"]
+fts = ["zefirdb/fts", "dep:tempfile", "dep:zefirdb-core", "dep:zefirdb_sqlite"]
 
 [dependencies]
-turso_sqlite = { path = "../../sqlite/frontend", optional = true }
-turso = { path = "../../bindings/rust", default-features = false }
-turso_core = { path = "../../core", optional = true, default-features = false, features = ["fs", "fts", "test_helper"] }
-turso_parser = { workspace = true }
+zefirdb_sqlite = { path = "../../sqlite/frontend", optional = true }
+zefirdb = { path = "../../bindings/rust", default-features = false }
+zefirdb-core = { path = "../../crates/zefirdb-core", optional = true, default-features = false, features = ["fs", "fts", "test_helper"] }
+zefirdb_parser = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, default-features = true, features = ["full"] }
 tracing-subscriber = { workspace = true }

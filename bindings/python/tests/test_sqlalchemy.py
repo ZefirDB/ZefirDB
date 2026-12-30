@@ -13,7 +13,7 @@ sqlalchemy = pytest.importorskip("sqlalchemy")
 from sqlalchemy import Column, Integer, LargeBinary, MetaData, String, Table, create_engine, select, text  # noqa: E402
 from sqlalchemy.engine import URL  # noqa: E402
 from sqlalchemy.orm import Session, declarative_base  # noqa: E402
-from turso.sqlalchemy import TursoDialect  # noqa: E402
+from zefirdb.sqlalchemy import ZefirDialect  # noqa: E402
 
 
 class TestSQLAlchemyVersionGuard:
@@ -32,7 +32,7 @@ class TestSQLAlchemyVersionGuard:
         ],
     )
     def test_old_sqlalchemy_raises_clear_import_error(self, monkeypatch, version, asyncio_module_layout):
-        """Importing turso.sqlalchemy under SQLAlchemy < 2.0.45 must raise the
+        """Importing zefirdb.sqlalchemy under SQLAlchemy < 2.0.45 must raise the
         version-guard ImportError, not an error about SQLAlchemy internals.
         Floors verified empirically: AsyncAdapt_dbapi_module first shipped in
         2.0.42, multi-CHECK reflection was fixed in 2.0.45. Each parametrized
@@ -44,19 +44,19 @@ class TestSQLAlchemyVersionGuard:
         elif asyncio_module_layout == "missing-name":
             empty_module = types.ModuleType("sqlalchemy.connectors.asyncio")
             monkeypatch.setitem(sys.modules, "sqlalchemy.connectors.asyncio", empty_module)
-        monkeypatch.delitem(sys.modules, "turso.sqlalchemy", raising=False)
-        monkeypatch.delitem(sys.modules, "turso.sqlalchemy.dialect", raising=False)
+        monkeypatch.delitem(sys.modules, "zefirdb.sqlalchemy", raising=False)
+        monkeypatch.delitem(sys.modules, "zefirdb.sqlalchemy.dialect", raising=False)
 
         with pytest.raises(ImportError, match=r"SQLAlchemy >= 2\.0\.45"):
-            importlib.import_module("turso.sqlalchemy")
+            importlib.import_module("zefirdb.sqlalchemy")
 
 
-class TestTursoDialectImport:
-    """Test TursoDialect module imports."""
+class TestZefirDialectImport:
+    """Test ZefirDialect module imports."""
 
     def test_import_dbapi(self):
-        """Test that import_dbapi returns turso module."""
-        dbapi = TursoDialect.import_dbapi()
+        """Test that import_dbapi returns zefirdb module."""
+        dbapi = ZefirDialect.import_dbapi()
         assert hasattr(dbapi, "connect")
         assert hasattr(dbapi, "Connection")
         assert hasattr(dbapi, "Cursor")
@@ -64,17 +64,17 @@ class TestTursoDialectImport:
 
     def test_dialect_attributes(self):
         """Test dialect class attributes."""
-        assert TursoDialect.name == "sqlite"
-        assert TursoDialect.driver == "turso"
+        assert ZefirDialect.name == "sqlite"
+        assert ZefirDialect.driver == "zefirdb"
 
 
-class TestTursoDialectURLParsing:
-    """Test URL parsing for basic TursoDialect."""
+class TestZefirDialectURLParsing:
+    """Test URL parsing for basic ZefirDialect."""
 
     def test_memory_database(self):
         """Test in-memory database URL."""
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso", database=":memory:")
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb", database=":memory:")
 
         args, kwargs = dialect.create_connect_args(url)
 
@@ -83,8 +83,8 @@ class TestTursoDialectURLParsing:
 
     def test_file_database(self):
         """Test file-based database URL."""
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso", database="/path/to/db.db")
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb", database="/path/to/db.db")
 
         args, kwargs = dialect.create_connect_args(url)
 
@@ -92,9 +92,9 @@ class TestTursoDialectURLParsing:
 
     def test_isolation_level_param(self):
         """Test isolation_level query parameter."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         url = URL.create(
-            "sqlite+turso", database="test.db", query={"isolation_level": "IMMEDIATE"}
+            "sqlite+zefirdb", database="test.db", query={"isolation_level": "IMMEDIATE"}
         )
 
         args, kwargs = dialect.create_connect_args(url)
@@ -104,9 +104,9 @@ class TestTursoDialectURLParsing:
 
     def test_autocommit_isolation_level(self):
         """Test AUTOCOMMIT isolation level converts to None."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         url = URL.create(
-            "sqlite+turso", database="test.db", query={"isolation_level": "AUTOCOMMIT"}
+            "sqlite+zefirdb", database="test.db", query={"isolation_level": "AUTOCOMMIT"}
         )
 
         args, kwargs = dialect.create_connect_args(url)
@@ -114,9 +114,9 @@ class TestTursoDialectURLParsing:
         assert kwargs["isolation_level"] is None
 
     def test_timeout_param(self):
-        """Test timeout query parameter is passed to turso.connect as seconds."""
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso", database="test.db", query={"timeout": "2.5"})
+        """Test timeout query parameter is passed to zefirdb.connect as seconds."""
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb", database="test.db", query={"timeout": "2.5"})
 
         args, kwargs = dialect.create_connect_args(url)
 
@@ -130,8 +130,8 @@ class TestPoolClass:
         """Test that :memory: databases use SingletonThreadPool."""
         from sqlalchemy import pool
 
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso", database=":memory:")
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb", database=":memory:")
 
         pool_class = dialect.get_pool_class(url)
 
@@ -141,8 +141,8 @@ class TestPoolClass:
         """Test that file databases use QueuePool."""
         from sqlalchemy import pool
 
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso", database="test.db")
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb", database="test.db")
 
         pool_class = dialect.get_pool_class(url)
 
@@ -150,11 +150,11 @@ class TestPoolClass:
 
 
 class TestBasicDialectIntegration:
-    """Integration tests for the basic TursoDialect."""
+    """Integration tests for the basic ZefirDialect."""
 
     def test_basic_crud(self):
         """Test basic CRUD operations through SQLAlchemy."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
 
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE test (id INTEGER, name TEXT)"))
@@ -169,7 +169,7 @@ class TestBasicDialectIntegration:
     def test_large_binary_round_trip(self):
         """LargeBinary values are bound through the DB-API Binary constructor."""
         table = Table("blobs", MetaData(), Column("id", Integer, primary_key=True), Column("data", LargeBinary))
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
 
         with engine.begin() as conn:
             table.create(conn)
@@ -187,7 +187,7 @@ class TestBasicDialectIntegration:
             id = Column(Integer, primary_key=True)
             name = Column(String(100))
 
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         Base.metadata.create_all(engine)
 
         with Session(engine) as session:
@@ -207,7 +207,7 @@ class TestBasicDialectIntegration:
             "name": ["Alice", "Bob", "Charlie"],
         })
 
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
 
         with engine.connect() as conn:
             # First insert
@@ -226,7 +226,7 @@ class TestBasicDialectIntegration:
 
     def test_threads_writing_to_one_file_database(self, tmp_path):
         """Threads writing through one engine wait for each other's write locks."""
-        engine = create_engine(f"sqlite+turso:///{tmp_path / 'threads.db'}")
+        engine = create_engine(f"sqlite+zefirdb:///{tmp_path / 'threads.db'}")
         with engine.begin() as conn:
             conn.execute(text("CREATE TABLE test (thread INTEGER, n INTEGER)"))
 
@@ -253,7 +253,7 @@ class TestBasicDialectIntegration:
     def test_reflection_on_simple_table(self):
         """Reflection on a table with no FKs, indexes, or UNIQUE clauses
         returns empty for each — and never raises."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
 
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)"))
@@ -271,21 +271,21 @@ class TestBasicDialectIntegration:
 # ── Phase 1: Missing Unit Tests ──────────────────────────────────
 
 
-class TestTursoDialectMixin:
-    """Test the reflection surface after _TursoDialectMixin overrides.
+class TestZefirDialectMixin:
+    """Test the reflection surface after _ZefirDialectMixin overrides.
 
     Index, unique-constraint, check-constraint, and foreign-key reflection is
-    delegated to SQLAlchemy's parent SQLite dialect (Turso supports `PRAGMA
+    delegated to SQLAlchemy's parent SQLite dialect (ZefirDB supports `PRAGMA
     index_list`, `index_info`, `index_xinfo`, `foreign_key_list`, and returns
     full DDL via `sqlite_master.sql`).
 
     Temp-table reflection still returns empty stubs because
-    `sqlite_temp_master` is not implemented in Turso.
+    `sqlite_temp_master` is not implemented in ZefirDB.
     """
 
     @pytest.fixture
     def engine(self):
-        return create_engine("sqlite+turso:///:memory:")
+        return create_engine("sqlite+zefirdb:///:memory:")
 
     @pytest.fixture
     def inspector(self, engine):
@@ -344,7 +344,7 @@ class TestTursoDialectMixin:
 
     def test_get_indexes_user_index(self):
         """A user-created index is reflected with name, columns, unique flag."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE t (a INTEGER, b TEXT)"))
             conn.execute(text("CREATE INDEX i_a ON t(a)"))
@@ -362,7 +362,7 @@ class TestTursoDialectMixin:
     def test_get_indexes_filters_unique_autoindex(self):
         """`get_indexes` hides `sqlite_autoindex_*`; that constraint surfaces
         in `get_unique_constraints` instead."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE t (a INTEGER UNIQUE, b TEXT)"))
             conn.commit()
@@ -379,7 +379,7 @@ class TestTursoDialectMixin:
 
     def test_get_indexes_unique_index(self):
         """`CREATE UNIQUE INDEX` reflects with `unique=True`."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE t (a INTEGER, b TEXT)"))
             conn.execute(text("CREATE UNIQUE INDEX i_u ON t(a)"))
@@ -397,7 +397,7 @@ class TestTursoDialectMixin:
 
     def test_get_unique_constraints_named_table_level(self):
         """Named table-level UNIQUE: `sqlite_master.sql` regex extracts name."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text(
                 "CREATE TABLE t (a INTEGER, b INTEGER, "
@@ -417,7 +417,7 @@ class TestTursoDialectMixin:
 
     def test_get_check_constraints_inline(self):
         """Inline column CHECK is reflected with its sqltext."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE t (c INTEGER CHECK (c > 0))"))
             conn.commit()
@@ -431,7 +431,7 @@ class TestTursoDialectMixin:
 
     def test_get_check_constraints_named_and_table_level(self):
         """Named CHECK and unnamed table-level CHECK both reflect."""
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text(
                 "CREATE TABLE t ("
@@ -458,7 +458,7 @@ class TestTursoDialectMixin:
         """Multi-reflection returns a dict keyed by (schema, table_name)."""
         from sqlalchemy import inspect
 
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text("CREATE TABLE t1 (a INTEGER, b TEXT)"))
             conn.execute(text("CREATE TABLE t2 (a INTEGER, b TEXT)"))
@@ -477,7 +477,7 @@ class TestTursoDialectMixin:
         """Multi-reflection of unique + check constraints across two tables."""
         from sqlalchemy import inspect
 
-        engine = create_engine("sqlite+turso:///:memory:")
+        engine = create_engine("sqlite+zefirdb:///:memory:")
         with engine.connect() as conn:
             conn.execute(text(
                 "CREATE TABLE t1 (a INTEGER, b INTEGER, "
@@ -501,47 +501,47 @@ class TestTursoDialectMixin:
         assert "c > 0" in t2_cks[0]["sqltext"]
 
 
-class TestTursoDialectMethods:
-    """Test TursoDialect methods not covered by integration tests."""
+class TestZefirDialectMethods:
+    """Test ZefirDialect methods not covered by integration tests."""
 
     def test_on_connect_returns_none(self):
         """on_connect returns None — skips REGEXP setup."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         assert dialect.on_connect() is None
 
     def test_get_isolation_level_returns_serializable(self):
         """get_isolation_level returns SERIALIZABLE."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         assert dialect.get_isolation_level(None) == "SERIALIZABLE"
 
     def test_set_isolation_level_is_noop(self):
         """set_isolation_level doesn't raise for any value."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         dialect.set_isolation_level(None, "SERIALIZABLE")
         dialect.set_isolation_level(None, "READ UNCOMMITTED")
         # No assertion needed — just verify no exception
 
     def test_supports_statement_cache(self):
         """Statement caching is enabled."""
-        assert TursoDialect.supports_statement_cache is True
+        assert ZefirDialect.supports_statement_cache is True
 
     def test_supports_native_datetime_false(self):
-        """Native datetime is disabled (turso handles datetime differently)."""
-        assert TursoDialect.supports_native_datetime is False
+        """Native datetime is disabled (zefirdb handles datetime differently)."""
+        assert ZefirDialect.supports_native_datetime is False
 
     def test_experimental_features_param(self):
         """experimental_features query parameter is passed through."""
-        dialect = TursoDialect()
+        dialect = ZefirDialect()
         url = URL.create(
-            "sqlite+turso", database="test.db", query={"experimental_features": "feat1,feat2"}
+            "sqlite+zefirdb", database="test.db", query={"experimental_features": "feat1,feat2"}
         )
         args, kwargs = dialect.create_connect_args(url)
         assert kwargs["experimental_features"] == "feat1,feat2"
 
     def test_default_database_memory(self):
         """URL with no database defaults to :memory:."""
-        dialect = TursoDialect()
-        url = URL.create("sqlite+turso")
+        dialect = ZefirDialect()
+        url = URL.create("sqlite+zefirdb")
         args, kwargs = dialect.create_connect_args(url)
         assert args == [":memory:"]
 
@@ -549,34 +549,34 @@ class TestTursoDialectMethods:
 class TestDBAPI2ModuleAttributes:
     """Test DB-API 2.0 module-level attributes for both modules."""
 
-    def test_turso_module_attributes(self):
-        """turso module has all required DB-API 2.0 attributes."""
-        import turso
+    def test_zefirdb_module_attributes(self):
+        """zefirdb module has all required DB-API 2.0 attributes."""
+        import zefirdb
 
-        assert turso.apilevel == "2.0"
-        assert turso.paramstyle == "qmark"
-        assert turso.threadsafety == 1
-        assert turso.Binary is memoryview
+        assert zefirdb.apilevel == "2.0"
+        assert zefirdb.paramstyle == "qmark"
+        assert zefirdb.threadsafety == 1
+        assert zefirdb.Binary is memoryview
 
 
 class TestEntryPointRegistration:
     """Test SQLAlchemy dialect entry points resolve correctly."""
 
-    def test_turso_dialect_resolves(self):
-        """create_engine('sqlite+turso://') resolves to TursoDialect."""
-        engine = create_engine("sqlite+turso:///:memory:")
-        assert isinstance(engine.dialect, TursoDialect)
+    def test_zefirdb_dialect_resolves(self):
+        """create_engine('sqlite+zefirdb://') resolves to ZefirDialect."""
+        engine = create_engine("sqlite+zefirdb:///:memory:")
+        assert isinstance(engine.dialect, ZefirDialect)
 
 
 # ── Phase 2: Extended Integration Tests ──────────────────────────
 
 
 class TestSQLFeatureCoverage:
-    """Test SQL features work through SQLAlchemy with turso dialect."""
+    """Test SQL features work through SQLAlchemy with zefirdb dialect."""
 
     @pytest.fixture
     def engine(self):
-        return create_engine("sqlite+turso:///:memory:")
+        return create_engine("sqlite+zefirdb:///:memory:")
 
     def test_transaction_commit_rollback(self, engine):
         """Explicit commit and rollback work correctly."""

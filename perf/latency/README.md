@@ -1,6 +1,6 @@
 # Transaction latency benchmark
 
-Measures how long a small write transaction takes in SQLite and in Turso,
+Measures how long a small write transaction takes in SQLite and in ZefirDB,
 from the moment it was due to the moment it commits, and plots the whole
 distribution. Transactions arrive on a fixed schedule that does not slow
 down when the database does, so time spent queued behind a stalled writer
@@ -23,7 +23,7 @@ backend.
 You get:
 
 - `plot/latency-ecdf.png`, `.pdf` and `.tikz`: one eCDF panel per
-  connection count, SQLite against Turso, with markers at p50 and p90 and a
+  connection count, SQLite against ZefirDB, with markers at p50 and p90 and a
   line at p99.9. The `.tikz` is a pgfplots picture to `\input` into a paper.
 - `plot/<engine>-c<N>-r<i>.csv`: one file per run, one row per
   transaction: when it was due, whether it was warmup, how many times it
@@ -75,7 +75,7 @@ with many writers one connection can keep losing the lock to the others
 until the timeout runs out. That transaction starts over, the restart
 counts towards its latency, and the summary reports how many happened.
 
-**Turso.** MVCC (`PRAGMA journal_mode = mvcc`), one connection per OS
+**ZefirDB.** MVCC (`PRAGMA journal_mode = mvcc`), one connection per OS
 thread with its own tokio runtime, `BEGIN CONCURRENT` and the io_uring
 backend on Linux. Concurrent transactions do not block each other; they
 serialize only at commit, where the log record is appended and fsynced.
@@ -85,9 +85,9 @@ reports how many happened.
 
 **Checkpointing.** Both engines checkpoint the way a server does: the
 writer's own auto-checkpoint is off (`wal_autocheckpoint = 0` in SQLite,
-`mvcc_checkpoint_threshold = -1` in Turso) and a separate connection runs
+`mvcc_checkpoint_threshold = -1` in ZefirDB) and a separate connection runs
 `PRAGMA wal_checkpoint(PASSIVE)` every `CHECKPOINTER` milliseconds
-(1000). Turso uses its passive checkpoint mode, which drains committed
+(1000). ZefirDB uses its passive checkpoint mode, which drains committed
 versions into the B-tree without blocking writers. Every checkpoint's
 duration is reported, so a writer stall can be matched against the
 checkpoint that caused it.
@@ -128,8 +128,8 @@ A quick look, one run of 20 seconds at two connection counts:
 CONNECTIONS="1 8" REPEATS=1 DURATION=20 ./scripts/run.sh
 ```
 
-`turso-txn-latency --help` lists the harness's own options, including `--mode
-immediate` to run Turso with WAL and `BEGIN IMMEDIATE` like SQLite, and
+`zefirdb-txn-latency --help` lists the harness's own options, including `--mode
+immediate` to run ZefirDB with WAL and `BEGIN IMMEDIATE` like SQLite, and
 `--io syscall`. The summary warns when a run could not keep up with the
 offered rate; a curve from such a run shows how far behind it fell, not
 its latency.

@@ -1,6 +1,6 @@
 //! CTE (Common Table Expression) tests.
 //!
-//! These tests verify CTE behavior by comparing Turso results with SQLite.
+//! These tests verify CTE behavior by comparing ZefirDB results with SQLite.
 //! The tests cover supported CTE features as documented in CTE-status.md.
 //!
 //! Test types:
@@ -17,7 +17,7 @@ mod cte_tests {
 
     use crate::helpers;
     use core_tester::common::{
-        limbo_exec_rows, limbo_exec_rows_fallible, sqlite_exec_rows, TempDatabase,
+        sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase,
     };
 
     /// Simple expressions that can be used in CTEs
@@ -144,21 +144,21 @@ mod cte_tests {
 
     fn assert_query_row_parity(
         query: &str,
-        limbo_result: &[Vec<Value>],
+        zefirdb_result: &[Vec<Value>],
         sqlite_result: &[Vec<Value>],
         context: &str,
     ) {
         if query.contains("ORDER BY") {
-            assert_eq!(limbo_result, sqlite_result, "{context}");
+            assert_eq!(zefirdb_result, sqlite_result, "{context}");
             return;
         }
 
-        let limbo_sorted = sort_rows_for_unordered_compare(limbo_result);
+        let zefirdb_sorted = sort_rows_for_unordered_compare(zefirdb_result);
         let sqlite_sorted = sort_rows_for_unordered_compare(sqlite_result);
-        assert_eq!(limbo_sorted, sqlite_sorted, "{context}");
+        assert_eq!(zefirdb_sorted, sqlite_sorted, "{context}");
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_dml_scenario(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_dml_scenario");
         let builder = helpers::builder_from_db(&db);
@@ -169,20 +169,20 @@ mod cte_tests {
             helpers::log_progress("cte_dml_scenario", i, iterations, 4);
 
             // Create fresh databases for each iteration
-            let limbo_db = builder.clone().build();
+            let zefirdb_db = builder.clone().build();
             let sqlite_db = sqlite_builder.clone().build();
-            let limbo_conn = limbo_db.connect_limbo();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
 
             // Create table
             let create_table = "CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER)";
-            limbo_conn.execute(create_table).unwrap();
+            zefirdb_conn.execute(create_table).unwrap();
             sqlite_conn.execute(create_table, params![]).unwrap();
 
             // Insert some initial data
             for j in 1..=5 {
                 let insert = format!("INSERT INTO t VALUES ({}, {})", j, j * 10);
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
                 sqlite_conn.execute(&insert, params![]).unwrap();
             }
 
@@ -214,33 +214,33 @@ mod cte_tests {
             };
 
             // Execute DML
-            let limbo_result = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, &query);
             let sqlite_result = sqlite_conn.execute(&query, params![]);
 
             helpers::assert_outcome_parity(
                 &sqlite_result,
-                &limbo_result,
+                &zefirdb_result,
                 &query,
                 &format!("CTE DML outcome mismatch!\nseed: {seed}"),
             );
 
             // Verify final state matches
             let verify_query = "SELECT id, val FROM t ORDER BY id";
-            let limbo_final = limbo_exec_rows(&limbo_conn, verify_query);
+            let zefirdb_final = zefirdb_exec_rows(&zefirdb_conn, verify_query);
             let sqlite_final = sqlite_exec_rows(&sqlite_conn, verify_query);
 
             assert_eq!(
-                limbo_final, sqlite_final,
-                "CTE DML state mismatch!\nseed: {seed}\nquery: {query}\nlimbo: {limbo_final:?}\nsqlite: {sqlite_final:?}"
+                zefirdb_final, sqlite_final,
+                "CTE DML state mismatch!\nseed: {seed}\nquery: {query}\nzefirdb: {zefirdb_final:?}\nsqlite: {sqlite_final:?}"
             );
         }
     }
 
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_quoted_names_scenario(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_quoted_names_scenario");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const QUOTED_NAMES: &[&str] = &[
@@ -274,23 +274,23 @@ mod cte_tests {
                 "WITH {cte_name} AS (SELECT {val} AS {col_name}) SELECT {col_name} FROM {cte_name}"
             );
 
-            let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
 
             assert_eq!(
-                limbo_result, sqlite_result,
-                "CTE quoted names mismatch!\nseed: {seed}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+                zefirdb_result, sqlite_result,
+                "CTE quoted names mismatch!\nseed: {seed}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
             );
         }
     }
 
     /// Tests complex feature interactions: CTE chains with compound selects,
     /// aggregates on CTE joins, multiple references with different operations.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_feature_interaction_scenario(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_feature_interaction_scenario");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const COMPOUND_OPS: &[&str] = &["UNION", "UNION ALL", "INTERSECT", "EXCEPT"];
@@ -561,22 +561,22 @@ mod cte_tests {
                 }
             };
 
-            let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
 
             assert_query_row_parity(
                 &query,
-                &limbo_result,
+                &zefirdb_result,
                 &sqlite_result,
                 &format!(
-                    "CTE feature interaction mismatch!\nseed: {seed}\niteration: {i}\nscenario: {scenario}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+                    "CTE feature interaction mismatch!\nseed: {seed}\niteration: {i}\nscenario: {scenario}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
                 ),
             );
         }
     }
 
     /// Tests CTEs with persistent tables and indexes to exercise query planner paths.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_with_real_tables_scenario(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_with_real_tables_scenario");
         let builder = helpers::builder_from_db(&db);
@@ -586,9 +586,9 @@ mod cte_tests {
         for i in 0..iterations {
             helpers::log_progress("cte_with_real_tables_scenario", i, iterations, 4);
 
-            let limbo_db = builder.clone().build();
+            let zefirdb_db = builder.clone().build();
             let sqlite_db = sqlite_builder.clone().build();
-            let limbo_conn = limbo_db.connect_limbo();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
 
             // Create tables with various schemas
@@ -599,11 +599,11 @@ mod cte_tests {
             let create_idx_amount = "CREATE INDEX idx_orders_amount ON orders(amount)";
             let create_idx_region = "CREATE INDEX idx_customers_region ON customers(region)";
 
-            limbo_conn.execute(create_orders).unwrap();
-            limbo_conn.execute(create_customers).unwrap();
-            limbo_conn.execute(create_idx_customer).unwrap();
-            limbo_conn.execute(create_idx_amount).unwrap();
-            limbo_conn.execute(create_idx_region).unwrap();
+            zefirdb_conn.execute(create_orders).unwrap();
+            zefirdb_conn.execute(create_customers).unwrap();
+            zefirdb_conn.execute(create_idx_customer).unwrap();
+            zefirdb_conn.execute(create_idx_amount).unwrap();
+            zefirdb_conn.execute(create_idx_region).unwrap();
 
             sqlite_conn.execute(create_orders, params![]).unwrap();
             sqlite_conn.execute(create_customers, params![]).unwrap();
@@ -621,7 +621,7 @@ mod cte_tests {
                 let name = format!("Customer{cid}");
                 let region = regions[rng.random_range(0..regions.len())];
                 let insert = format!("INSERT INTO customers VALUES ({cid}, '{name}', '{region}')");
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
                 sqlite_conn.execute(&insert, params![]).unwrap();
             }
 
@@ -632,7 +632,7 @@ mod cte_tests {
                 let insert = format!(
                     "INSERT INTO orders VALUES ({oid}, {customer_id}, {amount}, '{status}')"
                 );
-                limbo_conn.execute(&insert).unwrap();
+                zefirdb_conn.execute(&insert).unwrap();
                 sqlite_conn.execute(&insert, params![]).unwrap();
             }
 
@@ -722,22 +722,22 @@ mod cte_tests {
                 }
             };
 
-            let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
 
             assert_eq!(
-                limbo_result, sqlite_result,
-                "CTE with real tables mismatch!\nseed: {seed}\niteration: {i}\nscenario: {scenario}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+                zefirdb_result, sqlite_result,
+                "CTE with real tables mismatch!\nseed: {seed}\niteration: {i}\nscenario: {scenario}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
             );
         }
     }
 
     /// Comprehensive CTE fuzz test combining multiple features in each query.
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_comprehensive_scenario(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_comprehensive_scenario");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(200);
@@ -978,15 +978,15 @@ mod cte_tests {
                 query = format!("{} LIMIT {}", query, rng.random_range(1..20));
             }
 
-            let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
 
             assert_query_row_parity(
                 &query,
-                &limbo_result,
+                &zefirdb_result,
                 &sqlite_result,
                 &format!(
-                    "CTE comprehensive mismatch!\nseed: {seed}\niteration: {i}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+                    "CTE comprehensive mismatch!\nseed: {seed}\niteration: {i}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
                 ),
             );
         }
@@ -1672,13 +1672,13 @@ mod cte_tests {
     }
 
     /// RNG-driven CTE fuzzer that generates truly random CTE queries
-    #[turso_macros::test]
+    #[zefirdb_macros::test]
     fn cte_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("cte_fuzz");
         let verbose = std::env::var("VERBOSE").is_ok();
         println!("cte_fuzz seed: {seed}");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let iterations = helpers::fuzz_iterations(100);
@@ -1722,15 +1722,15 @@ mod cte_tests {
                 println!("query: {query}");
             }
 
-            let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
 
             assert_query_row_parity(
                 &query,
-                &limbo_result,
+                &zefirdb_result,
                 &sqlite_result,
                 &format!(
-                    "CTE RNG-driven mismatch!\nseed: {seed}\niteration: {i}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+                    "CTE RNG-driven mismatch!\nseed: {seed}\niteration: {i}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
                 ),
             );
         }

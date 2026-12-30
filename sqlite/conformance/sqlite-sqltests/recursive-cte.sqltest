@@ -290,7 +290,7 @@ expect {
 }
 
 # Minimized from differential-fuzzer seed 120717, statement 481. Older SQLite
-# releases incorrectly elide the outer ORDER BY for this shape; Turso must sort
+# releases incorrectly elide the outer ORDER BY for this shape; ZefirDB must sort
 # before applying the outer OFFSET.
 @skip-if sqlite "SQLite 3.49.1 elides the outer ORDER BY for this recursive CTE shape"
 test recursive-cte-fuzz-120717-outer-order-after-priority-queue {

@@ -123,34 +123,34 @@ mod tests {
     #[test]
     fn parses_the_new_lines_of_each_hunk() {
         let diff = "\
-diff --git a/core/a.rs b/core/a.rs
+diff --git a/crates/zefirdb-core/a.rs b/crates/zefirdb-core/a.rs
 index 1..2 100644
---- a/core/a.rs
-+++ b/core/a.rs
+--- a/crates/zefirdb-core/a.rs
++++ b/crates/zefirdb-core/a.rs
 @@ -3 +3 @@ fn f() {
 -old
 +new
 @@ -10,2 +11,3 @@
 @@ -20,4 +23,0 @@
-diff --git a/core/gone.rs b/core/gone.rs
---- a/core/gone.rs
+diff --git a/crates/zefirdb-core/gone.rs b/crates/zefirdb-core/gone.rs
+--- a/crates/zefirdb-core/gone.rs
 +++ /dev/null
 @@ -1,5 +0,0 @@
-diff --git a/core/new.rs b/core/new.rs
+diff --git a/crates/zefirdb-core/new.rs b/crates/zefirdb-core/new.rs
 --- /dev/null
-+++ b/core/new.rs
++++ b/crates/zefirdb-core/new.rs
 @@ -0,0 +1,7 @@
 ";
         let changed = Changed::parse(diff);
         let expected = BTreeMap::from([
-            ("core/a.rs".to_string(), vec![(3, 3), (11, 13), (23, 24)]),
-            ("core/new.rs".to_string(), vec![(1, 7)]),
+            ("crates/zefirdb-core/a.rs".to_string(), vec![(3, 3), (11, 13), (23, 24)]),
+            ("crates/zefirdb-core/new.rs".to_string(), vec![(1, 7)]),
         ]);
         assert_eq!(changed.files, expected);
-        assert!(changed.touches("core/a.rs", (13, 20)));
-        assert!(changed.touches("core/a.rs", (24, 24)));
-        assert!(!changed.touches("core/a.rs", (4, 10)));
-        assert!(!changed.touches("core/b.rs", (1, 100)));
+        assert!(changed.touches("crates/zefirdb-core/a.rs", (13, 20)));
+        assert!(changed.touches("crates/zefirdb-core/a.rs", (24, 24)));
+        assert!(!changed.touches("crates/zefirdb-core/a.rs", (4, 10)));
+        assert!(!changed.touches("crates/zefirdb-core/b.rs", (1, 100)));
     }
 
     #[test]

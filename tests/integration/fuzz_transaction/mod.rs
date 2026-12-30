@@ -2,7 +2,7 @@ use rand::seq::IndexedRandom;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::BTreeMap;
-use turso::{Builder, Value};
+use zefirdb::{Builder, Value};
 
 use crate::common::rng_from_time_or_env;
 
@@ -678,7 +678,7 @@ async fn multiple_connections_fuzz(opts: FuzzOptions) {
             connections.push((conn, conn_id, None::<usize>)); // (connection, conn_id, current_tx_id)
         }
 
-        let is_acceptable_error = |e: &turso::Error| -> bool {
+        let is_acceptable_error = |e: &zefirdb::Error| -> bool {
             let e_string = e.to_string();
             e_string.contains("is locked")
                 || e_string.contains("busy")
@@ -690,12 +690,12 @@ async fn multiple_connections_fuzz(opts: FuzzOptions) {
                 || e_string.contains("no such column:")
                 || e_string.contains("cannot drop column")
         };
-        let requires_rollback = |e: &turso::Error| -> bool {
+        let requires_rollback = |e: &zefirdb::Error| -> bool {
             let e_string = e.to_string();
             e_string.contains("Write-write conflict") || e_string.contains("schema conflict")
         };
 
-        let handle_error = |e: &turso::Error,
+        let handle_error = |e: &zefirdb::Error,
                             tx_id: &mut Option<usize>,
                             conn_id: usize,
                             op_num: usize,

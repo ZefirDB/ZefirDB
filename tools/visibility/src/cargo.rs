@@ -45,7 +45,7 @@ pub(crate) fn facts(root: &Path, cargo_args: &[String]) -> Result<Facts, String>
 
 /// The sysroot of the toolchain that built the tool. The driver links to the
 /// compiler of this toolchain, so the other crates must use the same compiler.
-const SYSROOT: &str = env!("TURSO_VISIBILITY_SYSROOT");
+const SYSROOT: &str = env!("ZEFIRDB_VISIBILITY_SYSROOT");
 
 /// Fails if cargo does not use the toolchain that built the tool.
 fn check_toolchain(root: &Path) -> Result<(), String> {

@@ -20,7 +20,7 @@ ALTER TABLE [schema-name.]table-name ALTER COLUMN column-name TO column-def;
 
 ## Description
 
-`ALTER TABLE` modifies the structure of an existing table without requiring you to recreate the table and copy its data. Turso supports five forms of ALTER TABLE: renaming the table, renaming a column, adding a new column, dropping an existing column, and replacing a column's definition. `ALTER COLUMN` is a Turso extension that SQLite does not have.
+`ALTER TABLE` modifies the structure of an existing table without requiring you to recreate the table and copy its data. ZefirDB supports five forms of ALTER TABLE: renaming the table, renaming a column, adding a new column, dropping an existing column, and replacing a column's definition. `ALTER COLUMN` is a ZefirDB extension that SQLite does not have.
 
 ### Parameters
 
@@ -216,7 +216,7 @@ When more than one view reads the column, the error names the first of them in t
 A `CHECK` or `REFERENCES` constraint in the definition of the dropped column is dropped with the column.
 
 - `2BP01` (dependent objects still exist), when an object that the statement does not drop uses the column: a generated column, a row-level security policy, or a foreign key of another table. The message is that of PostgreSQL, and the DETAIL names the objects.
-- `0A000` (feature not supported), when PostgreSQL drops the column but Turso cannot: the column is in the primary key or in a `UNIQUE` constraint, an index uses the column, a `CHECK` constraint of the table or of another column reads the column, the table has no other column, or each other column of the table is a generated column. The message gives the reason. `DROP COLUMN ... CASCADE` fails with `0A000` too.
+- `0A000` (feature not supported), when PostgreSQL drops the column but ZefirDB cannot: the column is in the primary key or in a `UNIQUE` constraint, an index uses the column, a `CHECK` constraint of the table or of another column reads the column, the table has no other column, or each other column of the table is a generated column. The message gives the reason. `DROP COLUMN ... CASCADE` fails with `0A000` too.
 
 ### Examples
 

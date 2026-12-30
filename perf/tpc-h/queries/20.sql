@@ -1,4 +1,4 @@
--- SQLITE_SKIP: SQLite is not able to decorrelate 'ps_availqty > ...' so it runs forever. Only run this on Turso.
+-- SQLITE_SKIP: SQLite is not able to decorrelate 'ps_availqty > ...' so it runs forever. Only run this on ZefirDB.
 
 select
 	s_name,

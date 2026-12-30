@@ -7,7 +7,7 @@
 
 use rand::Rng;
 use tempfile::NamedTempFile;
-use turso::{Builder, Error};
+use zefirdb::{Builder, Error};
 
 fn is_retryable(e: &Error) -> bool {
     matches!(e, Error::Busy(_) | Error::BusySnapshot(_))

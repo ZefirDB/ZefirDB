@@ -316,7 +316,7 @@ expect {
 # Building group_concat for every inner key can make an unused string exceed
 # the size limit. Keep this form correlated so it reads only requested keys.
 @setup correlated_rows
-@skip-if sqlite "Turso names its correlated subquery in the query plan"
+@skip-if sqlite "ZefirDB names its correlated subquery in the query plan"
 test one-value-group-concat-does-not-build-unused-groups {
     EXPLAIN QUERY PLAN
     SELECT id, (SELECT group_concat(i.text_key, ':')
@@ -1153,7 +1153,7 @@ expect {
 
 # Moving a comparison to HAVING would also move its other subquery. Keep both
 # subqueries in WHERE until their planning stage can be moved with them.
-@skip-if sqlite "Turso names its subqueries in the query plan"
+@skip-if sqlite "ZefirDB names its subqueries in the query plan"
 test one-value-sum-compared-with-subquery-stays-correlated {
     CREATE TABLE two_sum_outer(id INTEGER PRIMARY KEY, k INTEGER);
     CREATE TABLE two_sum_left(k INTEGER, x INTEGER);
@@ -1180,7 +1180,7 @@ expect pattern {
 # the other WHERE terms then run once per copy. A nondeterministic term could
 # accept some copies and reject others, so the aggregate would see only some
 # of a row's inner rows. Keep the subquery correlated instead.
-@skip-if sqlite "Turso names its correlated subquery in the query plan"
+@skip-if sqlite "ZefirDB names its correlated subquery in the query plan"
 test one-value-sum-with-nondeterministic-where-term-stays-correlated {
     CREATE TABLE nondet_outer(id INTEGER PRIMARY KEY, k INTEGER, lim INTEGER);
     CREATE TABLE nondet_inner(k INTEGER, x INTEGER);
@@ -1226,7 +1226,7 @@ expect {
 
 # A correlated subquery in another WHERE term would also run once per joined
 # copy of an outer row. Keep the aggregate subquery correlated instead.
-@skip-if sqlite "Turso names its subqueries in the query plan"
+@skip-if sqlite "ZefirDB names its subqueries in the query plan"
 test one-value-sum-with-correlated-subquery-term-stays-correlated {
     CREATE TABLE corr_term_outer(id INTEGER PRIMARY KEY, k INTEGER, z INTEGER, lim INTEGER);
     CREATE TABLE corr_term_inner(k INTEGER, x INTEGER);
@@ -1488,7 +1488,7 @@ expect {
     1
 }
 
-@skip-if sqlite "Turso uses a different plan for this query"
+@skip-if sqlite "ZefirDB uses a different plan for this query"
 @setup selective_join_plan_rows
 test one-value-json-sum-uses-joined-form {
     EXPLAIN QUERY PLAN
@@ -2033,7 +2033,7 @@ expect pattern {
 # A grouped table search reads its result from the index when the result is
 # used. It must not also copy every index column to unused registers after
 # each match.
-@skip-if sqlite "Turso uses a different grouped subquery plan"
+@skip-if sqlite "ZefirDB uses a different grouped subquery plan"
 test grouped-seek-does-not-copy-unused-columns {
     CREATE TABLE bytecode_outer(id INTEGER PRIMARY KEY, k INTEGER);
     CREATE TABLE bytecode_inner(k INTEGER, x REAL);
@@ -2055,7 +2055,7 @@ expect pattern {
 
 # The IN subquery index is not used after IN becomes a semi join. Its cursor
 # number must be free for the tables and index that remain in the plan.
-@skip-if sqlite "Turso uses a different IN plan"
+@skip-if sqlite "ZefirDB uses a different IN plan"
 test unnested-in-reuses-unused-cursor {
     CREATE TABLE cursor_outer(id INTEGER PRIMARY KEY, k INTEGER, x INTEGER);
     CREATE TABLE cursor_inner(k INTEGER, x INTEGER);
@@ -2079,7 +2079,7 @@ expect pattern {
 
 # The scalar result register is not used after the aggregate becomes a grouped
 # table. The grouped table output must be able to use that register number.
-@skip-if sqlite "Turso uses a different aggregate plan"
+@skip-if sqlite "ZefirDB uses a different aggregate plan"
 test grouped-aggregate-reuses-unused-result-register {
     CREATE TABLE register_outer(id INTEGER PRIMARY KEY, k INTEGER);
     CREATE TABLE register_inner(k INTEGER, x REAL);
@@ -2540,7 +2540,7 @@ expect pattern {
     (?s)CORRELATED LIST SUBQUERY.*CORRELATED LIST SUBQUERY.*CORRELATED LIST SUBQUERY
 }
 
-# These cases run every generated query against Turso and SQLite. The data has
+# These cases run every generated query against ZefirDB and SQLite. The data has
 # repeated outer keys, repeated inner keys, NULL values, missing groups, and a
 # NULL outer key.
 

@@ -1,6 +1,6 @@
-# Turso JDBC Driver
+# ZefirDB JDBC Driver
 
-The Turso JDBC driver is a library for accessing and creating Turso database files using Java.
+The ZefirDB JDBC driver is a library for accessing and creating ZefirDB database files using Java.
 
 ## Project Status
 
@@ -29,12 +29,12 @@ Now you can use the dependency as follows:
 
 ```kotlin
 dependencies {
-    implementation("tech.turso:turso:0.0.1-SNAPSHOT")
+    implementation("org.zefirdb:zefirdb:0.0.1-SNAPSHOT")
 }
 ```
 
 ## Code style
 
-- Favor composition over inheritance. For example, `JDBC4Connection` doesn't implement `TursoConnection`. Instead,
-  it includes `TursoConnection` as a field. This approach allows us to preserve the characteristics of Turso using
-  `TursoConnection` easily while maintaining interoperability with the Java world using `JDBC4Connection`.
+- Favor composition over inheritance. For example, `JDBC4Connection` doesn't implement `ZefirConnection`. Instead,
+  it includes `ZefirConnection` as a field. This approach allows us to preserve the characteristics of ZefirDB using
+  `ZefirConnection` easily while maintaining interoperability with the Java world using `JDBC4Connection`.

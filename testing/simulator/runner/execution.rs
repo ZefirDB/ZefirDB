@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use rand::Rng;
 use sql_generation::model::table::SimValue;
 use tracing::instrument;
-use turso_core::{Connection, LimboError, Result, Value};
+use zefirdb_core::{Connection, Result, Value, ZefirError};
 
 /// Checks if an error is a recoverable error that should not fail the simulation.
 /// These errors indicate expected behavior, not bugs.
@@ -25,23 +25,23 @@ use turso_core::{Connection, LimboError, Result, Value};
 ///   The model is consistent and the engine is consistent; only B's
 ///   per-connection schema cache is one beat behind. Treat it like
 ///   any other transient retry trigger.
-fn is_recoverable_tx_error(err: &LimboError) -> bool {
+fn is_recoverable_tx_error(err: &ZefirError) -> bool {
     matches!(
         err,
-        LimboError::WriteWriteConflict
-            | LimboError::TxError(_)
-            | LimboError::UndefinedSavepoint { .. }
-            | LimboError::TransactionAlreadyActive
-            | LimboError::NoActiveTransaction { .. }
-            | LimboError::Busy
-            | LimboError::BusySnapshot
-            | LimboError::UndefinedSequence { .. }
+        ZefirError::WriteWriteConflict
+            | ZefirError::TxError(_)
+            | ZefirError::UndefinedSavepoint { .. }
+            | ZefirError::TransactionAlreadyActive
+            | ZefirError::NoActiveTransaction { .. }
+            | ZefirError::Busy
+            | ZefirError::BusySnapshot
+            | ZefirError::UndefinedSequence { .. }
     )
 }
 
 /// Returns true if the error indicates the transaction was rolled back by the database.
-fn error_causes_rollback(err: &LimboError) -> bool {
-    matches!(err, LimboError::WriteWriteConflict)
+fn error_causes_rollback(err: &ZefirError) -> bool {
+    matches!(err, ZefirError::WriteWriteConflict)
 }
 
 /// `PRAGMA wal_checkpoint` on a connection that has a transaction open is
@@ -49,8 +49,8 @@ fn error_causes_rollback(err: &LimboError) -> bool {
 /// is locked"). The rejection leaves the transaction open, so the connection
 /// can keep running the rest of the plan. Outside a transaction the same error
 /// is a bug and must fail the simulation.
-fn checkpoint_rejected_by_open_transaction(err: &LimboError, db_in_transaction: bool) -> bool {
-    matches!(err, LimboError::TableLocked) && db_in_transaction
+fn checkpoint_rejected_by_open_transaction(err: &ZefirError, db_in_transaction: bool) -> bool {
+    matches!(err, ZefirError::TableLocked) && db_in_transaction
 }
 
 use crate::{
@@ -97,11 +97,11 @@ impl ExecutionHistory {
 pub struct ExecutionResult {
     #[expect(dead_code)]
     history: ExecutionHistory,
-    pub(crate) error: Option<LimboError>,
+    pub(crate) error: Option<ZefirError>,
 }
 
 impl ExecutionResult {
-    pub fn new(history: ExecutionHistory, error: Option<LimboError>) -> Self {
+    pub fn new(history: ExecutionHistory, error: Option<ZefirError>) -> Self {
         Self { history, error }
     }
 }
@@ -170,7 +170,7 @@ pub(crate) fn execute_interactions(
         if now.elapsed().as_secs() >= env.opts.max_time_simulation as u64 {
             return ExecutionResult::new(
                 history,
-                Some(LimboError::InternalError(
+                Some(ZefirError::InternalError(
                     "maximum time for simulation reached".into(),
                 )),
             );
@@ -218,7 +218,7 @@ pub(crate) fn execute_interaction(
 ) -> Result<ExecutionContinuation> {
     let connection = &mut env.connections[interaction.connection_index];
     match connection {
-        SimConnection::LimboConnection(..) => execute_interaction_turso(env, interaction, stack),
+        SimConnection::ZefirConnection(..) => execute_interaction_zefirdb(env, interaction, stack),
         SimConnection::SQLiteConnection(..) => {
             execute_interaction_rusqlite(env, interaction, stack)
         }
@@ -227,7 +227,7 @@ pub(crate) fn execute_interaction(
 }
 
 #[instrument(skip(env, interaction, stack), fields(conn_index = interaction.connection_index, interaction = %interaction))]
-fn execute_interaction_turso(
+fn execute_interaction_zefirdb(
     env: &mut SimulatorEnv,
     interaction: &Interaction,
     stack: &mut Vec<ResultSet>,
@@ -240,7 +240,7 @@ fn execute_interaction_turso(
             tracing::debug!(?interaction);
 
             let results = {
-                let SimConnection::LimboConnection(conn) = &mut env.connections[connection_index]
+                let SimConnection::ZefirConnection(conn) = &mut env.connections[connection_index]
                 else {
                     unreachable!()
                 };
@@ -248,11 +248,11 @@ fn execute_interaction_turso(
                     .execute_query(conn)
                     .inspect_err(|err| tracing::error!(?err))
             };
-            return finish_turso_query(env, interaction, query, results, stack);
+            return finish_zefirdb_query(env, interaction, query, results, stack);
         }
         InteractionType::FsyncQuery(query) => {
             let conn = {
-                let SimConnection::LimboConnection(conn) = &mut env.connections[connection_index]
+                let SimConnection::ZefirConnection(conn) = &mut env.connections[connection_index]
                 else {
                     unreachable!()
                 };
@@ -277,7 +277,7 @@ fn execute_interaction_turso(
                 return execute_interaction(env, &query_interaction, stack);
             }
 
-            return finish_turso_query(env, &query_interaction, query, outcome.result, stack);
+            return finish_zefirdb_query(env, &query_interaction, query, outcome.result, stack);
         }
         InteractionType::Assertion(_) => {
             interaction.execute_assertion(stack, env)?;
@@ -297,7 +297,7 @@ fn execute_interaction_turso(
         }
         InteractionType::FaultyQuery(_) => {
             let conn = {
-                let SimConnection::LimboConnection(conn) = &mut env.connections[connection_index]
+                let SimConnection::ZefirConnection(conn) = &mut env.connections[connection_index]
                 else {
                     unreachable!()
                 };
@@ -312,19 +312,19 @@ fn execute_interaction_turso(
             env.io.inject_fault(false);
             // TODO: skip integrity check with mvcc
             if !env.profile.mvcc && env.rng.random_ratio(1, 10) {
-                limbo_integrity_check(&conn)?;
+                zefirdb_integrity_check(&conn)?;
             }
         }
     }
     if let Err(e) = interaction.shadow(&mut env.get_conn_tables_mut(connection_index)) {
-        return Err(LimboError::InternalError(format!(
+        return Err(ZefirError::InternalError(format!(
             "DB succeeded but shadow detected error: {e}"
         )));
     }
     Ok(ExecutionContinuation::NextInteraction)
 }
 
-fn finish_turso_query(
+fn finish_zefirdb_query(
     env: &mut SimulatorEnv,
     interaction: &Interaction,
     query: &Query,
@@ -349,12 +349,12 @@ fn finish_turso_query(
             {
                 ExecutionContinuation::NextInteraction
             }
-            LimboError::Constraint(_) => {
+            ZefirError::Constraint(_) => {
                 let shadow_result =
                     interaction.shadow(&mut env.get_conn_tables_mut(connection_index));
                 if shadow_result.is_ok() {
-                    return Err(LimboError::InternalError(format!(
-                        "Turso rejected with constraint error but shadow would accept: {err:?}"
+                    return Err(ZefirError::InternalError(format!(
+                        "ZefirDB rejected with constraint error but shadow would accept: {err:?}"
                     )));
                 }
                 ExecutionContinuation::NextInteraction
@@ -373,27 +373,27 @@ fn finish_turso_query(
     stack.push(results);
     // TODO: skip integrity check with mvcc
     if !env.profile.mvcc && env.rng.random_ratio(1, 10) {
-        let SimConnection::LimboConnection(conn) = &mut env.connections[connection_index] else {
+        let SimConnection::ZefirConnection(conn) = &mut env.connections[connection_index] else {
             unreachable!()
         };
-        limbo_integrity_check(conn)?;
+        zefirdb_integrity_check(conn)?;
     }
     env.update_conn_last_interaction(connection_index, Some(query));
     interaction
         .shadow(&mut env.get_conn_tables_mut(connection_index))
         .map_err(|err| {
-            LimboError::InternalError(format!("DB succeeded but shadow detected error: {err}"))
+            ZefirError::InternalError(format!("DB succeeded but shadow detected error: {err}"))
         })?;
     Ok(ExecutionContinuation::NextInteraction)
 }
 
-fn limbo_integrity_check(conn: &Arc<Connection>) -> Result<()> {
+fn zefirdb_integrity_check(conn: &Arc<Connection>) -> Result<()> {
     let mut rows = conn.query("PRAGMA integrity_check;")?.unwrap();
     let mut result = Vec::new();
 
     rows.run_with_row_callback(|row| {
         let val = match row.get_value(0) {
-            turso_core::Value::Text(text) => text.as_str().to_string(),
+            zefirdb_core::Value::Text(text) => text.as_str().to_string(),
             _ => unreachable!(),
         };
         result.push(val);
@@ -401,13 +401,13 @@ fn limbo_integrity_check(conn: &Arc<Connection>) -> Result<()> {
     })?;
 
     if result.is_empty() {
-        return Err(LimboError::InternalError(
+        return Err(ZefirError::InternalError(
             "PRAGMA integrity_check did not return a value".to_string(),
         ));
     }
     let message = result.join("\n");
     if message != "ok" {
-        return Err(LimboError::InternalError(format!(
+        return Err(ZefirError::InternalError(format!(
             "Integrity Check Failed: {message}"
         )));
     }
@@ -419,7 +419,7 @@ fn execute_interaction_rusqlite(
     env: &mut SimulatorEnv,
     interaction: &Interaction,
     stack: &mut Vec<ResultSet>,
-) -> turso_core::Result<ExecutionContinuation> {
+) -> zefirdb_core::Result<ExecutionContinuation> {
     tracing::info!("");
     let attached_dbs = env.attached_dbs.clone();
     let SimConnection::SQLiteConnection(conn) = &mut env.connections[interaction.connection_index]
@@ -438,7 +438,7 @@ fn execute_interaction_rusqlite(
             );
 
             let results = raw_result.map_err(|e| {
-                turso_core::LimboError::InternalError(format!("error executing query: {e}"))
+                zefirdb_core::ZefirError::InternalError(format!("error executing query: {e}"))
             });
 
             if results.is_err() && !interaction.ignore_error {
@@ -447,7 +447,7 @@ fn execute_interaction_rusqlite(
                         .shadow(&mut env.get_conn_tables_mut(interaction.connection_index));
                     if shadow_result.is_ok() {
                         let err = results.unwrap_err();
-                        return Err(LimboError::InternalError(format!(
+                        return Err(ZefirError::InternalError(format!(
                             "rusqlite rejected with constraint error but shadow would accept: {err:?}"
                         )));
                     }
@@ -472,7 +472,7 @@ fn execute_interaction_rusqlite(
                 interaction
                     .shadow(&mut env.get_conn_tables_mut(interaction.connection_index))
                     .map_err(|e| {
-                        LimboError::InternalError(format!("DB succeeded but shadow detected error: {e}. This may indicate a constraint enforcement bug."))
+                        ZefirError::InternalError(format!("DB succeeded but shadow detected error: {e}. This may indicate a constraint enforcement bug."))
                     })?;
             }
         }
@@ -575,8 +575,8 @@ mod tests {
     use clap::Parser as _;
     use sql_generation::model::query::pragma::{CheckpointMode, Pragma};
     use std::num::NonZeroUsize;
-    use turso_core::{ConnectOpts, Database, IO, MemoryIO, SessionRole};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, Database, IO, MemoryIO, SessionRole};
+    use zefirdb_sqlite::SqliteDialect;
 
     fn memory_connection() -> Arc<Connection> {
         let io: Arc<dyn IO> = Arc::new(MemoryIO::new());
@@ -604,7 +604,7 @@ mod tests {
             .execute("PRAGMA wal_checkpoint(PASSIVE)")
             .expect_err("checkpoint must be rejected while the savepoint is open");
 
-        assert!(matches!(err, LimboError::TableLocked), "{err:?}");
+        assert!(matches!(err, ZefirError::TableLocked), "{err:?}");
         assert!(!conn.get_auto_commit());
 
         conn.execute("INSERT INTO t VALUES (2)").unwrap();
@@ -616,7 +616,7 @@ mod tests {
         let output_dir = tempfile::tempdir().unwrap();
         let mut env = SimulatorEnv::new(
             0xB0BA,
-            &SimulatorCLI::parse_from(["limbo_sim", "--io-backend=memory"]),
+            &SimulatorCLI::parse_from(["zefirdb_sim", "--io-backend=memory"]),
             Paths::new(output_dir.path()),
             SimulationType::Default,
             &Profile::default(),

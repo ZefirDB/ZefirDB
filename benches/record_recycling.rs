@@ -8,11 +8,11 @@
 use divan::{black_box, AllocProfiler};
 use mimalloc::MiMalloc;
 use std::sync::Arc;
-use turso_benches::Bencher;
-use turso_core::{
+use zefirdb_benches::Bencher;
+use zefirdb_core::{
     ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: AllocProfiler<MiMalloc> = AllocProfiler::new(MiMalloc);
@@ -131,7 +131,7 @@ fn benchmark_query(bencher: Bencher, mvcc: bool, sql: &str, expected_opcodes: &[
     bencher.bench_local(|| drain(black_box(&db), black_box(&mut stmt)));
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn sorter_record_round_trip(bencher: Bencher) {
     benchmark_query(
         bencher,
@@ -141,7 +141,7 @@ fn sorter_record_round_trip(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn group_concat_text(bencher: Bencher) {
     benchmark_query(
         bencher,
@@ -151,12 +151,12 @@ fn group_concat_text(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn max_text_replacement(bencher: Bencher) {
     benchmark_query(bencher, false, "SELECT max(txt) FROM rows", &["AggStep"]);
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn last_value_blob_capture(bencher: Bencher) {
     benchmark_query(
         bencher,
@@ -166,7 +166,7 @@ fn last_value_blob_capture(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench]
+#[zefirdb_macros::divan_bench]
 fn mvcc_repeated_index_seek(bencher: Bencher) {
     let (db, conn) = seed_database(true);
     execute(&db, &conn, "CREATE INDEX rows_txt ON rows(txt)");

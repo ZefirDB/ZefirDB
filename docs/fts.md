@@ -1,6 +1,6 @@
-# Full-Text Search in tursodb
+# Full-Text Search in zefirdb
 
-This proposal is to use the https://github.com/quickwit-oss/tantivy library to provide full-text search capabilities in tursodb. 
+This proposal is to use the https://github.com/quickwit-oss/tantivy library to provide full-text search capabilities in zefirdb. 
 
 # Tantivy overview
 
@@ -81,7 +81,7 @@ Tantivy includes `MmapDirectory` (mmap’d file based segments, the default opti
 
 ## Usage:
 
-From the user perspective, the syntax for using full text search features in tursodb will look like the following:
+From the user perspective, the syntax for using full text search features in zefirdb will look like the following:
 
 ## DDL:
 
@@ -281,7 +281,7 @@ DELETE FROM articles WHERE id = 1;
 
 # Planning
 
-For the above SELECT query, we would look up which FTS index handles `t.name` from the in-memory schema representation, construct a Tantivy query for this index with `QueryParser::parse_query("tursodb")`. Tantivy then returns a list of `(score, doc_address)` pairs, which we translate each result into `(rowid, rating)` because we stored the table’s PK or rowid as a field during the indexing. Then an index lookup/SeekRowID for each of those result rows from the FtsQuery internal function fetches the `t.*` columns and no extra sort is required. 
+For the above SELECT query, we would look up which FTS index handles `t.name` from the in-memory schema representation, construct a Tantivy query for this index with `QueryParser::parse_query("zefirdb")`. Tantivy then returns a list of `(score, doc_address)` pairs, which we translate each result into `(rowid, rating)` because we stored the table’s PK or rowid as a field during the indexing. Then an index lookup/SeekRowID for each of those result rows from the FtsQuery internal function fetches the `t.*` columns and no extra sort is required. 
 
 If there are additional filters on `t` (`WHERE t.created_at > ...`) we should probably prefer ‘fts-first’, then filter out results from that. Run the Tantivy query, materialize results into an ephemeral table of some sort and then discard rows failing the post-filter. TODO: expand on this a bit more
 
@@ -465,7 +465,7 @@ The FTS implementation has some known limitations that may be addressed in futur
 
 # Comparison with SQLite FTS5
 
-| Feature | SQLite FTS5 | tursodb FTS |
+| Feature | SQLite FTS5 | zefirdb FTS |
 |---------|-------------|-------------|
 | MATCH operator | `WHERE t MATCH 'query'` | `WHERE fts_match(col, 'query')` |
 | Ranking | `bm25(t)`, `rank` column | `fts_score(col, 'query')` |

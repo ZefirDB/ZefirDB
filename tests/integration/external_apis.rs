@@ -1,5 +1,5 @@
 use crate::assertions::{AssertColumn, AssertQueryPlan, Cell};
-use crate::common::{limbo_exec_rows, ExecRows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, ExecRows, TempDatabase};
 use asserting::prelude::*;
 use rusqlite::types::Value as SqliteValue;
 use serial_test::serial;
@@ -12,10 +12,10 @@ use std::{
         Arc,
     },
 };
-use turso_core::{
-    ConnectOpts, Connection, ConnectionHooks, LimboError, SavepointMemo, SessionRole, StepResult,
+use zefirdb_core::{
+    ConnectOpts, Connection, ConnectionHooks, SavepointMemo, SessionRole, StepResult, ZefirError,
 };
-use turso_ext::{
+use zefirdb_ext::{
     AggCtx, ContextDestructor, FinalizeFunction, InitAggFunction, ResultCode, ScalarDerive,
     ScalarFunc, ScalarFunction, StepFunction, Value as ExtValue, ValueDestructor,
     ValueType as ExtValueType,
@@ -24,9 +24,9 @@ use turso_ext::{
 static CTX_CALL_COUNT: AtomicUsize = AtomicUsize::new(0);
 static CTX_DROP_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn connection_context_is_typed_and_isolated(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let db = tmp_db.limbo_database();
+    let db = tmp_db.zefirdb_database();
     let context = Arc::new(std::sync::Mutex::new(7i64));
     let first =
         db.connect_with_context(ConnectOpts::new(SessionRole::Superuser), context.clone())?;
@@ -67,13 +67,13 @@ fn connection_context_is_typed_and_isolated(tmp_db: TempDatabase) -> anyhow::Res
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn connection_hooks_see_statement_ends_rollbacks_and_savepoints(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let hooks = Arc::new(RecordingHooks::default());
     let conn = tmp_db
-        .limbo_database()
+        .zefirdb_database()
         .connect_with_hooks(ConnectOpts::new(SessionRole::Superuser), hooks.clone())?;
     assert!(std::ptr::eq(
         hooks.as_ref(),
@@ -143,11 +143,11 @@ impl RecordingHooks {
     }
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn connection_made_with_settings_and_a_context_has_that_context(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let db = tmp_db.limbo_database();
+    let db = tmp_db.zefirdb_database();
     let context = Arc::new(std::sync::Mutex::new(7i64));
     let opts = ConnectOpts::new(SessionRole::Superuser).with_encryption_key(None);
 
@@ -164,7 +164,7 @@ fn connection_made_with_settings_and_a_context_has_that_context(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn connection_context_lives_until_the_last_connection_owner_drops(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -172,7 +172,7 @@ fn connection_context_lives_until_the_last_connection_owner_drops(
     let context = Arc::new(ConnectionContextDropCounter(drops.clone()));
     let weak = Arc::downgrade(&context);
     let conn = tmp_db
-        .limbo_database()
+        .zefirdb_database()
         .connect_with_context(ConnectOpts::new(SessionRole::Superuser), context.clone())?;
     let cloned_conn = conn.clone();
     let mut statement = conn.prepare("SELECT 7")?;
@@ -185,7 +185,7 @@ fn connection_context_lives_until_the_last_connection_owner_drops(
     assert!(weak.upgrade().is_some());
     assert_eq!(
         statement.run_collect_rows()?,
-        vec![vec![turso_core::Value::from_i64(7)]]
+        vec![vec![zefirdb_core::Value::from_i64(7)]]
     );
     drop(statement);
     assert!(weak.upgrade().is_none());
@@ -232,17 +232,17 @@ impl ScalarFunc for CtxMultiply {
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn scalar_derive_state_is_shared_across_calls_and_dropped_once(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     CTX_CALL_COUNT.store(0, AtomicOrdering::SeqCst);
     CTX_DROP_COUNT.store(0, AtomicOrdering::SeqCst);
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Register via the derive-generated entry point against this connection.
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let rc = unsafe { register_CtxMultiply(&api as *const _) };
     unsafe { conn._free_extension_ctx(api) };
     assert_eq!(rc, ResultCode::OK);
@@ -264,9 +264,9 @@ fn scalar_derive_state_is_shared_across_calls_and_dropped_once(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn sql_extension_loading_is_disabled_by_default(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let err = conn
         .execute("SELECT load_extension('definitely_missing_extension')")
@@ -278,16 +278,16 @@ fn sql_extension_loading_is_disabled_by_default(tmp_db: TempDatabase) -> anyhow:
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn sql_extension_loading_flag_is_per_connection(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let enabled_conn = tmp_db.connect_limbo();
-    let disabled_conn = tmp_db.connect_limbo();
+    let enabled_conn = tmp_db.connect_zefirdb();
+    let disabled_conn = tmp_db.connect_zefirdb();
 
     enabled_conn.set_load_extension_enabled(true);
     let err = enabled_conn
         .execute("SELECT load_extension('definitely_missing_extension')")
         .unwrap_err();
-    assert!(matches!(err, LimboError::ExtensionError(_)));
+    assert!(matches!(err, ZefirError::ExtensionError(_)));
     assert!(err.to_string().contains("Extension file not found"));
 
     let err = disabled_conn
@@ -307,17 +307,17 @@ fn sql_extension_loading_flag_is_per_connection(tmp_db: TempDatabase) -> anyhow:
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn direct_connection_extension_loading_bypasses_sql_flag(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let err = conn
         .load_extension("definitely_missing_extension")
         .unwrap_err();
 
-    assert!(matches!(err, LimboError::ExtensionError(_)));
+    assert!(matches!(err, ZefirError::ExtensionError(_)));
     assert!(!err
         .to_string()
         .contains("runtime extension loading is disabled"));
@@ -498,7 +498,7 @@ fn register_context_scalar(
     value_destructor: Option<ValueDestructor>,
 ) -> anyhow::Result<()> {
     let name = CString::new(name)?;
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let result = unsafe {
         (api.register_scalar_function)(
             api.ctx,
@@ -520,7 +520,7 @@ fn register_context_scalar(
 
 fn unregister_extension_function(conn: &Connection, name: &str) -> anyhow::Result<()> {
     let name = CString::new(name)?;
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let result = unsafe { (api.unregister_function)(api.ctx, name.as_ptr()) };
     unsafe { conn._free_extension_ctx(api) };
     if result != ResultCode::OK {
@@ -663,7 +663,7 @@ fn register_context_aggregate(
     value_destructor: Option<ValueDestructor>,
 ) -> anyhow::Result<()> {
     let name = CString::new(name)?;
-    let api = unsafe { conn._build_turso_ext() };
+    let api = unsafe { conn._build_zefirdb_ext() };
     let result = unsafe {
         (api.register_aggregate_function)(
             api.ctx,
@@ -685,13 +685,13 @@ fn register_context_aggregate(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_scalar_callbacks_cover_fixed_args_metadata_and_invalidation(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     register_context_scalar(
         &conn,
@@ -753,14 +753,14 @@ fn managed_scalar_callbacks_cover_fixed_args_metadata_and_invalidation(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_scalar_callbacks_convert_results_and_propagate_errors(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     SCALAR_VALUE_DROPS.store(0, AtomicOrdering::SeqCst);
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     register_context_scalar(
         &conn,
@@ -774,22 +774,22 @@ fn managed_scalar_callbacks_convert_results_and_propagate_errors(
     )?;
 
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT managed_result('null')"),
+        zefirdb_exec_rows(&conn, "SELECT managed_result('null')"),
         vec![vec![SqliteValue::Null]]
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT managed_result('text')"),
+        zefirdb_exec_rows(&conn, "SELECT managed_result('text')"),
         vec![vec![SqliteValue::Text("managed-text".to_string())]]
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT managed_result('blob')"),
+        zefirdb_exec_rows(&conn, "SELECT managed_result('blob')"),
         vec![vec![SqliteValue::Blob(vec![0x01, 0x02, 0xFE])]]
     );
     let float_value: Vec<(f64,)> = conn.exec_rows("SELECT managed_result('float')");
     assert_eq!(float_value, vec![(3.25,)]);
 
     let err = conn.execute("SELECT managed_result('error')").unwrap_err();
-    assert!(matches!(err, LimboError::ExtensionError(_)));
+    assert!(matches!(err, ZefirError::ExtensionError(_)));
     assert!(err.to_string().contains("managed failure"));
     assert_eq!(SCALAR_VALUE_DROPS.load(AtomicOrdering::SeqCst), 5);
 
@@ -799,13 +799,13 @@ fn managed_scalar_callbacks_convert_results_and_propagate_errors(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_scalar_variadic_callbacks_receive_callsite_arguments(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     register_context_scalar(
         &conn,
@@ -831,14 +831,14 @@ fn managed_scalar_variadic_callbacks_receive_callsite_arguments(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_aggregate_callbacks_cover_grouping_distinct_filter_and_empty_sets(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     AGG_VALUE_DROPS.store(0, AtomicOrdering::SeqCst);
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     register_context_aggregate(
         &conn,
@@ -899,13 +899,13 @@ fn managed_aggregate_callbacks_cover_grouping_distinct_filter_and_empty_sets(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_aggregate_variadic_callbacks_receive_callsite_arg_count(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     register_context_aggregate(
         &conn,
@@ -945,11 +945,11 @@ fn managed_aggregate_variadic_callbacks_receive_callsite_arg_count(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn managed_aggregate_errors_leave_connection_usable(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE aggregate_errors(value INTEGER)")?;
     conn.execute("INSERT INTO aggregate_errors VALUES (1)")?;
 
@@ -1035,12 +1035,12 @@ unsafe extern "C" fn dotnet_case_sensitive_collation(
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn pragma_collation_list_lists_registered_collations_first(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation("zz_last".to_string(), 0, dotnet_nocase_collation, None);
     conn.register_external_collation("aa_first".to_string(), 0, dotnet_nocase_collation, None);
 
@@ -1063,10 +1063,10 @@ fn pragma_collation_list_lists_registered_collations_first(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn pragma_collation_list_lists_a_replaced_builtin_once(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation("NOCASE".to_string(), 0, dotnet_nocase_collation, None);
 
     let rows: Vec<(i64, String)> = conn.exec_rows("PRAGMA collation_list");
@@ -1083,12 +1083,12 @@ fn pragma_collation_list_lists_a_replaced_builtin_once(tmp_db: TempDatabase) -> 
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn custom_collations_cover_dotnet_create_collation_cases(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation(
         "dotnet_nocase".to_string(),
         0,
@@ -1145,7 +1145,7 @@ fn custom_collations_cover_dotnet_create_collation_cases(
     }
     let binary_join_sql =
         "SELECT count(*) FROM left_values AS l JOIN right_values AS r ON l.value = r.value";
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         &format!("EXPLAIN {binary_join_sql}")
     ))
@@ -1160,18 +1160,18 @@ fn custom_collations_cover_dotnet_create_collation_cases(
     }
     let join_sql = "SELECT count(*) FROM left_values AS l JOIN right_values AS r \
         ON l.value = r.value COLLATE dotnet_nocase";
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         &format!("EXPLAIN QUERY PLAN {join_sql}")
     ))
     .has_no_step_containing("USING INDEX ephemeral_");
-    assert_that!(limbo_exec_rows(&conn, join_sql)).is_equal_to(vec![row![1000]]);
-    assert_that!(limbo_exec_rows(&conn, &format!("EXPLAIN {join_sql}")))
+    assert_that!(zefirdb_exec_rows(&conn, join_sql)).is_equal_to(vec![row![1000]]);
+    assert_that!(zefirdb_exec_rows(&conn, &format!("EXPLAIN {join_sql}")))
         .named("opcodes of the custom collation join")
         .column(1)
         .does_not_contain_any_of([Cell::from("HashBuild"), Cell::from("HashProbe")]);
 
-    let other_conn = tmp_db.connect_limbo();
+    let other_conn = tmp_db.connect_zefirdb();
     other_conn.register_external_collation(
         "dotnet_nocase".to_string(),
         0,
@@ -1197,10 +1197,10 @@ fn custom_collations_cover_dotnet_create_collation_cases(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn ordered_set_aggregates_reject_custom_collations(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation(
         "dotnet_nocase".to_string(),
         0,
@@ -1224,10 +1224,10 @@ fn ordered_set_aggregates_reject_custom_collations(tmp_db: TempDatabase) -> anyh
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn derived_columns_keep_a_custom_collation(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation(
         "dotnet_nocase".to_string(),
         0,
@@ -1250,10 +1250,10 @@ fn derived_columns_keep_a_custom_collation(tmp_db: TempDatabase) -> anyhow::Resu
         "SELECT x FROM (SELECT value COLLATE dotnet_nocase AS x FROM names UNION ALL SELECT 'zz') WHERE x = 'alpha' ORDER BY 1",
         "SELECT x FROM v WHERE x = 'alpha' ORDER BY 1",
     ] {
-        assert_eq!(limbo_exec_rows(&conn, sql), both_alphas, "{sql}");
+        assert_eq!(zefirdb_exec_rows(&conn, sql), both_alphas, "{sql}");
     }
 
-    let ordered = limbo_exec_rows(
+    let ordered = zefirdb_exec_rows(
         &conn,
         "SELECT x FROM (SELECT value COLLATE dotnet_nocase AS x FROM names) ORDER BY x, x COLLATE BINARY",
     );
@@ -1267,7 +1267,7 @@ fn derived_columns_keep_a_custom_collation(tmp_db: TempDatabase) -> anyhow::Resu
     // SELECT, and a custom collation is never written into a schema.
     conn.execute("CREATE TABLE copied AS SELECT value COLLATE dotnet_nocase AS x FROM names")?;
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT sql FROM sqlite_schema WHERE name = 'copied'"),
+        zefirdb_exec_rows(&conn, "SELECT sql FROM sqlite_schema WHERE name = 'copied'"),
         vec![vec![SqliteValue::Text(
             "CREATE TABLE copied(x TEXT)".into()
         )]]
@@ -1276,12 +1276,12 @@ fn derived_columns_keep_a_custom_collation(tmp_db: TempDatabase) -> anyhow::Resu
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn grouping_in_union_and_joins_compare_with_a_custom_collation(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.register_external_collation(
         "dotnet_nocase".to_string(),
         0,
@@ -1326,7 +1326,7 @@ fn grouping_in_union_and_joins_compare_with_a_custom_collation(
             text_rows(&["ALPHA", "alpha"]),
         ),
     ] {
-        assert_eq!(limbo_exec_rows(&conn, sql), expected, "{sql}");
+        assert_eq!(zefirdb_exec_rows(&conn, sql), expected, "{sql}");
     }
 
     // DISTINCT finds duplicates with a hash table, which cannot hash values
@@ -1410,7 +1410,7 @@ unsafe extern "C" fn tracked_destroy(aggregate_context: usize) {
     state.destroyed = true;
 }
 
-fn step_until_error_or_done(stmt: &mut turso_core::Statement) -> Option<LimboError> {
+fn step_until_error_or_done(stmt: &mut zefirdb_core::Statement) -> Option<ZefirError> {
     loop {
         match stmt.step() {
             Ok(StepResult::IO) => stmt.get_pager().io.step().unwrap(),
@@ -1422,14 +1422,14 @@ fn step_until_error_or_done(stmt: &mut turso_core::Statement) -> Option<LimboErr
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn external_aggregate_finalize_error_destroys_state_once(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     TRACKED_DOUBLE_DESTROYS.store(0, AtomicOrdering::SeqCst);
     TRACKED_CALLS_AFTER_DESTROY.store(0, AtomicOrdering::SeqCst);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     register_context_aggregate(
         &conn,
         "final_fails",
@@ -1459,13 +1459,13 @@ fn external_aggregate_finalize_error_destroys_state_once(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 #[serial]
 fn external_aggregate_cannot_be_used_as_window_function(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let counters = Arc::new(CallbackCounters::default());
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     register_context_aggregate(
         &conn,
         "managed_sum",

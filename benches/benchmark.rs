@@ -1,6 +1,6 @@
 #[cfg(not(feature = "codspeed"))]
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, LimboError, PlatformIO, SessionRole, StepResult};
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult, ZefirError};
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -73,7 +73,7 @@ fn setup_rusqlite(temp_dir: &TempDir, query: &str) -> rusqlite::Connection {
     sqlite_conn
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_open(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -101,7 +101,7 @@ fn bench_open(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("Open/Connect");
 
-    group.bench_function(BenchmarkId::new("limbo_schema", ""), |b| {
+    group.bench_function(BenchmarkId::new("zefirdb_schema", ""), |b| {
         b.iter(|| {
             #[allow(clippy::arc_with_non_send_sync)]
             let io = Arc::new(PlatformIO::new().unwrap());
@@ -130,7 +130,7 @@ fn bench_open(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_alter(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -158,7 +158,7 @@ fn bench_alter(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("`ALTER TABLE _ RENAME TO _`");
 
-    group.bench_function(BenchmarkId::new("limbo_rename_table", ""), |b| {
+    group.bench_function(BenchmarkId::new("zefirdb_rename_table", ""), |b| {
         #[allow(clippy::arc_with_non_send_sync)]
         let io = Arc::new(PlatformIO::new().unwrap());
         let db = Database::open_file(
@@ -210,7 +210,7 @@ fn bench_alter(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("`ALTER TABLE _ RENAME COLUMN _ TO _`");
 
-    group.bench_function(BenchmarkId::new("limbo_rename_column", ""), |b| {
+    group.bench_function(BenchmarkId::new("zefirdb_rename_column", ""), |b| {
         #[allow(clippy::arc_with_non_send_sync)]
         let io = Arc::new(PlatformIO::new().unwrap());
         let db = Database::open_file(
@@ -263,7 +263,7 @@ fn bench_alter(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("`ALTER TABLE _ ADD COLUMN _`");
 
-    group.bench_function(BenchmarkId::new("limbo_add_column", ""), |b| {
+    group.bench_function(BenchmarkId::new("zefirdb_add_column", ""), |b| {
         #[allow(clippy::arc_with_non_send_sync)]
         let io = Arc::new(PlatformIO::new().unwrap());
         let db = Database::open_file(
@@ -315,7 +315,7 @@ fn bench_alter(criterion: &mut Criterion) {
 
     let mut group = criterion.benchmark_group("`ALTER TABLE _ DROP COLUMN _`");
 
-    group.bench_function(BenchmarkId::new("limbo_drop_column", ""), |b| {
+    group.bench_function(BenchmarkId::new("zefirdb_drop_column", ""), |b| {
         #[allow(clippy::arc_with_non_send_sync)]
         let io = Arc::new(PlatformIO::new().unwrap());
         let db = Database::open_file(
@@ -366,7 +366,7 @@ fn bench_alter(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_prepare_query(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -376,7 +376,7 @@ fn bench_prepare_query(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -425,11 +425,11 @@ fn bench_prepare_query(criterion: &mut Criterion) {
 
         group.bench_with_input(
             // Limit the size of the benchmark id so that Codspeed does not through errors
-            BenchmarkId::new("limbo_parse_query", &query[..byte_index]),
+            BenchmarkId::new("zefirdb_parse_query", &query[..byte_index]),
             query,
             |b, query| {
                 b.iter(|| {
-                    limbo_conn.prepare(query).unwrap();
+                    zefirdb_conn.prepare(query).unwrap();
                 });
             },
         );
@@ -452,7 +452,7 @@ fn bench_prepare_query(criterion: &mut Criterion) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_execute_select_rows(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -462,7 +462,7 @@ fn bench_execute_select_rows(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -470,28 +470,29 @@ fn bench_execute_select_rows(criterion: &mut Criterion) {
 
     for i in [1, 10, 50, 100] {
         group.bench_with_input(
-            BenchmarkId::new("limbo_execute_select_rows", i),
+            BenchmarkId::new("zefirdb_execute_select_rows", i),
             &i,
             |b, i| {
                 // TODO: LIMIT doesn't support query parameters.
-                let mut stmt = limbo_conn
+                let mut stmt = zefirdb_conn
                     .prepare(format!("SELECT * FROM users LIMIT {}", *i))
                     .unwrap();
                 b.iter(|| {
                     loop {
                         match stmt.step().unwrap() {
-                            turso_core::StepResult::Row => {
+                            zefirdb_core::StepResult::Row => {
                                 black_box(stmt.row());
                             }
-                            turso_core::StepResult::IO
-                            | turso_core::StepResult::Yield
-                            | turso_core::StepResult::Sleep { .. } => {
+                            zefirdb_core::StepResult::IO
+                            | zefirdb_core::StepResult::Yield
+                            | zefirdb_core::StepResult::Sleep { .. } => {
                                 db.io.step().unwrap();
                             }
-                            turso_core::StepResult::Done => {
+                            zefirdb_core::StepResult::Done => {
                                 break;
                             }
-                            turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                            zefirdb_core::StepResult::Interrupt
+                            | zefirdb_core::StepResult::Busy => {
                                 unreachable!();
                             }
                         }
@@ -526,7 +527,7 @@ fn bench_execute_select_rows(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_execute_select_1(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -536,29 +537,29 @@ fn bench_execute_select_1(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
     let mut group = criterion.benchmark_group("Execute `SELECT 1`");
 
-    group.bench_function("limbo_execute_select_1", |b| {
-        let mut stmt = limbo_conn.prepare("SELECT 1").unwrap();
+    group.bench_function("zefirdb_execute_select_1", |b| {
+        let mut stmt = zefirdb_conn.prepare("SELECT 1").unwrap();
         b.iter(|| {
             loop {
                 match stmt.step().unwrap() {
-                    turso_core::StepResult::Row => {
+                    zefirdb_core::StepResult::Row => {
                         black_box(stmt.row());
                     }
-                    turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => {
+                    zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => {
                         db.io.step().unwrap();
                     }
-                    turso_core::StepResult::Done => {
+                    zefirdb_core::StepResult::Done => {
                         break;
                     }
-                    turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                    zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                         unreachable!();
                     }
                 }
@@ -584,7 +585,7 @@ fn bench_execute_select_1(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_execute_select_count(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -594,29 +595,29 @@ fn bench_execute_select_count(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
     let mut group = criterion.benchmark_group("Execute `SELECT count() FROM users`");
 
-    group.bench_function("limbo_execute_select_count", |b| {
-        let mut stmt = limbo_conn.prepare("SELECT count() FROM users").unwrap();
+    group.bench_function("zefirdb_execute_select_count", |b| {
+        let mut stmt = zefirdb_conn.prepare("SELECT count() FROM users").unwrap();
         b.iter(|| {
             loop {
                 match stmt.step().unwrap() {
-                    turso_core::StepResult::Row => {
+                    zefirdb_core::StepResult::Row => {
                         black_box(stmt.row());
                     }
-                    turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => {
+                    zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => {
                         db.io.step().unwrap();
                     }
-                    turso_core::StepResult::Done => {
+                    zefirdb_core::StepResult::Done => {
                         break;
                     }
-                    turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                    zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                         unreachable!();
                     }
                 }
@@ -642,7 +643,7 @@ fn bench_execute_select_count(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_execute_group_by(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -661,7 +662,7 @@ fn bench_execute_group_by(criterion: &mut Criterion) {
     let io = Arc::new(PlatformIO::new().unwrap());
     let db =
         Database::open_file(io, "../testing/system/testing.db", Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -669,23 +670,23 @@ fn bench_execute_group_by(criterion: &mut Criterion) {
         "Execute `SELECT state, COUNT(*), MAX(last_name), SUM(age) GROUP BY state`",
     );
 
-    group.bench_function("limbo_execute_group_by", |b| {
-        let mut stmt = limbo_conn.prepare(QUERY).unwrap();
+    group.bench_function("zefirdb_execute_group_by", |b| {
+        let mut stmt = zefirdb_conn.prepare(QUERY).unwrap();
         b.iter(|| {
             loop {
                 match stmt.step().unwrap() {
-                    turso_core::StepResult::Row => {
+                    zefirdb_core::StepResult::Row => {
                         black_box(stmt.row());
                     }
-                    turso_core::StepResult::IO
-                    | turso_core::StepResult::Yield
-                    | turso_core::StepResult::Sleep { .. } => {
+                    zefirdb_core::StepResult::IO
+                    | zefirdb_core::StepResult::Yield
+                    | zefirdb_core::StepResult::Sleep { .. } => {
                         db.io.step().unwrap();
                     }
-                    turso_core::StepResult::Done => {
+                    zefirdb_core::StepResult::Done => {
                         break;
                     }
-                    turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                    zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                         unreachable!();
                     }
                 }
@@ -711,7 +712,7 @@ fn bench_execute_group_by(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_insert_rows(criterion: &mut Criterion) {
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
@@ -734,38 +735,38 @@ fn bench_insert_rows(criterion: &mut Criterion) {
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let limbo_conn = db
+        let zefirdb_conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
         if disable_checkpoint {
-            limbo_conn.wal_auto_actions_disable();
+            zefirdb_conn.wal_auto_actions_disable();
         }
 
-        let mut stmt = limbo_conn
+        let mut stmt = zefirdb_conn
             .query("CREATE TABLE test (id INTEGER, value TEXT)")
             .unwrap()
             .unwrap();
 
         loop {
             match stmt.step().unwrap() {
-                turso_core::StepResult::IO
-                | turso_core::StepResult::Yield
-                | turso_core::StepResult::Sleep { .. } => {
+                zefirdb_core::StepResult::IO
+                | zefirdb_core::StepResult::Yield
+                | zefirdb_core::StepResult::Sleep { .. } => {
                     db.io.step().unwrap();
                 }
-                turso_core::StepResult::Done => {
+                zefirdb_core::StepResult::Done => {
                     break;
                 }
-                turso_core::StepResult::Row => {
+                zefirdb_core::StepResult::Row => {
                     unreachable!();
                 }
-                turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                     unreachable!();
                 }
             }
         }
 
-        group.bench_function(format!("limbo_insert_{batch_size}_rows"), |b| {
+        group.bench_function(format!("zefirdb_insert_{batch_size}_rows"), |b| {
             let mut values = String::from("INSERT INTO test VALUES ");
             for i in 0..batch_size {
                 if i > 0 {
@@ -773,22 +774,22 @@ fn bench_insert_rows(criterion: &mut Criterion) {
                 }
                 values.push_str(&format!("({}, '{}')", i, format_args!("value_{i}")));
             }
-            let mut stmt = limbo_conn.prepare(&values).unwrap();
+            let mut stmt = zefirdb_conn.prepare(&values).unwrap();
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Row => {
+                        zefirdb_core::StepResult::Row => {
                             unreachable!();
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }
@@ -826,24 +827,24 @@ fn bench_insert_rows(criterion: &mut Criterion) {
             .unwrap();
         loop {
             match stmt.step().unwrap() {
-                turso_core::StepResult::IO
-                | turso_core::StepResult::Yield
-                | turso_core::StepResult::Sleep { .. } => {
+                zefirdb_core::StepResult::IO
+                | zefirdb_core::StepResult::Yield
+                | zefirdb_core::StepResult::Sleep { .. } => {
                     mvcc_db.io.step().unwrap();
                 }
-                turso_core::StepResult::Done => {
+                zefirdb_core::StepResult::Done => {
                     break;
                 }
-                turso_core::StepResult::Row => {
+                zefirdb_core::StepResult::Row => {
                     unreachable!();
                 }
-                turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                     unreachable!();
                 }
             }
         }
 
-        group.bench_function(format!("limbo_mvcc_insert_{batch_size}_rows"), |b| {
+        group.bench_function(format!("zefirdb_mvcc_insert_{batch_size}_rows"), |b| {
             let mut values = String::from("INSERT INTO test VALUES ");
             for i in 0..batch_size {
                 if i > 0 {
@@ -855,18 +856,18 @@ fn bench_insert_rows(criterion: &mut Criterion) {
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             mvcc_db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Row => {
+                        zefirdb_core::StepResult::Row => {
                             unreachable!();
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }
@@ -934,16 +935,16 @@ fn bench_insert_rows(criterion: &mut Criterion) {
 }
 
 #[inline(never)]
-fn bench_limbo(
+fn bench_zefirdb(
     mvcc: bool,
     num_connections: i64,
     num_batch_inserts: i64,
     num_inserts_per_batch: usize,
 ) {
     struct ConnectionState {
-        conn: Arc<turso_core::Connection>,
+        conn: Arc<zefirdb_core::Connection>,
         inserts: Vec<String>,
-        current_statement: Option<turso_core::Statement>,
+        current_statement: Option<zefirdb_core::Statement>,
     }
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
@@ -1023,16 +1024,16 @@ fn bench_limbo(
 }
 
 #[inline(never)]
-fn bench_limbo_mvcc(
+fn bench_zefirdb_mvcc(
     mvcc: bool,
     num_connections: i64,
     num_batch_inserts: i64,
     num_inserts_per_batch: usize,
 ) {
     struct ConnectionState {
-        conn: Arc<turso_core::Connection>,
+        conn: Arc<zefirdb_core::Connection>,
         inserts: Vec<String>,
-        current_statement: Option<turso_core::Statement>,
+        current_statement: Option<zefirdb_core::Statement>,
         current_insert: Option<String>,
     }
     #[allow(clippy::arc_with_non_send_sync)]
@@ -1106,7 +1107,7 @@ fn bench_limbo_mvcc(
                     stmt.reset().unwrap();
                 }
                 Err(err) => {
-                    if let LimboError::SchemaUpdated = err {
+                    if let ZefirError::SchemaUpdated = err {
                         conn.current_statement = Some(
                             conn.conn
                                 .prepare(conn.current_insert.clone().as_ref().unwrap())
@@ -1159,7 +1160,7 @@ fn generate_batch_insert(start: i64, num: usize) -> String {
     inserts
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_concurrent_writes(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("Concurrent writes");
 
@@ -1167,9 +1168,9 @@ fn bench_concurrent_writes(criterion: &mut Criterion) {
     let num_batch_inserts = 50;
     let num_inserts_per_batch = 50_usize;
 
-    group.bench_function("limbo_wal_concurrent_writes", |b| {
+    group.bench_function("zefirdb_wal_concurrent_writes", |b| {
         b.iter(|| {
-            bench_limbo(
+            bench_zefirdb(
                 false,
                 num_connections,
                 num_batch_inserts,
@@ -1177,9 +1178,9 @@ fn bench_concurrent_writes(criterion: &mut Criterion) {
             );
         });
     });
-    group.bench_function("limbo_mvcc_concurrent_writes", |b| {
+    group.bench_function("zefirdb_mvcc_concurrent_writes", |b| {
         b.iter(|| {
-            bench_limbo_mvcc(
+            bench_zefirdb_mvcc(
                 true,
                 num_connections,
                 num_batch_inserts,
@@ -1215,7 +1216,7 @@ fn bench_concurrent_writes(criterion: &mut Criterion) {
     });
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_insert_randomblob(criterion: &mut Criterion) {
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
@@ -1235,26 +1236,26 @@ fn bench_insert_randomblob(criterion: &mut Criterion) {
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let limbo_conn = db
+        let zefirdb_conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
-        let mut stmt = limbo_conn.query("CREATE TABLE test(x)").unwrap().unwrap();
+        let mut stmt = zefirdb_conn.query("CREATE TABLE test(x)").unwrap().unwrap();
 
         loop {
             match stmt.step().unwrap() {
-                turso_core::StepResult::IO
-                | turso_core::StepResult::Yield
-                | turso_core::StepResult::Sleep { .. } => {
+                zefirdb_core::StepResult::IO
+                | zefirdb_core::StepResult::Yield
+                | zefirdb_core::StepResult::Sleep { .. } => {
                     db.io.step().unwrap();
                 }
-                turso_core::StepResult::Done => {
+                zefirdb_core::StepResult::Done => {
                     break;
                 }
-                turso_core::StepResult::Row => {
+                zefirdb_core::StepResult::Row => {
                     unreachable!();
                 }
-                turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                     unreachable!();
                 }
             }
@@ -1264,23 +1265,23 @@ fn bench_insert_randomblob(criterion: &mut Criterion) {
             "INSERT INTO test select randomblob(1024 * 100) from generate_series(1, {batch_size});"
         );
 
-        group.bench_function(format!("limbo_insert_{batch_size}_randomblob"), |b| {
-            let mut stmt = limbo_conn.prepare(&random_blob).unwrap();
+        group.bench_function(format!("zefirdb_insert_{batch_size}_randomblob"), |b| {
+            let mut stmt = zefirdb_conn.prepare(&random_blob).unwrap();
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Row => {
+                        zefirdb_core::StepResult::Row => {
                             unreachable!();
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }

@@ -4,11 +4,11 @@ use std::sync::{
 };
 
 use crate::common::ExecRows;
-use turso_core::{
+use zefirdb_core::{
     Clock, Completion, ConnectOpts, Database, File, MemoryIO, OpenFlags, SessionRole,
     WallClockInstant, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 struct TestClockIo {
     inner: MemoryIO,
@@ -16,7 +16,7 @@ struct TestClockIo {
     secs_added_per_read: i64,
 }
 
-#[turso_macros::delegate(to = self.inner)]
+#[zefirdb_macros::delegate(to = self.inner)]
 impl Clock for TestClockIo {
     fn current_time_wall_clock(&self) -> WallClockInstant {
         WallClockInstant {
@@ -34,23 +34,23 @@ impl IO for TestClockIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         self.inner.open_file(path, flags, direct)
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.inner.step()
     }
 
-    fn drain_completions(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn drain_completions(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.drain_completions(completions)
     }
 
-    fn cancel(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.cancel(completions)
     }
 }
@@ -89,7 +89,7 @@ fn current_time_comes_from_the_io_clock() {
     let mut stmt = conn
         .prepare("SELECT CURRENT_DATE, CURRENT_TIME, CURRENT_TIMESTAMP")
         .unwrap();
-    let read_row = |stmt: &mut turso_core::Statement| {
+    let read_row = |stmt: &mut zefirdb_core::Statement| {
         let mut row = Vec::new();
         stmt.run_with_row_callback(|r| {
             row = (0..3).map(|i| r.get::<String>(i).unwrap()).collect();

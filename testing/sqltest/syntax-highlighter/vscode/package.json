@@ -1,13 +1,13 @@
 {
   "name": "vscode-sqltest",
   "displayName": "SQLTest Syntax Highlighting",
-  "description": "Syntax highlighting for Turso's .sqltest test files",
+  "description": "Syntax highlighting for ZefirDB's .sqltest test files",
   "version": "0.1.0",
-  "publisher": "turso",
-  "license": "MIT",
+  "publisher": "zefirdb",
+  "license": "Apache-2.0 AND MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tursodatabase/limbo"
+    "url": "https://github.com/ZefirDB/ZefirDB"
   },
   "engines": {
     "vscode": "^1.75.0"

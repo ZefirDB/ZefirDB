@@ -47,8 +47,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 coverage_dir="${repo_root}/.coverage/whopper"
 profiles_dir="${coverage_dir}/profiles"
 target_dir="${coverage_dir}/target"
-binary_path="${target_dir}/debug/turso_whopper"
-profdata_path="${coverage_dir}/turso_whopper.profdata"
+binary_path="${target_dir}/debug/zefirdb_whopper"
+profdata_path="${coverage_dir}/zefirdb_whopper.profdata"
 text_report_path="${coverage_dir}/report.txt"
 html_report_dir="${coverage_dir}/html"
 
@@ -68,11 +68,11 @@ rm -f "${profiles_dir}"/*.profraw "${profdata_path}" "${text_report_path}"
 export CARGO_TARGET_DIR="${target_dir}"
 export RUSTFLAGS="-Cinstrument-coverage"
 
-cargo build "${features[@]}" -p turso_whopper
+cargo build "${features[@]}" -p zefirdb_whopper
 
 for run in $(seq 1 "${runs}"); do
     echo "coverage run ${run}/${runs}"
-    LLVM_PROFILE_FILE="${profiles_dir}/turso_whopper-${run}-%p-%m.profraw" \
+    LLVM_PROFILE_FILE="${profiles_dir}/zefirdb_whopper-${run}-%p-%m.profraw" \
         RUST_BACKTRACE=full \
         "${binary_path}" "${args[@]}"
 done

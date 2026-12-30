@@ -1,11 +1,11 @@
-//! turso-dbhash CLI - Compute SHA1 hash of SQLite database content.
+//! zefirdb-dbhash CLI - Compute SHA1 hash of SQLite database content.
 
 use clap::Parser;
-use turso_core::EncryptionOpts;
-use turso_dbhash::{hash_database, DbHashOptions};
+use zefirdb_core::EncryptionOpts;
+use zefirdb_dbhash::{hash_database, DbHashOptions};
 
 #[derive(Parser)]
-#[command(name = "turso-dbhash")]
+#[command(name = "zefirdb-dbhash")]
 #[command(version, about = "Compute SHA1 hash of SQLite database content")]
 struct Args {
     /// Database files to hash

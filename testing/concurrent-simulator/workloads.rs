@@ -1168,15 +1168,15 @@ impl Workload for ScanSimCompareWorkload {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use turso_core::SessionRole;
+    use zefirdb_core::SessionRole;
 
     use rand::SeedableRng;
     use sql_generation::{
         generation::Opts,
         model::table::{Column, ColumnType, Table},
     };
-    use turso_core::{ConnectOpts, Database, MemoryIO};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, Database, MemoryIO};
+    use zefirdb_sqlite::SqliteDialect;
 
     use super::*;
 

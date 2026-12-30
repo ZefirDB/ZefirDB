@@ -215,7 +215,7 @@ test.serial("Database.transaction().immediate()", async (t) => {
 // ==========================================================================
 
 test.serial("Database.batch() returns per-statement result sets", async (t) => {
-  if (!["turso", "libsql"].includes(t.context.provider)) {
+  if (!["zefirdb", "libsql"].includes(t.context.provider)) {
     t.pass();
     return;
   }
@@ -248,7 +248,7 @@ test.serial("Database.batch() returns per-statement result sets", async (t) => {
 });
 
 test.serial("Database.batch() raw option returns array rows", async (t) => {
-  if (!["turso", "libsql"].includes(t.context.provider)) {
+  if (!["zefirdb", "libsql"].includes(t.context.provider)) {
     t.pass();
     return;
   }
@@ -262,7 +262,7 @@ test.serial("Database.batch() raw option returns array rows", async (t) => {
 });
 
 test.serial("Database.batch() rolls back on error when given a mode", async (t) => {
-  if (!["turso", "libsql"].includes(t.context.provider)) {
+  if (!["zefirdb", "libsql"].includes(t.context.provider)) {
     t.pass();
     return;
   }
@@ -626,7 +626,7 @@ test.serial("Statement.all() [statement safe integers]", async (t) => {
 //
 // Coverage for the area around tursodatabase/turso#7556. Integers outside the
 // JS safe-integer range (notably i64::MAX = 9223372036854775807, the value
-// Turso's internal sequence metadata stores) must round-trip losslessly when
+// ZefirDB's internal sequence metadata stores) must round-trip losslessly when
 // safe integers are enabled. The default number mode is intentionally lossy
 // above 2^53, matching better-sqlite3.
 // ==========================================================================
@@ -778,8 +778,8 @@ test.serial("Query timeout option allows short-running query", async (t) => {
 });
 
 test.serial("Per-query timeout option interrupts long-running Statement.get()", async (t) => {
-  if (t.context.provider !== "turso") {
-    t.pass("Skipping queryTimeout test for non-Turso providers");
+  if (t.context.provider !== "zefirdb") {
+    t.pass("Skipping queryTimeout test for non-ZefirDB providers");
     return;
   }
 
@@ -798,8 +798,8 @@ test.serial("Per-query timeout option interrupts long-running Statement.get()", 
 });
 
 test.serial("Per-query timeout option is accepted by Database.exec()", async (t) => {
-  if (t.context.provider !== "turso") {
-    t.pass("Skipping queryTimeout test for non-Turso providers");
+  if (t.context.provider !== "zefirdb") {
+    t.pass("Skipping queryTimeout test for non-ZefirDB providers");
     return;
   }
 
@@ -960,8 +960,8 @@ const connect = async (path, options = {}) => {
     path = genDatabaseFilename();
   }
   const provider = process.env.PROVIDER;
-  if (provider === "turso") {
-    const { Database, SqliteError }= await import("@tursodatabase/database/compat");
+  if (provider === "zefirdb") {
+    const { Database, SqliteError }= await import("zefirdb/compat");
     const db = new Database(path, options);
     return [db, path, provider, SqliteError];
   }

@@ -21,7 +21,7 @@ It is a runtime setting, not a compile-time feature flag. Most bugs are not MVCC
 | Persistence | `.db-wal` | `.db-log` (logical log), replayed on restart |
 | Isolation | Snapshot (page level) | Snapshot (row level) |
 
-MVCC gives snapshot isolation, not serializability. The module docs in `core/mvcc/` describe the data anomalies.
+MVCC gives snapshot isolation, not serializability. The module docs in `crates/zefirdb-core/mvcc/` describe the data anomalies.
 
 Each row version has a begin timestamp (when it becomes visible), an end timestamp (when it is deleted or replaced) and a flag saying the row already existed in the B-tree before MVCC wrote it.
 
@@ -39,6 +39,6 @@ Checkpointing writes row versions to the B-tree and truncates the logical log. O
 `cargo test mvcc` runs the MVCC tests. To run a test with MVCC on:
 
 ```rust
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_something() {}
 ```

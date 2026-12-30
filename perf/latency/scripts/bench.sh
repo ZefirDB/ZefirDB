@@ -5,11 +5,11 @@
 # quick look. run.sh calls this with the defaults and then draws the figure.
 set -eu
 
-cargo build --release -p turso-txn-latency
+cargo build --release -p zefirdb-txn-latency
 
 # Ask cargo where build artefacts live (honours CARGO_TARGET_DIR)
 RELEASE_DIR="$("$(git rev-parse --show-toplevel)/scripts/cargo-target-dir")/release"
-BIN="$RELEASE_DIR/turso-txn-latency"
+BIN="$RELEASE_DIR/zefirdb-txn-latency"
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT=${OUT:-"$HERE/plot"}
@@ -36,7 +36,7 @@ CHECKPOINTER=${CHECKPOINTER:-1000}
 BATCH_SIZE=${BATCH_SIZE:-10}
 DURATION=${DURATION:-60}
 WARMUP=${WARMUP:-5}
-# off makes every Turso transaction write and sync the logical log on its
+# off makes every ZefirDB transaction write and sync the logical log on its
 # own instead of sharing a sync with the transactions committing next to it.
 GROUP_COMMIT=${GROUP_COMMIT:-on}
 case "$GROUP_COMMIT" in
@@ -54,7 +54,7 @@ echo "=== $(date) rate $RATE connections \"$CONNECTIONS\" repeats $REPEATS idle 
 MOUNT="$(df --output=target "$DB_DIR" | tail -1)"
 
 for connections in $CONNECTIONS; do
-  for engine in sqlite turso; do
+  for engine in sqlite zefirdb; do
     for run in $(seq 1 "$REPEATS"); do
       sync
       sudo fstrim "$MOUNT"
@@ -74,4 +74,4 @@ for connections in $CONNECTIONS; do
 done
 rm -f "$status"
 
-echo "wrote $OUT/{sqlite,turso}-c{$(echo $CONNECTIONS | tr ' ' ',')}-r{1..$REPEATS}.csv; database files are under $DB_DIR" >&2
+echo "wrote $OUT/{sqlite,zefirdb}-c{$(echo $CONNECTIONS | tr ' ' ',')}-r{1..$REPEATS}.csv; database files are under $DB_DIR" >&2

@@ -1,6 +1,6 @@
 # Concurrent write throughput benchmark
 
-Measures how many small write transactions per second SQLite and Turso
+Measures how many small write transactions per second SQLite and ZefirDB
 commit as the number of connections writing at once grows, and what each
 transaction costs in CPU. Every connection runs its transactions back to
 back, so the number of connections is the number of transactions in
@@ -70,7 +70,7 @@ SQLite documents for applications with several writers. This is the best
 configuration SQLite offers for several writers; that they still take
 turns is the architecture, not the setup.
 
-**Turso.** MVCC (`PRAGMA journal_mode = mvcc`), every connection on its
+**ZefirDB.** MVCC (`PRAGMA journal_mode = mvcc`), every connection on its
 own thread with its own tokio runtime, `BEGIN CONCURRENT` and the
 io_uring backend on Linux. Concurrent transactions do not block each
 other; they serialize only at commit. A transaction that finds its
@@ -81,11 +81,11 @@ were.
 **Checkpointing.** Both engines checkpoint the way a server does: the
 writers' auto-checkpoint is off and a separate connection runs
 `PRAGMA wal_checkpoint(PASSIVE)` every `CHECKPOINTER` milliseconds (1000).
-Turso uses its passive checkpoint mode. Every checkpoint's duration is
+ZefirDB uses its passive checkpoint mode. Every checkpoint's duration is
 recorded.
 
 **Cost.** Once a second through every run, the process's own user and
-system CPU time, Turso's io_uring polling thread included, is sampled
+system CPU time, ZefirDB's io_uring polling thread included, is sampled
 and recorded as a share of every hardware thread on the machine; the
 summary also gives it per transaction, along with what the disk under
 the database did. A throughput number without its CPU cost is not a
@@ -124,5 +124,5 @@ CONNS="1 8 64" REPEATS=2 DURATION=10 IDLE=5 ./scripts/run.sh
 ```
 
 `txn-throughput --help` lists the harness's own options, including
-`--mode immediate` to run Turso with WAL and `BEGIN IMMEDIATE` like SQLite,
+`--mode immediate` to run ZefirDB with WAL and `BEGIN IMMEDIATE` like SQLite,
 and `--io syscall`.

@@ -211,7 +211,7 @@ fn parse_list_output(output: &str) -> Vec<Vec<String>> {
 /// panic exits with status 101, and a panic with `panic = "abort"` (the release
 /// profile) or a segfault kills the process with a signal.
 ///
-/// The exit status decides this, not the stderr text: sqlite3 and tursodb write
+/// The exit status decides this, not the stderr text: sqlite3 and zefirdb write
 /// every SQL error to stderr, and an error message can quote any text, including
 /// text that looks like a panic message.
 fn check_process_crash(status: std::process::ExitStatus, stderr: &str) -> Result<(), BackendError> {
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    const PANIC_STDERR: &str = "thread 'main' panicked at core/translate/expr/expr_type.rs:760:21:\n\
+    const PANIC_STDERR: &str = "thread 'main' panicked at crates/zefirdb-core/translate/expr/expr_type.rs:760:21:\n\
         internal error: entered unreachable code: type \"varchar\" requires 1 parameter(s), got 2";
 
     #[cfg(unix)]

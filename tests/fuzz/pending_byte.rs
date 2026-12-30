@@ -3,7 +3,7 @@ pub mod helpers;
 #[cfg(feature = "test_helper")]
 use core_tester::common::TempDatabase;
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 #[cfg(feature = "test_helper")]
 #[serial_test::file_serial]
 pub fn fuzz_pending_byte_database(db: TempDatabase) -> anyhow::Result<()> {
@@ -50,7 +50,7 @@ pub fn fuzz_pending_byte_database(db: TempDatabase) -> anyhow::Result<()> {
                 MAX_PAGENO * 2
             );
 
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute("create table t(x);")?;
             conn.execute(&query)?;
             // SQLite cannot open a file in MVCC mode. Switching back to WAL

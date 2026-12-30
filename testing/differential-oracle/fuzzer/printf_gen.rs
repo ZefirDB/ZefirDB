@@ -1,7 +1,7 @@
 //! Adversarial printf SQL statement generator.
 //!
 //! Generates random `SELECT printf(...)` statements designed to find divergences
-//! between Turso and SQLite. Focuses on corner cases: type mismatches, missing
+//! between ZefirDB and SQLite. Focuses on corner cases: type mismatches, missing
 //! arguments, extreme values, conflicting flags, and boundary precisions.
 
 use rand::Rng;

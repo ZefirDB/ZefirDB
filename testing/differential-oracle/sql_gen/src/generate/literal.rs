@@ -176,9 +176,9 @@ fn generate_string_with_charset(ctx: &mut Context, len: usize, charset: StringCh
 /// Generate a blob literal.
 ///
 /// Blob bytes are printable ASCII, so every blob is valid UTF-8. SQLite text
-/// is a plain byte string, but Turso's text type is a Rust string and cannot
+/// is a plain byte string, but ZefirDB's text type is a Rust string and cannot
 /// hold invalid UTF-8: casting a blob with a byte like 0x96 to TEXT keeps the
-/// byte in SQLite and becomes U+FFFD in Turso. This is a documented Turso
+/// byte in SQLite and becomes U+FFFD in ZefirDB. This is a documented ZefirDB
 /// limitation (see "Limitations" in COMPAT.md), and it reaches TEXT through
 /// many doors — CAST, UPPER, TRIM, REPLACE, || — so keeping generated blobs
 /// valid UTF-8 is the one place to make both engines see the same characters.
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn blobs_are_valid_utf8() {
         // Casting a blob with invalid UTF-8 to TEXT keeps the bytes in SQLite
-        // but becomes replacement characters in Turso, so generated blobs must
+        // but becomes replacement characters in ZefirDB, so generated blobs must
         // stay valid UTF-8 for the two engines to agree.
         let mut ctx = Context::new_with_seed(7);
         let config = default_config();

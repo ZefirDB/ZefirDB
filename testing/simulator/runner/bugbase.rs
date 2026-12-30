@@ -40,7 +40,7 @@ pub(crate) struct Bug {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct BugRun {
-    /// Commit hash of the current version of Limbo.
+    /// Commit hash of the current version of ZefirDB.
     hash: String,
     /// Timestamp of the run.
     #[serde(with = "chrono::serde::ts_seconds")]
@@ -131,8 +131,8 @@ impl BugBase {
     /// Load the bug base from one of the potential paths.
     pub(crate) fn load() -> anyhow::Result<Self> {
         let potential_paths = [
-            // limbo project directory
-            BugBase::get_limbo_project_dir()?,
+            // zefirdb project directory
+            BugBase::get_zefirdb_project_dir()?,
             // home directory
             dirs::home_dir().with_context(|| "should be able to get home directory")?,
             // current directory
@@ -325,7 +325,7 @@ impl BugBase {
         Ok(hash)
     }
 
-    fn get_limbo_project_dir() -> anyhow::Result<PathBuf> {
+    fn get_zefirdb_project_dir() -> anyhow::Result<PathBuf> {
         let git_dir = find_git_dir(current_dir()?).with_context(|| "should be a git repo")?;
         let workdir = git_dir
             .parent()

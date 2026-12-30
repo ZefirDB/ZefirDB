@@ -1,7 +1,7 @@
 use crate::assertions::{AssertQueryPlan, NULL};
 use crate::common::{
     compute_dbhash, compute_dbhash_with_database_opts, compute_dbhash_with_options,
-    compute_dbhash_with_options_and_database_opts, do_flush, limbo_exec_rows, ExecRows,
+    compute_dbhash_with_options_and_database_opts, do_flush, zefirdb_exec_rows, ExecRows,
     SyncCountingIo, TempDatabase,
 };
 use crate::queued_io::{QueuedIo, QueuedIoOpKind};
@@ -11,17 +11,17 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as StdOrdering;
 use std::{path::Path, sync::Arc};
 use tempfile::TempDir;
-use turso_core::ast::Cmd;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::vdbe::execute::TransactionYieldPoint;
-use turso_core::{
-    CompletionError, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionOpts, LimboError,
-    SessionRole, StepResult, Value,
+use zefirdb_core::ast::Cmd;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::vdbe::execute::TransactionYieldPoint;
+use zefirdb_core::{
+    CompletionError, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionOpts, SessionRole,
+    StepResult, Value, ZefirError,
 };
-use turso_core::{MemoryIO, OpenFlags, IO};
-use turso_parser::parser::Parser;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{MemoryIO, OpenFlags, IO};
+use zefirdb_parser::parser::Parser;
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NormalizedSchemaRow {
@@ -86,12 +86,12 @@ fn compute_default_dbhash(tmp_db: &TempDatabase) -> String {
 }
 
 fn compute_plain_vacuum_dbhash(tmp_db: &TempDatabase) -> PlainVacuumInvariant {
-    let options = turso_dbhash::DbHashOptions {
+    let options = zefirdb_dbhash::DbHashOptions {
         without_schema: true,
         ..Default::default()
     };
     let reopened = TempDatabase::new_with_existent_with_opts(&tmp_db.path, tmp_db.db_opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     PlainVacuumInvariant {
         hash: compute_dbhash_with_options_and_database_opts(tmp_db, &options, tmp_db.db_opts).hash,
         normalized_schema: normalized_schema_snapshot(&reopened_conn),
@@ -149,7 +149,7 @@ fn run_vacuum_into_and_assert_round_trip(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_vacuum_into_destination_integrity_and_default_hash(&dest_db, &dest_conn, &source_hash);
     Ok((dest_db, dest_conn))
 }
@@ -166,7 +166,7 @@ fn connect_existing_with_opts(
     db_opts: DatabaseOpts,
 ) -> (TempDatabase, Arc<Connection>) {
     let db = TempDatabase::new_with_existent_with_opts(path, db_opts);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     (db, conn)
 }
 
@@ -253,7 +253,7 @@ fn assert_plain_vacuum_preserves_content_hash(
     // assert that plain VACUUM left the physical `-wal` folded into the DB
     // file; a post-VACUUM cacheflush can emit a fresh WAL frame from the live
     // connection and obscure that invariant.
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         without_schema: true,
         ..Default::default()
     };
@@ -285,7 +285,7 @@ fn assert_plain_vacuum_preserves_content_hash(
 fn test_auto_vacuum_pragma_applies_to_fresh_database() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true);
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA auto_vacuum = 1")?;
     conn.execute("CREATE TABLE t(x)")?;
@@ -300,7 +300,7 @@ fn test_auto_vacuum_pragma_applies_to_fresh_database() -> anyhow::Result<()> {
     assert_eq!(run_integrity_check(&conn), "ok");
 
     let reopened = TempDatabase::new_with_existent_with_opts(&tmp_db.path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     assert_eq!(scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"), 1);
     Ok(())
 }
@@ -314,7 +314,7 @@ fn test_auto_vacuum_pragma_on_fresh_database_leaves_no_dirty_page() -> anyhow::R
     for (pragma_value, expected_mode) in [("full", 1), ("incremental", 2)] {
         let opts = DatabaseOpts::new().with_autovacuum(true);
         let tmp_db = TempDatabase::builder().with_opts(opts).build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         conn.execute(format!("PRAGMA auto_vacuum = {pragma_value}"))?;
 
@@ -335,7 +335,7 @@ fn test_auto_vacuum_pragma_on_fresh_database_leaves_no_dirty_page() -> anyhow::R
         conn.execute("PRAGMA user_version = 1")?;
         drop(conn);
         let reopened = TempDatabase::new_with_existent_with_opts(&tmp_db.path, opts);
-        let reopened_conn = reopened.connect_limbo();
+        let reopened_conn = reopened.connect_zefirdb();
         assert_eq!(
             scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"),
             expected_mode,
@@ -354,7 +354,7 @@ fn test_auto_vacuum_pragma_on_fresh_database_leaves_no_dirty_page() -> anyhow::R
 fn test_auto_vacuum_pragma_ignored_once_page_one_exists() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true);
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA user_version = 5")?;
     conn.execute("PRAGMA auto_vacuum = 1")?;
@@ -387,7 +387,7 @@ fn test_auto_vacuum_pragma_ignored_once_page_one_exists() -> anyhow::Result<()> 
 fn test_auto_vacuum_pragma_on_attached_database_leaves_main_unchanged() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true).with_attach(true);
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("ATTACH ':memory:' AS aux")?;
     conn.execute("PRAGMA aux.auto_vacuum = full")?;
@@ -403,7 +403,7 @@ fn test_auto_vacuum_pragma_on_attached_database_leaves_main_unchanged() -> anyho
 fn test_auto_vacuum_pragma_on_temp_database_leaves_main_unchanged() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true);
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA temp.auto_vacuum = full")?;
     conn.execute("CREATE TEMP TABLE t(x)")?;
@@ -421,7 +421,7 @@ fn assert_plain_vacuum_preserves_autovacuum_mode(
         .with_encryption(true)
         .with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db(pragma_value, opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     assert_eq!(scalar_i64(&conn, "PRAGMA auto_vacuum"), expected_mode);
 
@@ -435,7 +435,7 @@ fn assert_plain_vacuum_preserves_autovacuum_mode(
     assert_plain_vacuum_folded_into_db_file(&tmp_db, &conn);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&tmp_db.path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     assert_eq!(
         scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"),
         expected_mode
@@ -453,11 +453,11 @@ fn assert_vacuum_into_preserves_autovacuum_mode(
         .with_encryption(true)
         .with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db(pragma_value, opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     assert_eq!(scalar_i64(&conn, "PRAGMA auto_vacuum"), expected_mode);
 
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("t".to_string()),
         without_schema: true,
         ..Default::default()
@@ -469,7 +469,7 @@ fn assert_vacuum_into_preserves_autovacuum_mode(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(scalar_i64(&dest_conn, "PRAGMA auto_vacuum"), expected_mode);
     assert_eq!(scalar_i64(&dest_conn, "SELECT COUNT(*) FROM t"), 120);
@@ -480,7 +480,7 @@ fn assert_vacuum_into_preserves_autovacuum_mode(
     );
 
     let reopened = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     assert_eq!(
         scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"),
         expected_mode
@@ -547,17 +547,17 @@ fn populate_until_page_count(
 /// `BEGIN DEFERRED` starts no read transaction, so `VACUUM INTO` used to copy what the
 /// connection had cached from its last transaction and miss rows that another connection
 /// committed after that.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_copies_rows_committed_by_another_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.execute("INSERT INTO t VALUES (1)")?;
     // Reading warms the page cache of this connection.
     let cached: Vec<(i64,)> = conn1.exec_rows("SELECT a FROM t");
     assert_eq!(cached, vec![(1,)]);
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("INSERT INTO t VALUES (2)")?;
 
     let dest_dir = TempDir::new()?;
@@ -565,7 +565,7 @@ fn test_vacuum_into_copies_rows_committed_by_another_connection(
     conn1.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     let copied: Vec<(i64,)> = dest_conn.exec_rows("SELECT a FROM t ORDER BY a");
     assert_eq!(copied, vec![(1,), (2,)]);
@@ -574,16 +574,16 @@ fn test_vacuum_into_copies_rows_committed_by_another_connection(
 
 /// A schema change that another connection committed made the first run of `VACUUM INTO`
 /// fail with "output file already exists", and left a file behind.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_copies_table_created_by_another_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn1 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
     conn1.execute("INSERT INTO t VALUES (1)")?;
     let cached: Vec<(i64,)> = conn1.exec_rows("SELECT a FROM t");
     assert_eq!(cached, vec![(1,)]);
 
-    let conn2 = tmp_db.connect_limbo();
+    let conn2 = tmp_db.connect_zefirdb();
     conn2.execute("CREATE TABLE u (b INTEGER)")?;
     conn2.execute("INSERT INTO u VALUES (7)")?;
 
@@ -592,7 +592,7 @@ fn test_vacuum_into_copies_table_created_by_another_connection(
     conn1.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     let u_rows: Vec<(i64,)> = dest_conn.exec_rows("SELECT b FROM u");
     assert_eq!(u_rows, vec![(7,)]);
@@ -649,7 +649,7 @@ fn vacuum_into_with_commit_at_step(
 
     let source_path = dir.path().join("source.db");
     let source_db = TempDatabase::new_with_existent_with_opts(&source_path, opts);
-    let writer = source_db.connect_limbo();
+    let writer = source_db.connect_zefirdb();
     let _: Vec<(String,)> = writer.exec_rows(&set_journal_mode);
     for sql in [
         "CREATE TABLE t (a INTEGER)",
@@ -663,13 +663,13 @@ fn vacuum_into_with_commit_at_step(
 
     let main_db = TempDatabase::new_with_existent_with_opts(&dir.path().join("main.db"), opts);
     let (conn, schema) = if attached {
-        let conn = main_db.connect_limbo();
+        let conn = main_db.connect_zefirdb();
         let _: Vec<(String,)> = conn.exec_rows(&set_journal_mode);
         conn.execute(format!("ATTACH '{}' AS aux", source_path.display()))
             .unwrap();
         (conn, "aux")
     } else {
-        (source_db.connect_limbo(), "main")
+        (source_db.connect_zefirdb(), "main")
     };
     // Reading t, but not meta, leaves only the page of t in the cache of this connection.
     let rows: Vec<(i64,)> = conn.exec_rows(&format!("SELECT a FROM {schema}.t"));
@@ -703,7 +703,7 @@ fn vacuum_into_with_commit_at_step(
     }
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     Some(
         [
             "SELECT count(*) FROM t",
@@ -717,10 +717,10 @@ fn vacuum_into_with_commit_at_step(
     )
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER, b TEXT, c BLOB);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER, b TEXT, c BLOB);")]
 fn test_vacuum_into_basic(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("INSERT INTO t VALUES (1, 'hello', X'DEADBEEF')")?;
     conn.execute("INSERT INTO t VALUES (2, 'world', X'CAFEBABE')")?;
@@ -735,7 +735,7 @@ fn test_vacuum_into_basic(tmp_db: TempDatabase) -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let integrity_result = run_integrity_check(&dest_conn);
     assert_eq!(
@@ -787,9 +787,9 @@ fn test_vacuum_into_basic(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER, path TEXT);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER, path TEXT);")]
 fn test_vacuum_into_path_expression(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dest_dir = TempDir::new()?;
     let subquery_path = dest_dir.path().join("subquery.db");
     let subquery_path_str = subquery_path.to_str().unwrap().to_string();
@@ -819,7 +819,7 @@ fn test_vacuum_into_path_expression(tmp_db: TempDatabase) -> anyhow::Result<()> 
         parameter_path,
     ] {
         let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-        let dest_conn = dest_db.connect_limbo();
+        let dest_conn = dest_db.connect_zefirdb();
         assert_eq!(run_integrity_check(&dest_conn), "ok");
         let rows: Vec<(i64, String)> = dest_conn.exec_rows("SELECT a, path FROM t");
         assert_eq!(rows, vec![(42, subquery_path_str.clone())]);
@@ -830,10 +830,10 @@ fn test_vacuum_into_path_expression(tmp_db: TempDatabase) -> anyhow::Result<()> 
 
 /// Test VACUUM INTO error cases: plain VACUUM, existing non-empty and empty
 /// files, within transaction, and query_only mode.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_error_cases(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1)")?;
 
@@ -895,7 +895,7 @@ fn test_vacuum_into_error_cases(tmp_db: TempDatabase) -> anyhow::Result<()> {
         "VACUUM INTO should fail in query_only mode"
     );
     let err = result.unwrap_err();
-    assert!(matches!(err, LimboError::ReadOnly), "{err:?}");
+    assert!(matches!(err, ZefirError::ReadOnly), "{err:?}");
     assert!(
         !query_only_path.exists(),
         "File should not be created in query_only mode"
@@ -910,7 +910,7 @@ fn test_vacuum_into_open_empty_destination_accepts_pending_page_size() -> anyhow
     let tmp_db = TempDatabase::builder()
         .with_opts(DatabaseOpts::new().with_attach(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'copied')")?;
 
@@ -944,11 +944,11 @@ fn test_vacuum_into_open_empty_destination_accepts_pending_page_size() -> anyhow
 ///
 /// SQLite-compatible behavior: VACUUM INTO must reject if another statement is
 /// still active on the same connection.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_rejects_active_select_on_same_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
 
     let mut select_stmt = conn.prepare("SELECT a FROM t ORDER BY a")?;
@@ -1002,11 +1002,11 @@ fn test_vacuum_into_rejects_active_select_on_same_connection(
 
 /// Reprepared active root statements must remain counted so VACUUM INTO still
 /// rejects them as "SQL statements in progress".
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_rejects_reprepared_active_select_on_same_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
 
     let mut select_stmt = conn.prepare("SELECT a FROM t ORDER BY a")?;
@@ -1064,11 +1064,11 @@ fn test_vacuum_into_rejects_reprepared_active_select_on_same_connection(
 
 /// Statement overlap: a live SELECT on one connection can continue after a
 /// same-connection write, and it keeps reading its original snapshot.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_same_connection_select_then_write_then_continue_select(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
 
     let mut select_stmt = conn.prepare("SELECT a FROM t ORDER BY a")?;
@@ -1113,10 +1113,10 @@ fn test_same_connection_select_then_write_then_continue_select(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_multiple_tables(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1 (a INTEGER)")?;
     conn.execute("CREATE TABLE t2 (b TEXT)")?;
@@ -1132,7 +1132,7 @@ fn test_vacuum_into_multiple_tables(tmp_db: TempDatabase) -> anyhow::Result<()> 
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let integrity_result = run_integrity_check(&dest_conn);
     assert_eq!(
@@ -1154,10 +1154,10 @@ fn test_vacuum_into_multiple_tables(tmp_db: TempDatabase) -> anyhow::Result<()> 
     Ok(())
 }
 
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE INDEX idx_t_a ON t (a)")?;
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
@@ -1171,7 +1171,7 @@ fn test_vacuum_into_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let integrity_result = run_integrity_check(&dest_conn);
     assert_eq!(
@@ -1201,10 +1201,10 @@ fn test_vacuum_into_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// Test VACUUM INTO with views (simple and complex views with aggregations)
 /// Note: Views are not yet supported with MVCC
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE employees (id INTEGER, name TEXT, department TEXT, salary INTEGER)",
@@ -1232,7 +1232,7 @@ fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -1290,9 +1290,9 @@ fn test_vacuum_into_with_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// Verifies that trigger definitions are preserved in the vacuumed database
 /// and that data inserted by triggers during initial inserts is copied correctly.
 /// Note: Triggers are not yet fully supported with MVCC
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)")
         .unwrap();
@@ -1327,9 +1327,9 @@ fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) {
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))
         .unwrap();
 
-    let dest_opts = turso_core::DatabaseOpts::new();
+    let dest_opts = zefirdb_core::DatabaseOpts::new();
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, dest_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -1382,10 +1382,10 @@ fn test_vacuum_into_with_triggers(tmp_db: TempDatabase) {
 
 /// Test VACUUM INTO preserves and bumps meta values like SQLite.
 /// Note: Some pragmas don't work correctly with MVCC yet
-#[turso_macros::test(init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1)")?;
     let dest_dir = TempDir::new()?;
 
@@ -1399,7 +1399,7 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{}'", dest_path1.to_str().unwrap()))?;
 
     let dest_db1 = TempDatabase::new_with_existent(&dest_path1);
-    let dest_conn1 = dest_db1.connect_limbo();
+    let dest_conn1 = dest_db1.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn1), "ok");
     assert_eq!(source_hash1.hash, compute_dbhash(&dest_db1).hash);
 
@@ -1423,7 +1423,7 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{}'", dest_path2.to_str().unwrap()))?;
 
     let dest_db2 = TempDatabase::new_with_existent(&dest_path2);
-    let dest_conn2 = dest_db2.connect_limbo();
+    let dest_conn2 = dest_db2.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn2), "ok");
     assert_eq!(source_hash2.hash, compute_dbhash(&dest_db2).hash);
 
@@ -1439,13 +1439,13 @@ fn test_vacuum_into_preserves_meta_values(tmp_db: TempDatabase) -> anyhow::Resul
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_page_size(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     // create a new empty database and set page_size before creating tables
     let source_db = TempDatabase::new_empty();
-    let conn = source_db.connect_limbo();
+    let conn = source_db.connect_zefirdb();
     // Set non-default page_size (must be done before any tables are created)
-    conn.reset_page_size(turso_core::MAIN_DB_ID, 8192)?;
+    conn.reset_page_size(zefirdb_core::MAIN_DB_ID, 8192)?;
 
     conn.execute("CREATE TABLE t (a INTEGER, b TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'hello'), (2, 'world')")?;
@@ -1464,7 +1464,7 @@ fn test_vacuum_into_preserves_page_size(_tmp_db: TempDatabase) -> anyhow::Result
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let dest_page_size: Vec<(i64,)> = dest_conn.exec_rows("PRAGMA page_size");
     assert_eq!(
@@ -1485,9 +1485,9 @@ fn test_vacuum_into_preserves_page_size(_tmp_db: TempDatabase) -> anyhow::Result
 
 /// PRAGMA page_size on an existing database leaves the source unchanged, but
 /// VACUUM INTO writes the output with the requested page size, like SQLite.
-#[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_into_uses_pending_page_size(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
     let dest_dir = TempDir::new()?;
 
@@ -1500,7 +1500,7 @@ fn test_vacuum_into_uses_pending_page_size(tmp_db: TempDatabase) -> anyhow::Resu
         assert_eq!(source_page_size, vec![(4096,)]);
 
         let dest_db = TempDatabase::new_with_existent(&dest_path);
-        let dest_conn = dest_db.connect_limbo();
+        let dest_conn = dest_db.connect_zefirdb();
         let dest_page_size: Vec<(i64,)> = dest_conn.exec_rows("PRAGMA page_size");
         assert_eq!(dest_page_size, vec![(page_size,)]);
         assert_eq!(run_integrity_check(&dest_conn), "ok");
@@ -1519,7 +1519,7 @@ fn test_vacuum_into_uses_pending_page_size(tmp_db: TempDatabase) -> anyhow::Resu
             .join(format!("vacuumed_{invalid_page_size}.db"));
         conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
         let dest_db = TempDatabase::new_with_existent(&dest_path);
-        let dest_page_size: Vec<(i64,)> = dest_db.connect_limbo().exec_rows("PRAGMA page_size");
+        let dest_page_size: Vec<(i64,)> = dest_db.connect_zefirdb().exec_rows("PRAGMA page_size");
         assert_eq!(dest_page_size, vec![(4096,)]);
     }
     Ok(())
@@ -1527,12 +1527,12 @@ fn test_vacuum_into_uses_pending_page_size(tmp_db: TempDatabase) -> anyhow::Resu
 
 /// Like SQLite, VACUUM INTO uses 1024 instead of a requested 512 when the source has
 /// more than 32 reserved bytes, so the output keeps enough usable space per page.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_pending_page_size_512_with_large_reserved_space(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let source_db = TempDatabase::new_empty();
-    let conn = source_db.connect_limbo();
+    let conn = source_db.connect_zefirdb();
     conn.set_reserved_bytes(33)?;
     conn.execute("CREATE TABLE t (a INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1)")?;
@@ -1543,7 +1543,7 @@ fn test_vacuum_into_pending_page_size_512_with_large_reserved_space(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     let dest_page_size: Vec<(i64,)> = dest_conn.exec_rows("PRAGMA page_size");
     assert_eq!(dest_page_size, vec![(1024,)]);
     assert_eq!(run_integrity_check(&dest_conn), "ok");
@@ -1554,9 +1554,9 @@ fn test_vacuum_into_pending_page_size_512_with_large_reserved_space(
 
 /// Like SQLite, an in-place VACUUM of a WAL database drops the pending page size,
 /// so a later VACUUM INTO keeps the source page size.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a INTEGER);")]
 fn test_vacuum_clears_pending_page_size(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES (1)")?;
     conn.execute("PRAGMA page_size = 1024")?;
     conn.execute("VACUUM")?;
@@ -1566,20 +1566,20 @@ fn test_vacuum_clears_pending_page_size(tmp_db: TempDatabase) -> anyhow::Result<
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_page_size: Vec<(i64,)> = dest_db.connect_limbo().exec_rows("PRAGMA page_size");
+    let dest_page_size: Vec<(i64,)> = dest_db.connect_zefirdb().exec_rows("PRAGMA page_size");
     assert_eq!(dest_page_size, vec![(4096,)]);
     Ok(())
 }
 
 /// Test VACUUM INTO with edge cases: empty tables with indexes, completely empty database
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_empty_edge_cases(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let dest_dir = TempDir::new()?;
 
     // Test 1: Completely empty database (no tables)
     {
         let empty_db = TempDatabase::new_empty();
-        let conn = empty_db.connect_limbo();
+        let conn = empty_db.connect_zefirdb();
 
         let schema: Vec<(String,)> =
             conn.exec_rows("SELECT name FROM sqlite_schema WHERE type = 'table'");
@@ -1589,7 +1589,7 @@ fn test_vacuum_into_empty_edge_cases(tmp_db: TempDatabase) -> anyhow::Result<()>
         conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
         let dest_db = TempDatabase::new_with_existent(&dest_path);
-        let dest_conn = dest_db.connect_limbo();
+        let dest_conn = dest_db.connect_zefirdb();
         assert_eq!(run_integrity_check(&dest_conn), "ok");
 
         // lets verify this db is usable
@@ -1601,7 +1601,7 @@ fn test_vacuum_into_empty_edge_cases(tmp_db: TempDatabase) -> anyhow::Result<()>
 
     // Test 2: Empty tables with indexes (schema only, no data)
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE t1 (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")?;
         conn.execute("CREATE TABLE t2 (a INTEGER, b REAL)")?;
         conn.execute("CREATE INDEX idx_t1_name ON t1 (name)")?;
@@ -1613,7 +1613,7 @@ fn test_vacuum_into_empty_edge_cases(tmp_db: TempDatabase) -> anyhow::Result<()>
         conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
         let dest_db = TempDatabase::new_with_existent(&dest_path);
-        let dest_conn = dest_db.connect_limbo();
+        let dest_conn = dest_db.connect_zefirdb();
 
         assert_eq!(run_integrity_check(&dest_conn), "ok");
         if !tmp_db.enable_mvcc {
@@ -1640,9 +1640,9 @@ fn test_vacuum_into_empty_edge_cases(tmp_db: TempDatabase) -> anyhow::Result<()>
 }
 
 /// Test VACUUM INTO preserves hidden rowid values for ordinary rowid tables.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_rowid_for_rowid_tables(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (a TEXT)")?;
     conn.execute("INSERT INTO t(rowid, a) VALUES(5, 'x')")?;
@@ -1660,7 +1660,7 @@ fn test_vacuum_into_preserves_rowid_for_rowid_tables(tmp_db: TempDatabase) -> an
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
         assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -1675,14 +1675,14 @@ fn test_vacuum_into_preserves_rowid_for_rowid_tables(tmp_db: TempDatabase) -> an
 
 /// Compare VACUUM INTO rowid behavior with SQLite reference output.
 /// This captures the compatibility expectation that explicit rowids are preserved.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_rowid_compat_with_sqlite_reference(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (a TEXT)")?;
     conn.execute("INSERT INTO t(rowid, a) VALUES(5, 'x')")?;
     conn.execute("INSERT INTO t(rowid, a) VALUES(42, 'y')")?;
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("t".to_string()),
         ..Default::default()
     };
@@ -1690,18 +1690,18 @@ fn test_vacuum_into_rowid_compat_with_sqlite_reference(tmp_db: TempDatabase) -> 
         compute_dbhash_with_options_and_database_opts(&tmp_db, &hash_opts, tmp_db.db_opts);
 
     let dest_dir = TempDir::new()?;
-    let turso_dest = dest_dir.path().join("turso_rowid_vacuum.db");
-    conn.execute(format!("VACUUM INTO '{}'", turso_dest.to_str().unwrap()))?;
-    let turso_dest_db = TempDatabase::new_with_existent_with_opts(&turso_dest, tmp_db.db_opts);
-    let turso_dest_conn = turso_dest_db.connect_limbo();
-    assert_eq!(run_integrity_check(&turso_dest_conn), "ok");
+    let zefirdb_dest = dest_dir.path().join("zefirdb_rowid_vacuum.db");
+    conn.execute(format!("VACUUM INTO '{}'", zefirdb_dest.to_str().unwrap()))?;
+    let zefirdb_dest_db = TempDatabase::new_with_existent_with_opts(&zefirdb_dest, tmp_db.db_opts);
+    let zefirdb_dest_conn = zefirdb_dest_db.connect_zefirdb();
+    assert_eq!(run_integrity_check(&zefirdb_dest_conn), "ok");
     assert_eq!(
         source_hash.hash,
-        compute_dbhash_with_options_and_database_opts(&turso_dest_db, &hash_opts, tmp_db.db_opts)
+        compute_dbhash_with_options_and_database_opts(&zefirdb_dest_db, &hash_opts, tmp_db.db_opts)
             .hash
     );
-    let turso_rows: Vec<(i64, String)> =
-        turso_dest_conn.exec_rows("SELECT rowid, a FROM t ORDER BY rowid");
+    let zefirdb_rows: Vec<(i64, String)> =
+        zefirdb_dest_conn.exec_rows("SELECT rowid, a FROM t ORDER BY rowid");
 
     let sqlite_src = dest_dir.path().join("sqlite_rowid_src.db");
     let sqlite_dest = dest_dir.path().join("sqlite_rowid_vacuum.db");
@@ -1723,9 +1723,9 @@ fn test_vacuum_into_rowid_compat_with_sqlite_reference(tmp_db: TempDatabase) -> 
         })?
         .collect::<Result<Vec<_>, _>>()?;
 
-    assert_eq!(turso_rows, sqlite_rows);
+    assert_eq!(zefirdb_rows, sqlite_rows);
     assert_eq!(
-        turso_rows,
+        zefirdb_rows,
         vec![(5, "x".to_string()), (42, "y".to_string())]
     );
 
@@ -1734,11 +1734,11 @@ fn test_vacuum_into_rowid_compat_with_sqlite_reference(tmp_db: TempDatabase) -> 
 
 /// Compare VACUUM INTO compatibility for explicit INTEGER PRIMARY KEY and indexed tables.
 /// Includes normal, unique, and partial indexes to cover index-heavy table rewrites.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_integer_pk_and_indexes_compat_with_sqlite(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE t_idx (id INTEGER PRIMARY KEY, a TEXT NOT NULL, b INTEGER NOT NULL)",
@@ -1749,7 +1749,7 @@ fn test_vacuum_into_integer_pk_and_indexes_compat_with_sqlite(
     conn.execute("INSERT INTO t_idx(id, a, b) VALUES (10, 'alpha', 50)")?;
     conn.execute("INSERT INTO t_idx(id, a, b) VALUES (25, 'beta', 150)")?;
     conn.execute("INSERT INTO t_idx(id, a, b) VALUES (50, 'gamma', 200)")?;
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("t_idx".to_string()),
         ..Default::default()
     };
@@ -1757,22 +1757,22 @@ fn test_vacuum_into_integer_pk_and_indexes_compat_with_sqlite(
         compute_dbhash_with_options_and_database_opts(&tmp_db, &hash_opts, tmp_db.db_opts);
 
     let dest_dir = TempDir::new()?;
-    let turso_dest = dest_dir.path().join("turso_index_vacuum.db");
-    conn.execute(format!("VACUUM INTO '{}'", turso_dest.to_str().unwrap()))?;
-    let turso_dest_db = TempDatabase::new_with_existent_with_opts(&turso_dest, tmp_db.db_opts);
-    let turso_dest_conn = turso_dest_db.connect_limbo();
-    assert_eq!(run_integrity_check(&turso_dest_conn), "ok");
+    let zefirdb_dest = dest_dir.path().join("zefirdb_index_vacuum.db");
+    conn.execute(format!("VACUUM INTO '{}'", zefirdb_dest.to_str().unwrap()))?;
+    let zefirdb_dest_db = TempDatabase::new_with_existent_with_opts(&zefirdb_dest, tmp_db.db_opts);
+    let zefirdb_dest_conn = zefirdb_dest_db.connect_zefirdb();
+    assert_eq!(run_integrity_check(&zefirdb_dest_conn), "ok");
     assert_eq!(
         source_hash.hash,
-        compute_dbhash_with_options_and_database_opts(&turso_dest_db, &hash_opts, tmp_db.db_opts)
+        compute_dbhash_with_options_and_database_opts(&zefirdb_dest_db, &hash_opts, tmp_db.db_opts)
             .hash
     );
-    let turso_rows: Vec<(i64, i64, String, i64)> =
-        turso_dest_conn.exec_rows("SELECT rowid, id, a, b FROM t_idx ORDER BY id");
-    let turso_index_names_rows: Vec<(String,)> = turso_dest_conn.exec_rows(
+    let zefirdb_rows: Vec<(i64, i64, String, i64)> =
+        zefirdb_dest_conn.exec_rows("SELECT rowid, id, a, b FROM t_idx ORDER BY id");
+    let zefirdb_index_names_rows: Vec<(String,)> = zefirdb_dest_conn.exec_rows(
         "SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 't_idx' ORDER BY name",
     );
-    let turso_index_names: Vec<String> = turso_index_names_rows
+    let zefirdb_index_names: Vec<String> = zefirdb_index_names_rows
         .into_iter()
         .map(|(name,)| name)
         .collect();
@@ -1813,18 +1813,18 @@ fn test_vacuum_into_integer_pk_and_indexes_compat_with_sqlite(
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
 
-    assert_eq!(turso_rows, sqlite_rows);
+    assert_eq!(zefirdb_rows, sqlite_rows);
     assert_eq!(
-        turso_rows,
+        zefirdb_rows,
         vec![
             (10, 10, "alpha".to_string(), 50),
             (25, 25, "beta".to_string(), 150),
             (50, 50, "gamma".to_string(), 200),
         ]
     );
-    assert_eq!(turso_index_names, sqlite_index_names);
+    assert_eq!(zefirdb_index_names, sqlite_index_names);
     assert_eq!(
-        turso_index_names,
+        zefirdb_index_names,
         vec![
             "idx_t_idx_a_unique".to_string(),
             "idx_t_idx_b".to_string(),
@@ -1836,11 +1836,11 @@ fn test_vacuum_into_integer_pk_and_indexes_compat_with_sqlite(
 }
 
 /// Test VACUUM INTO preserves hidden rowid values when "rowid" column name is shadowed.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_rowid_when_rowid_alias_is_shadowed(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (rowid TEXT, a TEXT)")?;
     conn.execute("INSERT INTO t(_rowid_, rowid, a) VALUES(77, 'visible', 'x')")?;
@@ -1858,7 +1858,7 @@ fn test_vacuum_into_preserves_rowid_when_rowid_alias_is_shadowed(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
         assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -1875,11 +1875,11 @@ fn test_vacuum_into_preserves_rowid_when_rowid_alias_is_shadowed(
 }
 
 /// Test VACUUM INTO succeeds when all hidden rowid aliases are shadowed by real columns.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_when_all_rowid_aliases_are_shadowed(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (rowid TEXT, _rowid_ TEXT, oid TEXT, a TEXT)")?;
     conn.execute("INSERT INTO t(rowid, _rowid_, oid, a) VALUES('r1', 'u1', 'o1', 'x')")?;
@@ -1911,7 +1911,7 @@ fn test_vacuum_into_when_all_rowid_aliases_are_shadowed(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
         assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -1941,9 +1941,9 @@ fn test_vacuum_into_when_all_rowid_aliases_are_shadowed(
 }
 
 /// Test that a table with "sqlite_sequence" in its SQL (e.g., default value) is NOT skipped
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_table_with_sqlite_sequence_in_sql(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // create a table that mentions "sqlite_sequence" in a default value
     // this should NOT be skipped during schema copy
@@ -1960,7 +1960,7 @@ fn test_vacuum_into_table_with_sqlite_sequence_in_sql(tmp_db: TempDatabase) -> a
 
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -1986,9 +1986,9 @@ fn test_vacuum_into_table_with_sqlite_sequence_in_sql(tmp_db: TempDatabase) -> a
 
 /// Test VACUUM INTO with table names containing special characters
 /// tests for: spaces, quotes, SQL keywords, unicode, numeric names, and mixed special chars
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_special_table_names(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // 1. Table with spaces
     conn.execute(r#"CREATE TABLE "table with spaces" (id INTEGER, value TEXT)"#)?;
@@ -2023,7 +2023,7 @@ fn test_vacuum_into_special_table_names(tmp_db: TempDatabase) -> anyhow::Result<
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(
         run_integrity_check(&dest_conn),
@@ -2062,9 +2062,9 @@ fn test_vacuum_into_special_table_names(tmp_db: TempDatabase) -> anyhow::Result<
 }
 
 /// Test VACUUM INTO preserves float precision
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_float_precision(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE floats (id INTEGER PRIMARY KEY, value REAL)")?;
 
@@ -2103,7 +2103,7 @@ fn test_vacuum_into_preserves_float_precision(tmp_db: TempDatabase) -> anyhow::R
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
         assert_eq!(
@@ -2133,9 +2133,9 @@ fn test_vacuum_into_preserves_float_precision(tmp_db: TempDatabase) -> anyhow::R
 /// Test VACUUM INTO with column names containing special characters
 /// Consolidates tests for: spaces, quotes, SQL keywords, unicode, numeric, dashes, dots,
 /// mixed special chars, and indexes on special columns
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_special_column_names(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // table with various special column names covering all edge cases
     conn.execute(
@@ -2166,7 +2166,7 @@ fn test_vacuum_into_special_column_names(tmp_db: TempDatabase) -> anyhow::Result
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(
         run_integrity_check(&dest_conn),
@@ -2226,9 +2226,9 @@ fn test_vacuum_into_special_column_names(tmp_db: TempDatabase) -> anyhow::Result
 /// Test VACUUM INTO with large blobs that trigger overflow pages
 /// Each 8KiB blob exceeds the 4KiB page size, forcing overflow page usage
 /// Note: page_count pragma doesn't work correctly with MVCC yet
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table for large blob storage
     conn.execute("CREATE TABLE large_data (id INTEGER PRIMARY KEY, data BLOB)")?;
@@ -2256,7 +2256,7 @@ fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Resul
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(
         run_integrity_check(&dest_conn),
@@ -2288,11 +2288,11 @@ fn test_vacuum_into_large_data_multi_page(tmp_db: TempDatabase) -> anyhow::Resul
 
 /// VACUUM INTO must leave the main destination file self-contained, even when
 /// the copied image is larger than the WAL auto-checkpoint threshold.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_large_destination_survives_without_wal(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE large_data (id INTEGER PRIMARY KEY, data BLOB)")?;
     conn.execute(
@@ -2324,7 +2324,7 @@ fn test_vacuum_into_large_destination_survives_without_wal(
     );
 
     let copied_db = TempDatabase::new_with_existent(&copied_path);
-    let copied_conn = copied_db.connect_limbo();
+    let copied_conn = copied_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&copied_conn), "ok");
     assert_eq!(source_hash.hash, compute_dbhash(&copied_db).hash);
@@ -2343,9 +2343,9 @@ fn test_vacuum_into_large_destination_survives_without_wal(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_foreign_keys(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")?;
     conn.execute(
@@ -2367,7 +2367,7 @@ fn test_vacuum_into_with_foreign_keys(tmp_db: TempDatabase) -> anyhow::Result<()
 
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -2408,9 +2408,9 @@ fn test_vacuum_into_with_foreign_keys(tmp_db: TempDatabase) -> anyhow::Result<()
 }
 
 /// Test VACUUM INTO with composite primary keys
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_composite_primary_key(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE order_items (
@@ -2448,7 +2448,7 @@ fn test_vacuum_into_with_composite_primary_key(tmp_db: TempDatabase) -> anyhow::
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -2494,9 +2494,9 @@ fn test_vacuum_into_with_composite_primary_key(tmp_db: TempDatabase) -> anyhow::
 
 /// Test VACUUM INTO with data populated using table-valued functions
 /// (generate_series, json_each, json_tree)
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_table_valued_functions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE numbers (n INTEGER PRIMARY KEY)")?;
     conn.execute("INSERT INTO numbers SELECT value FROM generate_series(1, 100)")?;
@@ -2522,7 +2522,7 @@ fn test_vacuum_into_with_table_valued_functions(tmp_db: TempDatabase) -> anyhow:
 
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -2563,9 +2563,9 @@ fn test_vacuum_into_with_table_valued_functions(tmp_db: TempDatabase) -> anyhow:
 
 /// VACUUM INTO must handle deferred index creation after a large
 /// generate_series-backed data load.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_large_generate_series_with_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT)")?;
     conn.execute(
@@ -2596,7 +2596,7 @@ fn test_vacuum_into_large_generate_series_with_index(tmp_db: TempDatabase) -> an
 
 /// Test VACUUM INTO preserves reserved_space bytes from source database.
 /// Reserved space is used by encryption extensions and checksums.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_reserved_space(tmp_db: TempDatabase) -> anyhow::Result<()> {
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom};
@@ -2604,7 +2604,7 @@ fn test_vacuum_into_preserves_reserved_space(tmp_db: TempDatabase) -> anyhow::Re
     const RESERVED_BYTES: u8 = 32;
     const RESERVED_SPACE_OFFSET: u64 = 20; // Offset in SQLite header
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // set reserved_bytes BEFORE any table creation (must be done on uninitialized db)
     conn.set_reserved_bytes(RESERVED_BYTES)?;
@@ -2626,7 +2626,7 @@ fn test_vacuum_into_preserves_reserved_space(tmp_db: TempDatabase) -> anyhow::Re
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -2666,9 +2666,9 @@ fn test_vacuum_into_preserves_reserved_space(tmp_db: TempDatabase) -> anyhow::Re
 
 /// Test VACUUM INTO with partial indexes (CREATE INDEX ... WHERE)
 /// Note: Partial indexes are not supported with MVCC
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_partial_indexes(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE orders (
             id INTEGER PRIMARY KEY,
@@ -2702,7 +2702,7 @@ fn test_vacuum_into_with_partial_indexes(tmp_db: TempDatabase) -> anyhow::Result
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
 
@@ -2752,9 +2752,9 @@ fn test_vacuum_into_with_partial_indexes(tmp_db: TempDatabase) -> anyhow::Result
 
 /// Test VACUUM INTO with mixed index types: normal, unique, partial, expression.
 /// Note: Partial indexes are not supported with MVCC.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_mixed_index_types(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE products (
             id INTEGER PRIMARY KEY,
@@ -2787,7 +2787,7 @@ fn test_vacuum_into_with_mixed_index_types(tmp_db: TempDatabase) -> anyhow::Resu
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -2862,9 +2862,9 @@ fn test_vacuum_into_with_mixed_index_types(tmp_db: TempDatabase) -> anyhow::Resu
 
 /// Test VACUUM INTO preserves MVCC journal mode from source database.
 /// If source has mvcc enabled, destination should too.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     let source_mode: Vec<(String,)> = conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(
@@ -2876,7 +2876,7 @@ fn test_vacuum_into_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow:
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, data TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'hello')")?;
     conn.execute("INSERT INTO t VALUES (2, 'world')")?;
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("t".to_string()),
         ..Default::default()
     };
@@ -2894,7 +2894,7 @@ fn test_vacuum_into_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow:
     let dest_path = dest_dir.path().join("vacuumed_mvcc.db");
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(
         source_hash.hash,
@@ -2925,7 +2925,7 @@ fn test_vacuum_into_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow:
     drop(dest_db);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     let reopened_mode: Vec<(String,)> = reopened_conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(reopened_mode, vec![("mvcc".to_string(),)]);
     assert_eq!(run_integrity_check(&reopened_conn), "ok");
@@ -2939,9 +2939,9 @@ fn test_vacuum_into_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow:
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, data TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'hello'), (2, 'world')")?;
@@ -2958,7 +2958,7 @@ fn test_plain_vacuum_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow
     drop(tmp_db);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     let journal_mode: Vec<(String,)> = reopened_conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(journal_mode, vec![("mvcc".to_string(),)]);
     assert_eq!(run_integrity_check(&reopened_conn), "ok");
@@ -2968,9 +2968,9 @@ fn test_plain_vacuum_preserves_mvcc_after_reopen(tmp_db: TempDatabase) -> anyhow
 }
 
 #[cfg(not(windows))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_file_targets_create_the_named_file(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1)")?;
 
@@ -3019,7 +3019,7 @@ fn test_vacuum_into_file_targets_create_the_named_file(tmp_db: TempDatabase) -> 
 #[test]
 fn test_vacuum_into_from_memory_database() -> anyhow::Result<()> {
     use std::sync::Arc;
-    use turso_core::{Database, MemoryIO, OpenFlags};
+    use zefirdb_core::{Database, MemoryIO, OpenFlags};
 
     let _ = env_logger::try_init();
 
@@ -3029,7 +3029,7 @@ fn test_vacuum_into_from_memory_database() -> anyhow::Result<()> {
         io,
         ":memory:",
         OpenFlags::Create,
-        turso_core::DatabaseOpts::new(),
+        zefirdb_core::DatabaseOpts::new(),
         None,
         Arc::new(SqliteDialect),
     )?;
@@ -3051,7 +3051,7 @@ fn test_vacuum_into_from_memory_database() -> anyhow::Result<()> {
     );
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     let integrity_result = run_integrity_check(&dest_conn);
     assert_eq!(
         integrity_result, "ok",
@@ -3073,15 +3073,15 @@ fn test_vacuum_into_from_memory_database() -> anyhow::Result<()> {
     Ok(())
 }
 
-// test for future stuff, as turso db does not support yet:
+// test for future stuff, as zefirdb db does not support yet:
 // 1. CHECK constraints
 // 2. WITHOUT ROWID tables
 // 3. table without any columns (which sqlite does kek)
 
 /// Test VACUUM INTO with CHECK constraints.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_check_constraints(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     create_employees_with_check_constraints(&conn)?;
     insert_valid_employee_rows(&conn)?;
@@ -3094,7 +3094,7 @@ fn test_vacuum_into_with_check_constraints(tmp_db: TempDatabase) -> anyhow::Resu
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -3134,9 +3134,9 @@ fn test_vacuum_into_with_check_constraints(tmp_db: TempDatabase) -> anyhow::Resu
 
 /// Plain VACUUM must preserve CHECK-constrained tables and keep those
 /// constraints enforced after the rewrite.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_with_check_constraints(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     create_employees_with_check_constraints(&conn)?;
     insert_valid_employee_rows(&conn)?;
@@ -3176,11 +3176,11 @@ fn test_plain_vacuum_with_check_constraints(tmp_db: TempDatabase) -> anyhow::Res
 /// VACUUM unchanged. The rewrite should preserve the data as-is without
 /// re-validating historical rows, while still keeping constraints enabled for
 /// future writes.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_with_ignored_check_constraint_rows(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     create_employees_with_check_constraints(&conn)?;
     insert_valid_employee_rows(&conn)?;
@@ -3234,9 +3234,9 @@ fn test_plain_vacuum_with_ignored_check_constraint_rows(
 
 /// VACUUM INTO must also preserve rows that were inserted while CHECK
 /// constraints were ignored, without re-validating them during the copy.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_ignored_check_constraint_rows(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     create_employees_with_check_constraints(&conn)?;
     insert_valid_employee_rows(&conn)?;
@@ -3255,7 +3255,7 @@ fn test_vacuum_into_with_ignored_check_constraint_rows(tmp_db: TempDatabase) -> 
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(
         run_integrity_check(&dest_conn),
@@ -3298,9 +3298,9 @@ fn test_vacuum_into_with_ignored_check_constraint_rows(tmp_db: TempDatabase) -> 
 
 /// Test VACUUM INTO with WITHOUT ROWID tables
 /// Skips if WITHOUT ROWID is not supported.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Skip if WITHOUT ROWID is not supported
     if conn
@@ -3331,7 +3331,7 @@ fn test_vacuum_into_with_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<(
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -3375,9 +3375,9 @@ fn test_vacuum_into_with_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_strict_table(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE users (
@@ -3402,7 +3402,7 @@ fn test_vacuum_into_with_strict_table(tmp_db: TempDatabase) -> anyhow::Result<()
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -3443,9 +3443,9 @@ fn test_vacuum_into_with_strict_table(tmp_db: TempDatabase) -> anyhow::Result<()
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_with_strict_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE settings (
@@ -3466,7 +3466,7 @@ fn test_vacuum_into_with_strict_without_rowid(tmp_db: TempDatabase) -> anyhow::R
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -3505,9 +3505,9 @@ fn test_vacuum_into_with_strict_without_rowid(tmp_db: TempDatabase) -> anyhow::R
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_with_multiple_strict_tables(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE orders (
@@ -3545,7 +3545,7 @@ fn test_vacuum_into_with_multiple_strict_tables(tmp_db: TempDatabase) -> anyhow:
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -3586,10 +3586,10 @@ fn test_vacuum_into_with_multiple_strict_tables(tmp_db: TempDatabase) -> anyhow:
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_compacts_fragmented_database(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE fragmented_data (id INTEGER PRIMARY KEY, data BLOB)")?;
 
@@ -3626,7 +3626,7 @@ fn test_vacuum_into_compacts_fragmented_database(tmp_db: TempDatabase) -> anyhow
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(
         run_integrity_check(&dest_conn),
@@ -3668,9 +3668,9 @@ fn test_vacuum_into_compacts_fragmented_database(tmp_db: TempDatabase) -> anyhow
     Ok(())
 }
 
-#[turso_macros::test(init_sql = "CREATE TABLE main_t(x INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE main_t(x INTEGER);")]
 fn test_vacuum_into_attached_database(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO main_t VALUES (1), (2), (3)")?;
 
     let attached_path = tmp_db.path.with_file_name("attached.db");
@@ -3689,7 +3689,7 @@ fn test_vacuum_into_attached_database(tmp_db: TempDatabase) -> anyhow::Result<()
     assert!(dest_path.exists(), "Destination file should exist");
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let integrity = run_integrity_check(&dest_conn);
     assert_eq!(
@@ -3722,9 +3722,9 @@ fn test_vacuum_into_attached_database(tmp_db: TempDatabase) -> anyhow::Result<()
 
 /// Column names containing commas must not confuse the
 /// bind-parameter count in the generated INSERT statement.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_column_name_with_comma(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(\"a,b\" INTEGER, c TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'hello')")?;
@@ -3738,7 +3738,7 @@ fn test_vacuum_into_column_name_with_comma(tmp_db: TempDatabase) -> anyhow::Resu
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     if !tmp_db.enable_mvcc {
         assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
     }
@@ -3752,9 +3752,9 @@ fn test_vacuum_into_column_name_with_comma(tmp_db: TempDatabase) -> anyhow::Resu
     Ok(())
 }
 
-#[turso_macros::test(init_sql = "CREATE TABLE main_t(x INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE main_t(x INTEGER);")]
 fn test_vacuum_main_into(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO main_t VALUES (10), (20), (30)")?;
 
     let attached_path = tmp_db.path.with_file_name("attached.db");
@@ -3768,8 +3768,8 @@ fn test_vacuum_main_into(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // Hash content only (without_schema) because
     // vacuumed target (main) is created by init_sql
     // which is executed by rusqlite and produces different
-    // schema than turso's VACUUM INTO
-    let hash_opts = turso_dbhash::DbHashOptions {
+    // schema than zefirdb's VACUUM INTO
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         without_schema: true,
         ..Default::default()
     };
@@ -3783,7 +3783,7 @@ fn test_vacuum_main_into(tmp_db: TempDatabase) -> anyhow::Result<()> {
     assert!(dest_path.exists(), "Destination file should exist");
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     let integrity = run_integrity_check(&dest_conn);
     assert_eq!(
@@ -3812,9 +3812,9 @@ fn test_vacuum_main_into(tmp_db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_temp_is_noop(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("temp_vacuum.db");
@@ -3832,9 +3832,9 @@ fn test_vacuum_into_temp_is_noop(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// VACUUM INTO must correctly handle deferred index creation.
 /// Indexes are created after data copy for performance. Verify that the
 /// destination still has working indexes with correct data.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_deferred_indexes(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b INTEGER)")?;
     conn.execute("CREATE INDEX idx_a ON t (a)")?;
@@ -3852,7 +3852,7 @@ fn test_vacuum_into_deferred_indexes(tmp_db: TempDatabase) -> anyhow::Result<()>
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     if !tmp_db.enable_mvcc {
@@ -3895,9 +3895,9 @@ fn test_vacuum_into_deferred_indexes(tmp_db: TempDatabase) -> anyhow::Result<()>
 }
 
 /// VACUUM INTO must copy storage-backed internal tables such as sqlite_stat1.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, category TEXT, value INTEGER)")?;
     conn.execute("CREATE INDEX idx_t_category_value ON t(category, value)")?;
@@ -3916,7 +3916,7 @@ fn test_vacuum_into_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Resu
         !source_stats.is_empty(),
         "ANALYZE should populate sqlite_stat1"
     );
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("t".to_string()),
         ..Default::default()
     };
@@ -3927,7 +3927,7 @@ fn test_vacuum_into_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Resu
     let dest_path = dest_dir.path().join("sqlite_stat1.db");
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(
         source_hash.hash,
@@ -3950,9 +3950,9 @@ fn test_vacuum_into_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Resu
 #[test]
 fn test_vacuum_into_preserves_generated_columns() -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let opts = turso_core::DatabaseOpts::new();
+    let opts = zefirdb_core::DatabaseOpts::new();
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE t (
@@ -3976,7 +3976,7 @@ fn test_vacuum_into_preserves_generated_columns() -> anyhow::Result<()> {
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(
@@ -3997,9 +3997,9 @@ fn test_vacuum_into_preserves_generated_columns() -> anyhow::Result<()> {
 #[test]
 fn test_vacuum_into_generated_column_with_rowid_and_deletes() -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let opts = turso_core::DatabaseOpts::new();
+    let opts = zefirdb_core::DatabaseOpts::new();
     let tmp_db = TempDatabase::builder().with_opts(opts).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // id is INTEGER PRIMARY KEY (rowid alias), label is generated from id
     conn.execute(
@@ -4038,7 +4038,7 @@ fn test_vacuum_into_generated_column_with_rowid_and_deletes() -> anyhow::Result<
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(
@@ -4057,9 +4057,9 @@ fn test_vacuum_into_generated_column_with_rowid_and_deletes() -> anyhow::Result<
 /// VACUUM INTO must preserve AUTOINCREMENT counters so that new inserts
 /// on both source and destination get the same next rowid, and the
 /// destination's `sqlite_sequence` row mirrors the source watermark.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_preserves_autoincrement_counter(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, val TEXT)")?;
     conn.execute("INSERT INTO t (val) VALUES ('a')")?;
@@ -4077,7 +4077,7 @@ fn test_vacuum_into_preserves_autoincrement_counter(tmp_db: TempDatabase) -> any
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(run_integrity_check(&dest_conn), "ok");
 
     // Destination's sqlite_sequence carries the same watermark.
@@ -4086,7 +4086,7 @@ fn test_vacuum_into_preserves_autoincrement_counter(tmp_db: TempDatabase) -> any
     assert_eq!(dest_seq, source_seq);
     if tmp_db.enable_mvcc {
         let dest_counter: Vec<(i64, i64)> = dest_conn.exec_rows(
-            "SELECT value, is_called FROM __turso_internal_seq___turso_internal_autoincrement_t",
+            "SELECT value, is_called FROM __zefirdb_internal_seq___zefirdb_internal_autoincrement_t",
         );
         assert_eq!(dest_counter, vec![(3, 1)]);
     }
@@ -4114,9 +4114,9 @@ fn test_vacuum_into_preserves_autoincrement_counter(tmp_db: TempDatabase) -> any
 
 /// Plain VACUUM must leave the AUTOINCREMENT counter exactly as it was. On an
 /// MVCC database the counter's backing table must keep a single row.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_preserves_autoincrement_counter(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, val TEXT)")?;
     conn.execute("INSERT INTO t (val) VALUES ('a'), ('b'), ('c')")?;
@@ -4130,7 +4130,7 @@ fn test_vacuum_preserves_autoincrement_counter(tmp_db: TempDatabase) -> anyhow::
     assert_eq!(seq, vec![("t".to_string(), 3)]);
     if tmp_db.enable_mvcc {
         let counter: Vec<(i64, i64)> = conn.exec_rows(
-            "SELECT value, is_called FROM __turso_internal_seq___turso_internal_autoincrement_t",
+            "SELECT value, is_called FROM __zefirdb_internal_seq___zefirdb_internal_autoincrement_t",
         );
         assert_eq!(counter, vec![(3, 1)]);
     }
@@ -4143,16 +4143,16 @@ fn test_vacuum_preserves_autoincrement_counter(tmp_db: TempDatabase) -> anyhow::
 /// VACUUM INTO preserves custom index-method indexes by replaying the
 /// user-visible custom index after copying table data. The index method then
 /// recreates and backfills its backing storage from destination rows.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_preserves_custom_index_method(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, label TEXT, embedding BLOB)")?;
     conn.execute("CREATE INDEX vec_idx ON vectors USING toy_vector_sparse_ivf (embedding)")?;
     conn.execute("INSERT INTO vectors VALUES (1, 'cat', vector32_sparse('[1, 0, 0, 0]'))")?;
     conn.execute("INSERT INTO vectors VALUES (2, 'dog', vector32_sparse('[0, 1, 0, 0]'))")?;
     conn.execute("INSERT INTO vectors VALUES (3, 'fish', vector32_sparse('[0, 0, 1, 0]'))")?;
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("vectors".to_string()),
         ..Default::default()
     };
@@ -4163,7 +4163,7 @@ fn test_vacuum_into_preserves_custom_index_method(tmp_db: TempDatabase) -> anyho
     let dest_path = dest_dir.path().join("vectors.db");
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(
         source_hash.hash,
         compute_dbhash_with_options_and_database_opts(&dest_db, &hash_opts, tmp_db.db_opts).hash
@@ -4205,9 +4205,9 @@ fn test_vacuum_into_preserves_custom_index_method(tmp_db: TempDatabase) -> anyho
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")?;
     conn.execute("CREATE INDEX fts_articles ON articles USING fts (title, body)")?;
@@ -4219,7 +4219,7 @@ fn test_vacuum_into_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result<
     let source_database_matches: Vec<(i64,)> = conn
         .exec_rows("SELECT id FROM articles WHERE fts_match(title, body, 'database') ORDER BY id");
     assert_eq!(source_database_matches, vec![(1,), (3,)]);
-    let hash_opts = turso_dbhash::DbHashOptions {
+    let hash_opts = zefirdb_dbhash::DbHashOptions {
         table_filter: Some("articles".to_string()),
         ..Default::default()
     };
@@ -4230,7 +4230,7 @@ fn test_vacuum_into_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result<
     let dest_path = dest_dir.path().join("fts_vacuumed.db");
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, tmp_db.db_opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(
         source_hash.hash,
         compute_dbhash_with_options_and_database_opts(&dest_db, &hash_opts, tmp_db.db_opts).hash
@@ -4267,9 +4267,9 @@ fn test_vacuum_into_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result<
 /// Test VACUUM INTO preserves vector data stored as blobs (without a vector index).
 /// Verifies that vector32() encoded blobs survive the vacuum round-trip
 /// and produce the same distance calculations on the destination.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_preserves_vector_blobs(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, label TEXT, embedding BLOB)")?;
     conn.execute("INSERT INTO vectors VALUES (1, 'cat', vector32('[1.0, 0.0, 0.0, 0.0]'))")?;
@@ -4292,7 +4292,7 @@ fn test_vacuum_into_preserves_vector_blobs(tmp_db: TempDatabase) -> anyhow::Resu
     conn.execute(format!("VACUUM INTO '{dest_path_str}'"))?;
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     assert_eq!(run_integrity_check(&dest_conn), "ok");
     assert_eq!(source_hash.hash, compute_dbhash(&dest_db).hash);
@@ -4320,7 +4320,7 @@ fn test_vacuum_into_preserves_vector_blobs(tmp_db: TempDatabase) -> anyhow::Resu
 #[test]
 fn test_plain_vacuum_preserves_generated_columns() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE t (
@@ -4366,7 +4366,7 @@ fn test_vacuum_keeps_a_table_with_autoincrement_on_int_primary_key() -> anyhow::
         )?;
     }
     let tmp_db = TempDatabase::new_with_existent(&db_path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("VACUUM")?;
 
@@ -4379,11 +4379,11 @@ fn test_vacuum_keeps_a_table_with_autoincrement_on_int_primary_key() -> anyhow::
 
 /// Plain VACUUM reparses the main schema only; an initialized temp schema on
 /// the same connection must remain usable across the reload.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_keeps_temp_schema_on_same_connection(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE main_t(id INTEGER PRIMARY KEY, payload TEXT)")?;
     for id in 0..80 {
@@ -4416,9 +4416,9 @@ fn test_plain_vacuum_keeps_temp_schema_on_same_connection(
 }
 
 /// Plain VACUUM must preserve hidden rowid values for ordinary rowid tables.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_preserves_rowid_for_rowid_tables(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (a TEXT)")?;
     conn.execute("INSERT INTO t(rowid, a) VALUES(5, 'x')")?;
@@ -4434,11 +4434,11 @@ fn test_plain_vacuum_preserves_rowid_for_rowid_tables(tmp_db: TempDatabase) -> a
 
 /// Plain VACUUM must preserve hidden rowid values when the visible `rowid`
 /// column name is shadowed by a real column.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_preserves_rowid_when_rowid_alias_is_shadowed(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (rowid TEXT, a TEXT)")?;
     conn.execute("INSERT INTO t(_rowid_, rowid, a) VALUES(77, 'visible', 'x')")?;
@@ -4454,11 +4454,11 @@ fn test_plain_vacuum_preserves_rowid_when_rowid_alias_is_shadowed(
 
 /// Plain VACUUM must succeed when all three hidden rowid aliases are shadowed
 /// by user columns.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_when_all_rowid_aliases_are_shadowed(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (rowid TEXT, _rowid_ TEXT, oid TEXT, a TEXT)")?;
     conn.execute("INSERT INTO t(rowid, _rowid_, oid, a) VALUES('r1', 'u1', 'o1', 'x')")?;
@@ -4490,9 +4490,9 @@ fn test_plain_vacuum_when_all_rowid_aliases_are_shadowed(
 }
 
 /// Plain VACUUM must preserve WITHOUT ROWID tables and their data.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_with_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     if conn
         .execute(
@@ -4552,9 +4552,9 @@ fn test_plain_vacuum_with_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_with_strict_table(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE users (
@@ -4607,9 +4607,9 @@ fn test_plain_vacuum_with_strict_table(tmp_db: TempDatabase) -> anyhow::Result<(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_with_strict_without_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE settings (
@@ -4656,9 +4656,9 @@ fn test_plain_vacuum_with_strict_without_rowid(tmp_db: TempDatabase) -> anyhow::
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_with_multiple_strict_tables(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE orders (
@@ -4728,9 +4728,9 @@ fn test_plain_vacuum_with_multiple_strict_tables(tmp_db: TempDatabase) -> anyhow
 }
 
 /// Plain VACUUM preserves indexes (queries using them still work).
-#[turso_macros::test(init_sql = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT);")]
 fn test_plain_vacuum_preserves_indexes(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE INDEX idx_t1_b ON t1(b)")?;
     conn.execute("INSERT INTO t1 VALUES(1, 'alpha')")?;
     conn.execute("INSERT INTO t1 VALUES(2, 'beta')")?;
@@ -4758,7 +4758,7 @@ fn test_plain_vacuum_preserves_indexes(tmp_db: TempDatabase) -> anyhow::Result<(
     Ok(())
 }
 
-/// Earlier Turso versions accepted `CREATE INDEX i ON t(t.a + 1)`, which new
+/// Earlier ZefirDB versions accepted `CREATE INDEX i ON t(t.a + 1)`, which new
 /// `CREATE INDEX` statements reject. VACUUM replays the stored index SQL, so it
 /// must still copy such an index.
 #[test]
@@ -4775,13 +4775,13 @@ fn test_vacuum_keeps_index_with_qualified_column() -> anyhow::Result<()> {
     )?;
     drop(sqlite_conn);
     let tmp_db = TempDatabase::new_with_existent(&db_path);
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let dest_path = temp_dir.path().join("qualified-index-dest.db");
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
     conn.execute("VACUUM")?;
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
 
     for conn in [&conn, &dest_conn] {
         assert_eq!(run_integrity_check(conn), "ok");
@@ -4792,9 +4792,9 @@ fn test_vacuum_keeps_index_with_qualified_column() -> anyhow::Result<()> {
 }
 
 /// Plain VACUUM must preserve `sqlite_stat1` rows produced by ANALYZE.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, category TEXT, value INTEGER)")?;
     conn.execute("CREATE INDEX idx_t_category_value ON t(category, value)")?;
@@ -4828,12 +4828,12 @@ fn test_plain_vacuum_preserves_sqlite_stat1(tmp_db: TempDatabase) -> anyhow::Res
 
 /// Plain VACUUM must keep ANALYZE statistics loaded in the schema so the query
 /// planner continues using them without running ANALYZE again.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_plain_vacuum_preserves_analyze_stats_for_planner(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(a, b)")?;
     conn.execute("CREATE INDEX ia ON t(a)")?;
@@ -4858,7 +4858,7 @@ fn test_plain_vacuum_preserves_analyze_stats_for_planner(
     assert!(
         conn.current_schema()
             .analyze_stats
-            .table_stats(turso_core::namespace::NamespaceId::ROOT, "t")
+            .table_stats(zefirdb_core::namespace::NamespaceId::ROOT, "t")
             .is_some(),
         "expected connection schema to keep analyze_stats after VACUUM"
     );
@@ -4887,7 +4887,7 @@ fn test_plain_vacuum_preserves_analyze_stats_for_planner(
 /// Plain VACUUM must stay best-effort when loading `sqlite_stat1`: a malformed
 /// `sqlite_stat1` schema (for example created via `writable_schema`) must not
 /// cause VACUUM to fail, matching SQLite.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_succeeds_with_malformed_sqlite_stat1(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -4909,7 +4909,7 @@ fn test_plain_vacuum_succeeds_with_malformed_sqlite_stat1(
     }
 
     let db = TempDatabase::new_with_existent_with_opts(&db_path, tmp_db.db_opts);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("VACUUM")?;
     let rows: Vec<(i64,)> = conn.exec_rows("SELECT a FROM t");
     assert_eq!(rows, vec![(1,)]);
@@ -4919,9 +4919,9 @@ fn test_plain_vacuum_succeeds_with_malformed_sqlite_stat1(
 
 /// Plain VACUUM must preserve custom index-method indexes on the source
 /// connection after schema reload.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_preserves_custom_index_method(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, label TEXT, embedding BLOB)")?;
     conn.execute("CREATE INDEX vec_idx ON vectors USING toy_vector_sparse_ivf (embedding)")?;
@@ -4969,9 +4969,9 @@ fn test_plain_vacuum_preserves_custom_index_method(tmp_db: TempDatabase) -> anyh
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")?;
     conn.execute("CREATE INDEX fts_articles ON articles USING fts (title, body)")?;
@@ -5014,9 +5014,9 @@ fn test_plain_vacuum_preserves_fts_index(tmp_db: TempDatabase) -> anyhow::Result
 }
 
 /// Plain VACUUM must preserve vector blobs stored as ordinary BLOB data.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_preserves_vector_blobs(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, label TEXT, embedding BLOB)")?;
     conn.execute("INSERT INTO vectors VALUES (1, 'cat', vector32('[1.0, 0.0, 0.0, 0.0]'))")?;
@@ -5047,9 +5047,9 @@ fn test_plain_vacuum_preserves_vector_blobs(tmp_db: TempDatabase) -> anyhow::Res
 }
 
 /// Plain VACUUM preserves views.
-#[turso_macros::test(views, init_sql = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT);")]
+#[zefirdb_macros::test(views, init_sql = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT);")]
 fn test_plain_vacuum_preserves_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE VIEW v1 AS SELECT * FROM t1 WHERE a > 1")?;
     conn.execute("INSERT INTO t1 VALUES(1, 'one')")?;
     conn.execute("INSERT INTO t1 VALUES(2, 'two')")?;
@@ -5083,16 +5083,16 @@ const MATERIALIZED_VIEW_FIXTURE: &[(&str, &str)] = &[
 
 /// Plain VACUUM keeps materialized views, their internal state tables, and
 /// their maintenance working. VACUUM used to fail with "table
-/// __turso_internal_dbsp_metadata_v2_v already exists", because it copied a
+/// __zefirdb_internal_dbsp_metadata_v2_v already exists", because it copied a
 /// view's internal tables and then replayed the CREATE MATERIALIZED VIEW
 /// that creates them.
 ///
 /// VACUUM now rebuilds the views from the base tables, so the rowids of view
 /// rows and internal state rows may change, as SQLite allows for tables
 /// without an INTEGER PRIMARY KEY. The base tables must stay identical.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_plain_vacuum_preserves_materialized_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_materialized_view_fixture(&conn)?;
     let base_tables_before = base_table_hashes(&tmp_db);
     let schema_before = normalized_schema_snapshot(&conn);
@@ -5115,9 +5115,9 @@ fn test_plain_vacuum_preserves_materialized_views(tmp_db: TempDatabase) -> anyho
 
 /// VACUUM INTO writes a copy whose materialized views equal their queries and
 /// keep being maintained.
-#[turso_macros::test(views)]
+#[zefirdb_macros::test(views)]
 fn test_vacuum_into_preserves_materialized_views(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_materialized_view_fixture(&conn)?;
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("vacuumed.db");
@@ -5154,7 +5154,7 @@ fn base_table_hashes(db: &TempDatabase) -> Vec<String> {
     ["t", "u"]
         .into_iter()
         .map(|table| {
-            let options = turso_dbhash::DbHashOptions {
+            let options = zefirdb_dbhash::DbHashOptions {
                 table_filter: Some(table.to_string()),
                 without_schema: true,
                 ..Default::default()
@@ -5166,8 +5166,8 @@ fn base_table_hashes(db: &TempDatabase) -> Vec<String> {
 
 fn assert_materialized_views_equal_their_queries(conn: &Arc<Connection>) {
     for (name, query) in MATERIALIZED_VIEW_FIXTURE {
-        let mut view = limbo_exec_rows(conn, &format!("SELECT * FROM {name}"));
-        let mut fresh = limbo_exec_rows(conn, query);
+        let mut view = zefirdb_exec_rows(conn, &format!("SELECT * FROM {name}"));
+        let mut fresh = zefirdb_exec_rows(conn, query);
         view.sort_by_key(|row| format!("{row:?}"));
         fresh.sort_by_key(|row| format!("{row:?}"));
         assert_eq!(view, fresh, "materialized view {name} differs from {query}");
@@ -5175,9 +5175,9 @@ fn assert_materialized_views_equal_their_queries(conn: &Arc<Connection>) {
 }
 
 /// Plain VACUUM works on empty databases.
-#[turso_macros::test(init_sql = "CREATE TABLE t(a INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(a INTEGER);")]
 fn test_plain_vacuum_empty_table(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA user_version = 42")?;
     conn.execute("PRAGMA application_id = 99")?;
     let pre_schema_version: Vec<(i64,)> = conn.exec_rows("PRAGMA schema_version");
@@ -5209,9 +5209,9 @@ fn test_plain_vacuum_empty_table(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// Plain VACUUM preserves an empty table after heavy insert/update/delete churn.
-#[turso_macros::test(init_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, payload TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, payload TEXT);")]
 fn test_plain_vacuum_empty_table_after_updates(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let initial_payload = "a".repeat(300);
     let updated_even_payload = "b".repeat(700);
     let updated_odd_payload = "c".repeat(900);
@@ -5262,9 +5262,9 @@ fn test_plain_vacuum_empty_table_after_updates(tmp_db: TempDatabase) -> anyhow::
 }
 
 /// Multiple VACUUMs in a row work correctly.
-#[turso_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
 fn test_plain_vacuum_repeated(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES(1, 'one')")?;
     conn.execute("INSERT INTO t VALUES(2, 'two')")?;
     conn.execute("INSERT INTO t VALUES(3, 'three')")?;
@@ -5282,9 +5282,9 @@ fn test_plain_vacuum_repeated(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// Writes after VACUUM work correctly.
-#[turso_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
 fn test_plain_vacuum_then_write(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES(1, 'one')")?;
     conn.execute("INSERT INTO t VALUES(2, 'two')")?;
     conn.execute("DELETE FROM t WHERE a = 1")?;
@@ -5302,9 +5302,9 @@ fn test_plain_vacuum_then_write(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// Plain VACUUM rejects active statements on same connection.
-#[turso_macros::test(init_sql = "CREATE TABLE t(a INTEGER);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(a INTEGER);")]
 fn test_plain_vacuum_rejects_active_statement(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("INSERT INTO t VALUES(1)")?;
     conn.execute("INSERT INTO t VALUES(2)")?;
 
@@ -5327,9 +5327,9 @@ fn test_plain_vacuum_rejects_active_statement(tmp_db: TempDatabase) -> anyhow::R
 
 /// Plain VACUUM reduces page_count when rows are deleted, and a subsequent
 /// checkpoint truncates the .db file to the compacted size.
-#[turso_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT);")]
 fn test_plain_vacuum_reduces_page_count(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Insert enough data to grow the database well past the minimum.
     for i in 0..200 {
@@ -5379,7 +5379,7 @@ fn test_plain_vacuum_reduces_page_count(tmp_db: TempDatabase) -> anyhow::Result<
 #[test]
 fn test_plain_vacuum_matches_sqlite_page_count_after_updates_and_deletes() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let sqlite_dir = TempDir::new()?;
     let sqlite_path = sqlite_dir.path().join("sqlite_vacuum_reference.db");
@@ -5442,7 +5442,7 @@ fn test_plain_vacuum_matches_sqlite_page_count_after_updates_and_deletes() -> an
     let pre_sqlite_pages = sqlite_scalar_i64(&sqlite_conn, "PRAGMA page_count");
     assert!(
         pre_pages > 100,
-        "Turso reference workload should exceed 100 pages before VACUUM, got {pre_pages}"
+        "ZefirDB reference workload should exceed 100 pages before VACUUM, got {pre_pages}"
     );
     assert!(
         pre_sqlite_pages > 100,
@@ -5473,7 +5473,7 @@ fn test_plain_vacuum_matches_sqlite_page_count_after_updates_and_deletes() -> an
 fn test_plain_vacuum_copy_batch_page_count_boundaries() -> anyhow::Result<()> {
     for target_pages in [2_i64, 63, 64, 65, 128, 129] {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("PRAGMA page_size = 512")?;
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload TEXT)")?;
 
@@ -5509,7 +5509,7 @@ fn test_plain_vacuum_copy_batch_page_count_boundaries() -> anyhow::Result<()> {
 #[test]
 fn test_plain_vacuum_empty_schema_physical_contract() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // A truly empty DB (page 1 never allocated) is not a valid VACUUM target —
     // an existing database that "looks empty" indicates a problem, not a no-op.
@@ -5530,7 +5530,7 @@ fn test_plain_vacuum_empty_schema_physical_contract() -> anyhow::Result<()> {
 #[test]
 fn test_plain_vacuum_initialized_but_empty_schema() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE _scratch(i)")?;
     conn.execute("DROP TABLE _scratch")?;
@@ -5554,7 +5554,7 @@ fn test_plain_vacuum_initialized_but_empty_schema() -> anyhow::Result<()> {
 #[test]
 fn test_plain_vacuum_multi_table_multi_batch() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE a(id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("CREATE TABLE b(id INTEGER PRIMARY KEY, v TEXT)")?;
@@ -5618,7 +5618,7 @@ fn test_plain_vacuum_multi_table_multi_batch() -> anyhow::Result<()> {
 fn test_plain_vacuum_page_size_variants_fold_and_integrity() -> anyhow::Result<()> {
     for page_size in [512_i64, 1024, 4096, 65536] {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute(format!("PRAGMA page_size = {page_size}"))?;
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB, tag TEXT)")?;
         conn.execute("CREATE INDEX idx_t_tag ON t(tag)")?;
@@ -5667,7 +5667,7 @@ fn test_plain_vacuum_page_size_variants_fold_and_integrity() -> anyhow::Result<(
 #[test]
 fn test_plain_vacuum_complex_batched_storage_shapes() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::builder().with_views(true).build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size = 1024")?;
     conn.execute(
@@ -5819,7 +5819,7 @@ fn test_plain_vacuum_encrypted() -> anyhow::Result<()> {
     let tmp_db = crate::common::TempDatabaseBuilder::new()
         .with_encryption("aegis256", HEXKEY)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let fill = |conn: &Arc<Connection>| -> anyhow::Result<()> {
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
@@ -5850,9 +5850,9 @@ fn test_plain_vacuum_encrypted() -> anyhow::Result<()> {
     let path = tmp_db.path.clone();
     drop(conn);
     drop(tmp_db);
-    let vacuumed_hash = turso_dbhash::hash_database(
+    let vacuumed_hash = zefirdb_dbhash::hash_database(
         path.to_str().unwrap(),
-        &turso_dbhash::DbHashOptions {
+        &zefirdb_dbhash::DbHashOptions {
             encryption: Some(EncryptionOpts {
                 cipher: "aegis256".to_string(),
                 hexkey: HEXKEY.to_string(),
@@ -5862,7 +5862,7 @@ fn test_plain_vacuum_encrypted() -> anyhow::Result<()> {
     )?;
     assert_eq!(vacuumed_hash.rows_hashed, 30);
     let plain_db = TempDatabase::new_empty();
-    fill(&plain_db.connect_limbo())?;
+    fill(&plain_db.connect_zefirdb())?;
     assert_eq!(vacuumed_hash.hash, compute_dbhash(&plain_db).hash);
 
     Ok(())
@@ -5879,7 +5879,7 @@ fn test_plain_vacuum_encrypted_existing() -> anyhow::Result<()> {
         .with_encryption("aegis256", HEXKEY)
         .build();
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
 
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
         for i in 0..150 {
@@ -5893,7 +5893,7 @@ fn test_plain_vacuum_encrypted_existing() -> anyhow::Result<()> {
         let db = Database::open(
             tmp_db.io.clone(),
             tmp_db.path.to_str().unwrap(),
-            turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+            zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
                 .db_opts(tmp_db.db_opts)
                 .encryption(EncryptionOpts {
                     cipher: "aegis256".to_string(),
@@ -5901,8 +5901,8 @@ fn test_plain_vacuum_encrypted_existing() -> anyhow::Result<()> {
                 }),
         )?;
         Ok(db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
-                .with_encryption_key(Some(turso_core::EncryptionKey::from_hex_string(HEXKEY)?)),
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
+                .with_encryption_key(Some(zefirdb_core::EncryptionKey::from_hex_string(HEXKEY)?)),
         )?)
     };
     let reopened_conn = reopen()?;
@@ -5935,7 +5935,7 @@ fn test_plain_vacuum_preserves_full_autovacuum() -> anyhow::Result<()> {
 fn test_mvcc_plain_vacuum_preserves_full_autovacuum_after_reopen() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db("full", opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -5955,7 +5955,7 @@ fn test_mvcc_plain_vacuum_preserves_full_autovacuum_after_reopen() -> anyhow::Re
     drop(tmp_db);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     let journal_mode: Vec<(String,)> = reopened_conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(journal_mode, vec![("mvcc".to_string(),)]);
     assert_eq!(scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"), 1);
@@ -5974,7 +5974,7 @@ fn test_vacuum_into_preserves_full_autovacuum() -> anyhow::Result<()> {
 fn test_mvcc_vacuum_into_preserves_full_autovacuum_after_reopen() -> anyhow::Result<()> {
     let opts = DatabaseOpts::new().with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db("full", opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -5985,7 +5985,7 @@ fn test_mvcc_vacuum_into_preserves_full_autovacuum_after_reopen() -> anyhow::Res
     conn.execute(format!("VACUUM INTO '{}'", dest_path.to_str().unwrap()))?;
 
     let dest_db = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     let journal_mode: Vec<(String,)> = dest_conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(journal_mode, vec![("mvcc".to_string(),)]);
     assert_eq!(scalar_i64(&dest_conn, "PRAGMA auto_vacuum"), 1);
@@ -5996,7 +5996,7 @@ fn test_mvcc_vacuum_into_preserves_full_autovacuum_after_reopen() -> anyhow::Res
     drop(dest_db);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&dest_path, opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     let journal_mode: Vec<(String,)> = reopened_conn.exec_rows("PRAGMA journal_mode");
     assert_eq!(journal_mode, vec![("mvcc".to_string(),)]);
     assert_eq!(scalar_i64(&reopened_conn, "PRAGMA auto_vacuum"), 1);
@@ -6011,7 +6011,7 @@ fn test_plain_vacuum_incremental_autovacuum_still_unsupported() -> anyhow::Resul
         .with_encryption(true)
         .with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db("incremental", opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let err = conn.execute("VACUUM").unwrap_err();
     assert_eq!(
@@ -6029,7 +6029,7 @@ fn test_vacuum_into_incremental_autovacuum_still_unsupported() -> anyhow::Result
         .with_encryption(true)
         .with_autovacuum(true);
     let (_temp_dir, tmp_db) = open_sqlite_autovacuum_db("incremental", opts)?;
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("vacuum-into.db");
 
@@ -6056,7 +6056,7 @@ fn test_vacuum_into_incremental_autovacuum_still_unsupported() -> anyhow::Result
 #[test]
 fn test_plain_vacuum_checksum_multi_batch() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size = 1024")?;
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload BLOB, tag TEXT)")?;
@@ -6097,8 +6097,8 @@ fn test_plain_vacuum_checksum_multi_batch() -> anyhow::Result<()> {
 #[test]
 fn test_plain_vacuum_active_reader_blocks_fold_contract() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let writer = tmp_db.connect_limbo();
-    let reader = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let reader = tmp_db.connect_zefirdb();
 
     writer.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, payload TEXT)")?;
     for i in 0..120 {
@@ -6116,7 +6116,7 @@ fn test_plain_vacuum_active_reader_blocks_fold_contract() -> anyhow::Result<()> 
     );
 
     reader.execute("ROLLBACK")?;
-    let final_writer = tmp_db.connect_limbo();
+    let final_writer = tmp_db.connect_zefirdb();
     let before_hash = compute_plain_vacuum_dbhash(&tmp_db);
     final_writer.execute("VACUUM")?;
 
@@ -6261,7 +6261,7 @@ fn assert_mvcc_multi_object_vacuum_workload(conn: &Arc<Connection>) -> anyhow::R
 fn test_mvcc_plain_vacuum_multi_object_rootpage_reset() -> anyhow::Result<()> {
     let tmp_db =
         TempDatabase::new_with_mvcc("test_mvcc_plain_vacuum_multi_object_rootpage_reset.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     populate_mvcc_multi_object_vacuum_workload(&conn)?;
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -6297,7 +6297,7 @@ fn test_mvcc_plain_vacuum_multi_object_rootpage_reset() -> anyhow::Result<()> {
     assert_eq!(mvcc_log_file_size(&tmp_db), 0);
 
     let reopened = TempDatabase::new_with_existent_with_opts(&tmp_db.path, tmp_db.db_opts);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     assert_eq!(run_integrity_check(&reopened_conn), "ok");
     let reopened_a: Vec<(i64,)> =
         reopened_conn.exec_rows("SELECT id FROM a WHERE tag = 'after-a' ORDER BY id");
@@ -6317,7 +6317,7 @@ fn test_mvcc_plain_vacuum_discards_reused_index_rootpage_state() -> anyhow::Resu
     let tmp_db = TempDatabase::new_with_mvcc(
         "test_mvcc_plain_vacuum_discards_reused_index_rootpage_state.db",
     );
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("CREATE UNIQUE INDEX idx_old ON t(v COLLATE NOCASE)")?;
@@ -6379,7 +6379,7 @@ fn test_mvcc_plain_vacuum_after_checkpoint_of_rows_never_written() -> anyhow::Re
                 .with_opts(opts)
                 .with_mvcc(true)
                 .build();
-            let conn = tmp_db.connect_limbo();
+            let conn = tmp_db.connect_zefirdb();
             conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, a INT)")?;
             conn.execute("INSERT INTO t VALUES (1, 1)")?;
             conn.execute(sql)?;
@@ -6403,7 +6403,7 @@ fn test_mvcc_plain_vacuum_after_checkpoint_of_rows_never_written() -> anyhow::Re
 fn test_mvcc_plain_vacuum_requires_checkpointed_image() -> anyhow::Result<()> {
     let tmp_db =
         TempDatabase::new_with_mvcc("test_mvcc_plain_vacuum_requires_checkpointed_image.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let expected_rows = populate_mvcc_vacuum_workload(&conn)?;
 
@@ -6437,7 +6437,7 @@ const MVCC_LOG_HEADER_SIZE: u64 = 56;
 #[test]
 fn test_mvcc_plain_vacuum_accepts_header_only_log() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_with_mvcc("test_mvcc_plain_vacuum_accepts_header_only_log.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert_eq!(mvcc_log_file_size(&tmp_db), MVCC_LOG_HEADER_SIZE);
     conn.execute("VACUUM")?;
     assert_eq!(run_integrity_check(&conn), "ok");
@@ -6446,7 +6446,7 @@ fn test_mvcc_plain_vacuum_accepts_header_only_log() -> anyhow::Result<()> {
     drop(tmp_db);
 
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_eq!(mvcc_log_file_size(&reopened), MVCC_LOG_HEADER_SIZE);
     conn.execute("VACUUM")?;
     assert_eq!(run_integrity_check(&conn), "ok");
@@ -6458,7 +6458,7 @@ fn test_mvcc_plain_vacuum_accepts_header_only_log() -> anyhow::Result<()> {
 fn test_mvcc_plain_vacuum_after_switching_to_mvcc_with_existing_rows() -> anyhow::Result<()> {
     let tmp_db =
         TempDatabase::new("test_mvcc_plain_vacuum_after_switching_to_mvcc_with_existing_rows.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut expected_rows = populate_mvcc_vacuum_workload(&conn)?;
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     assert_eq!(mvcc_log_file_size(&tmp_db), MVCC_LOG_HEADER_SIZE);
@@ -6488,7 +6488,7 @@ fn test_mvcc_plain_vacuum_after_switching_to_mvcc_with_existing_rows() -> anyhow
 
     // Recovery replays the frame written after VACUUM onto the vacuumed file.
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_mvcc_vacuum_workload(&conn, &expected_rows)?;
 
     Ok(())
@@ -6497,7 +6497,7 @@ fn test_mvcc_plain_vacuum_after_switching_to_mvcc_with_existing_rows() -> anyhow
 #[test]
 fn test_mvcc_plain_vacuum_accepts_log_with_only_a_torn_frame() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new("test_mvcc_plain_vacuum_accepts_log_with_only_a_torn_frame.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut expected_rows = populate_mvcc_vacuum_workload(&conn)?;
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
     conn.execute("INSERT INTO t VALUES(1000, 'torn', 'z')")?;
@@ -6516,7 +6516,7 @@ fn test_mvcc_plain_vacuum_accepts_log_with_only_a_torn_frame() -> anyhow::Result
         .set_len(log_size - 1)?;
 
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_eq!(mvcc_log_file_size(&reopened), log_size - 1);
     assert_mvcc_vacuum_workload(&conn, &expected_rows)?;
     let before_hash = compute_plain_vacuum_dbhash(&reopened);
@@ -6527,7 +6527,7 @@ fn test_mvcc_plain_vacuum_accepts_log_with_only_a_torn_frame() -> anyhow::Result
 
     // Recovery after VACUUM still drops the torn frame.
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_mvcc_vacuum_workload(&conn, &expected_rows)?;
 
     // The next commit writes its frame over the torn bytes.
@@ -6536,7 +6536,7 @@ fn test_mvcc_plain_vacuum_accepts_log_with_only_a_torn_frame() -> anyhow::Result
     drop(conn);
     drop(reopened);
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_mvcc_vacuum_workload(&conn, &expected_rows)?;
 
     Ok(())
@@ -6547,7 +6547,7 @@ fn test_mvcc_plain_vacuum_after_checkpoint_preserves_mvcc_state() -> anyhow::Res
     let tmp_db = TempDatabase::new_with_mvcc(
         "test_mvcc_plain_vacuum_after_checkpoint_preserves_mvcc_state.db",
     );
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let mut expected_rows = populate_mvcc_vacuum_workload(&conn)?;
 
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -6592,7 +6592,7 @@ fn test_mvcc_plain_vacuum_after_checkpoint_preserves_mvcc_state() -> anyhow::Res
     drop(tmp_db);
 
     let reopened = TempDatabase::new_with_existent(&path);
-    let reopened_conn = reopened.connect_limbo();
+    let reopened_conn = reopened.connect_zefirdb();
     assert_mvcc_vacuum_workload(&reopened_conn, &expected_rows)?;
 
     Ok(())
@@ -6611,8 +6611,8 @@ fn test_mvcc_plain_vacuum_active_tx_returns_busy() -> anyhow::Result<()> {
         ),
     ] {
         let tmp_db = TempDatabase::new_with_mvcc(db_name);
-        let vacuum_conn = tmp_db.connect_limbo();
-        let blocker = tmp_db.connect_limbo();
+        let vacuum_conn = tmp_db.connect_zefirdb();
+        let blocker = tmp_db.connect_zefirdb();
 
         let expected_rows = populate_mvcc_vacuum_workload(&vacuum_conn)?;
         vacuum_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -6632,7 +6632,7 @@ fn test_mvcc_plain_vacuum_active_tx_returns_busy() -> anyhow::Result<()> {
 
         let result = vacuum_conn.execute("VACUUM");
         assert!(
-            matches!(result, Err(LimboError::Busy)),
+            matches!(result, Err(ZefirError::Busy)),
             "active MVCC {scenario} transaction should make VACUUM return Busy, got {result:?}"
         );
 
@@ -6753,7 +6753,7 @@ fn test_plain_vacuum_reset_during_checkpoint_io_cleans_up_checkpoint_and_vacuum_
 #[test]
 fn test_vacuum_into_followed_by_writes_and_indexed_read() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("PRAGMA page_size = 512")?;
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT UNIQUE, c TEXT)")?;
@@ -6856,7 +6856,7 @@ fn test_cleanup_vacuum_into_rolls_back_attached_only_source_txn() {
     let attached_path = dir.path().join("vacuum-into-cleanup-attached.db");
     let dest_path = dir.path().join("vacuum-into-cleanup-dest.db");
 
-    let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let db = Database::open_file_with_flags(
         io,
         main_path.to_str().unwrap(),
@@ -7059,7 +7059,7 @@ fn test_in_place_vacuum_busy_before_copyback_restores_source_txn() {
 }
 
 #[test]
-fn in_place_vacuum_with_sync_off_syncs_source_db_once_and_wal_twice() -> turso_core::Result<()> {
+fn in_place_vacuum_with_sync_off_syncs_source_db_once_and_wal_twice() -> zefirdb_core::Result<()> {
     let io = Arc::new(SyncCountingIo::new("vacuum-source.db"));
     let io_dyn: Arc<dyn IO> = io.clone();
     let db = Database::open_file_with_flags(
@@ -7071,7 +7071,7 @@ fn in_place_vacuum_with_sync_off_syncs_source_db_once_and_wal_twice() -> turso_c
         Arc::new(SqliteDialect),
     )?;
     let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
-    conn.set_sync_mode(turso_core::SyncMode::Off);
+    conn.set_sync_mode(zefirdb_core::SyncMode::Off);
 
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'x')")?;
@@ -7105,7 +7105,7 @@ fn in_place_vacuum_with_sync_off_syncs_source_db_once_and_wal_twice() -> turso_c
 }
 
 #[test]
-fn in_place_vacuum_with_sync_full_adds_pre_publish_wal_sync() -> turso_core::Result<()> {
+fn in_place_vacuum_with_sync_full_adds_pre_publish_wal_sync() -> zefirdb_core::Result<()> {
     let io = Arc::new(SyncCountingIo::new("vacuum-source-full.db"));
     let io_dyn: Arc<dyn IO> = io.clone();
     let db = Database::open_file_with_flags(
@@ -7117,12 +7117,12 @@ fn in_place_vacuum_with_sync_full_adds_pre_publish_wal_sync() -> turso_core::Res
         Arc::new(SqliteDialect),
     )?;
     let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
-    conn.set_sync_mode(turso_core::SyncMode::Off);
+    conn.set_sync_mode(zefirdb_core::SyncMode::Off);
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'x')")?;
     conn.execute("INSERT INTO t VALUES (2, 'y')")?;
 
-    conn.set_sync_mode(turso_core::SyncMode::Full);
+    conn.set_sync_mode(zefirdb_core::SyncMode::Full);
     let before = io.counts();
 
     conn.execute("VACUUM")?;
@@ -7148,7 +7148,7 @@ fn in_place_vacuum_with_sync_full_adds_pre_publish_wal_sync() -> turso_core::Res
 /// the one that reads its schema, can yield before their transaction starts.
 /// VACUUM INTO must pass such a yield on to its caller.
 #[test]
-fn vacuum_into_passes_on_yields_of_its_nested_statements() -> turso_core::Result<()> {
+fn vacuum_into_passes_on_yields_of_its_nested_statements() -> zefirdb_core::Result<()> {
     let io: Arc<dyn IO> = Arc::new(MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
@@ -7187,7 +7187,7 @@ fn vacuum_into_passes_on_yields_of_its_nested_statements() -> turso_core::Result
     );
 
     let dest_db = TempDatabase::new_with_existent(&dest_path);
-    let dest_conn = dest_db.connect_limbo();
+    let dest_conn = dest_db.connect_zefirdb();
     assert_eq!(scalar_i64(&dest_conn, "SELECT COUNT(*) FROM t"), 8);
     Ok(())
 }
@@ -7196,8 +7196,8 @@ fn vacuum_into_passes_on_yields_of_its_nested_statements() -> turso_core::Result
 /// and drops the statement it holds, so the target connection holds no locks
 /// and can run statements again.
 #[test]
-fn vacuum_target_build_cleanup_clears_target_connection_state() -> turso_core::Result<()> {
-    let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new()?);
+fn vacuum_target_build_cleanup_clears_target_connection_state() -> zefirdb_core::Result<()> {
+    let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new()?);
     let target_dir = TempDir::new().unwrap();
     let target_path = target_dir.path().join("target.db");
     let target_db = Database::open_file_with_flags(
@@ -7219,12 +7219,15 @@ fn vacuum_target_build_cleanup_clears_target_connection_state() -> turso_core::R
     assert!(!target_conn.get_auto_commit());
     assert!(target_conn.is_nested_stmt());
 
-    turso_core::vdbe::vacuum::clean_up_target_build_after_error(target_conn.clone(), helper_stmt)?;
+    zefirdb_core::vdbe::vacuum::clean_up_target_build_after_error(
+        target_conn.clone(),
+        helper_stmt,
+    )?;
 
     assert!(target_conn.get_auto_commit());
     assert_eq!(
         target_conn.get_tx_state(),
-        turso_core::connection::TransactionState::None
+        zefirdb_core::connection::TransactionState::None
     );
     assert!(!target_conn.is_nested_stmt());
     assert!(!pager.holds_read_lock());
@@ -7242,11 +7245,11 @@ fn vacuum_target_build_cleanup_clears_target_connection_state() -> turso_core::R
 /// In-place VACUUM installs the schema it reads back from the rebuilt
 /// database. That schema must keep the tables, the indexes, and the
 /// built-in table-valued functions.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_plain_vacuum_keeps_tables_indexes_and_table_valued_functions(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("CREATE INDEX idx_t_v ON t(v)")?;
     conn.execute("INSERT INTO t VALUES (1, 'x'), (2, 'y')")?;
@@ -7300,7 +7303,7 @@ fn test_vacuum_into_encryption_requires_opt_in() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::builder()
         .with_opts(DatabaseOpts::new())
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'secret')")?;
 
@@ -7316,7 +7319,7 @@ fn test_vacuum_into_encryption_requires_opt_in() -> anyhow::Result<()> {
 
     assert!(matches!(
         err,
-        LimboError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
+        ZefirError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
     ));
     assert!(
         !dest_path.exists(),
@@ -7349,7 +7352,7 @@ fn test_vacuum_into_encryption_checks_opt_in_before_key() -> anyhow::Result<()> 
         let tmp_db = TempDatabase::builder()
             .with_opts(DatabaseOpts::new().with_encryption(enable_encryption))
             .build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE t(x)")?;
         let dir = TempDir::new()?;
         for (params, message_with_opt_in) in &cases {
@@ -7366,7 +7369,7 @@ fn test_vacuum_into_encryption_checks_opt_in_before_key() -> anyhow::Result<()> 
                 "encryption is an opt in feature"
             };
             assert!(
-                matches!(err, LimboError::InvalidArgument(ref message) if message == expected),
+                matches!(err, ZefirError::InvalidArgument(ref message) if message == expected),
                 "opt-in {enable_encryption}, {params}: {err}"
             );
             assert!(!dest_path.exists(), "{params}");
@@ -7377,9 +7380,9 @@ fn test_vacuum_into_encryption_checks_opt_in_before_key() -> anyhow::Result<()> 
 
 /// An attached database uses the encryption opt-in of the main database, so VACUUM INTO can
 /// write an encrypted copy of a plaintext attachment.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_encrypts_plaintext_attached_source(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dir = TempDir::new()?;
     let aux_path = dir.path().join("aux.db");
     conn.execute(format!(
@@ -7417,7 +7420,7 @@ fn test_vacuum_into_attached_source_without_opt_in() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::builder()
         .with_opts(DatabaseOpts::new().with_attach(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dir = TempDir::new()?;
     let plain_path = dir.path().join("plain.db");
     conn.execute(format!(
@@ -7443,7 +7446,7 @@ fn test_vacuum_into_attached_source_without_opt_in() -> anyhow::Result<()> {
         .expect_err("a plaintext attachment needs the opt-in for an encrypted copy");
     assert!(matches!(
         err,
-        LimboError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
+        ZefirError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
     ));
     assert!(!plain_copy.exists());
 
@@ -7481,11 +7484,11 @@ fn test_vacuum_into_attached_source_uses_opt_in_of_running_connection() -> anyho
 
     let first_path = dir.path().join("first-opened-with-opt-in.db");
     let first_path_sql = escape_sqlite_string_literal(first_path.to_str().unwrap());
-    let opted_in_opener = with_opt_in.connect_limbo();
+    let opted_in_opener = with_opt_in.connect_zefirdb();
     opted_in_opener.execute(format!("ATTACH '{first_path_sql}' AS aux"))?;
     opted_in_opener.execute("CREATE TABLE aux.t(x)")?;
     opted_in_opener.execute("INSERT INTO aux.t VALUES ('first row')")?;
-    let plain_runner = without_opt_in.connect_limbo();
+    let plain_runner = without_opt_in.connect_zefirdb();
     plain_runner.execute(format!("ATTACH '{first_path_sql}' AS aux"))?;
     let refused_copy = dir.path().join("refused.db");
     let err = plain_runner
@@ -7497,7 +7500,7 @@ fn test_vacuum_into_attached_source_uses_opt_in_of_running_connection() -> anyho
     assert!(
         matches!(
             err,
-            LimboError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
+            ZefirError::InvalidArgument(ref message) if message == "encryption is an opt in feature"
         ),
         "{err}"
     );
@@ -7505,11 +7508,11 @@ fn test_vacuum_into_attached_source_uses_opt_in_of_running_connection() -> anyho
 
     let second_path = dir.path().join("first-opened-without-opt-in.db");
     let second_path_sql = escape_sqlite_string_literal(second_path.to_str().unwrap());
-    let plain_opener = without_opt_in.connect_limbo();
+    let plain_opener = without_opt_in.connect_zefirdb();
     plain_opener.execute(format!("ATTACH '{second_path_sql}' AS aux"))?;
     plain_opener.execute("CREATE TABLE aux.t(x)")?;
     plain_opener.execute("INSERT INTO aux.t VALUES ('second row')")?;
-    let opted_in_runner = with_opt_in.connect_limbo();
+    let opted_in_runner = with_opt_in.connect_zefirdb();
     opted_in_runner.execute(format!("ATTACH '{second_path_sql}' AS aux"))?;
     let encrypted_copy = dir.path().join("encrypted.db");
     opted_in_runner.execute(format!(
@@ -7530,11 +7533,11 @@ fn test_vacuum_into_attached_source_uses_opt_in_of_running_connection() -> anyho
 /// An empty destination that another connection in this process has open as plaintext cannot
 /// become encrypted. The error names that cause, also when that connection did not opt in to
 /// encryption.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_encrypted_destination_open_as_plaintext(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x)")?;
     conn.execute("INSERT INTO t VALUES (1)")?;
 
@@ -7556,7 +7559,7 @@ fn test_vacuum_into_encrypted_destination_open_as_plaintext(
     assert!(
         matches!(
             err,
-            LimboError::InvalidArgument(ref message)
+            ZefirError::InvalidArgument(ref message)
                 if message == "database is already open without encryption"
         ),
         "{err}"
@@ -7569,10 +7572,10 @@ fn test_vacuum_into_encrypted_destination_open_as_plaintext(
 /// VACUUM INTO with cipher+hexkey produces an encrypted destination: the rows
 /// can be read back with the matching key, and the on-disk bytes do not contain
 /// the plaintext sentinel string.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_encrypts_destination(tmp_db: TempDatabase) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // unique sentinel that should never appear in ciphertext
     let sentinel = "PLAINTEXT_SENTINEL_QWERTY_12345";
@@ -7595,7 +7598,7 @@ fn test_vacuum_into_encrypts_destination(tmp_db: TempDatabase) -> anyhow::Result
     let uri = format!("file:{dest_path_str}?cipher={VACUUM_ENC_CIPHER}&hexkey={VACUUM_ENC_HEXKEY}");
     let (_io, dest_conn) = Connection::from_uri(
         &uri,
-        turso_core::DatabaseOpts::new().with_encryption(true),
+        zefirdb_core::DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
     )?;
     let page_size: Vec<(i64,)> = dest_conn.exec_rows("PRAGMA page_size");
@@ -7631,12 +7634,12 @@ fn test_vacuum_into_encrypts_destination(tmp_db: TempDatabase) -> anyhow::Result
 
 /// VACUUM INTO destination encrypted with a given key cannot be decrypted with
 /// a different key, and cannot be read at all without the cipher/hexkey params.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_encrypted_destination_rejects_wrong_key(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE secrets (id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("INSERT INTO secrets (value) VALUES ('hidden')")?;
 
@@ -7649,10 +7652,10 @@ fn test_vacuum_into_encrypted_destination_rejects_wrong_key(
     ))?;
 
     // The open authenticates page 1, so it fails before any query runs.
-    let open_error = |uri: &str| -> LimboError {
+    let open_error = |uri: &str| -> ZefirError {
         match Connection::from_uri(
             uri,
-            turso_core::DatabaseOpts::new().with_encryption(true),
+            zefirdb_core::DatabaseOpts::new().with_encryption(true),
             Arc::new(SqliteDialect),
         ) {
             Ok(_) => panic!("the encrypted destination opened with {uri}"),
@@ -7668,7 +7671,7 @@ fn test_vacuum_into_encrypted_destination_rejects_wrong_key(
     assert!(
         matches!(
             err,
-            LimboError::CompletionError(CompletionError::DecryptionError { page_idx: 1 })
+            ZefirError::CompletionError(CompletionError::DecryptionError { page_idx: 1 })
         ),
         "a wrong hexkey must fail to decrypt page 1: {err}"
     );
@@ -7677,7 +7680,7 @@ fn test_vacuum_into_encrypted_destination_rejects_wrong_key(
     let bare_uri = format!("file:{dest_path_str}");
     let err = open_error(&bare_uri);
     assert!(
-        matches!(err, LimboError::NotADB),
+        matches!(err, ZefirError::NotADB),
         "without a key the encrypted file is not a database: {err}"
     );
 
@@ -7698,7 +7701,7 @@ fn test_vacuum_into_encrypts_copy_of_encrypted_source() -> anyhow::Result<()> {
             .with_encryption(VACUUM_ENC_CIPHER, VACUUM_ENC_HEXKEY)
             .with_mvcc(mvcc)
             .build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE secrets(id INTEGER PRIMARY KEY, value TEXT)")?;
         conn.execute("CREATE INDEX secrets_value ON secrets(value)")?;
         conn.execute(format!(
@@ -7758,9 +7761,9 @@ fn test_vacuum_into_encrypts_copy_of_encrypted_source() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_uri_only_cipher_errors(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("missing-key.db");
     let err = conn
@@ -7773,13 +7776,13 @@ fn test_vacuum_into_uri_only_cipher_errors(tmp_db: TempDatabase) -> anyhow::Resu
         err.to_string(),
         "hexkey is required when cipher is provided"
     );
-    assert!(matches!(err, LimboError::InvalidArgument(_)));
+    assert!(matches!(err, ZefirError::InvalidArgument(_)));
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_uri_only_hexkey_errors(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("missing-cipher.db");
     let err = conn
@@ -7792,15 +7795,15 @@ fn test_vacuum_into_uri_only_hexkey_errors(tmp_db: TempDatabase) -> anyhow::Resu
         err.to_string(),
         "cipher is required when hexkey is provided"
     );
-    assert!(matches!(err, LimboError::InvalidArgument(_)));
+    assert!(matches!(err, ZefirError::InvalidArgument(_)));
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_invalid_mode_does_not_expose_hexkey(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let dest_dir = TempDir::new()?;
     let dest_path = dest_dir.path().join("read-only.db");
     let uri = format!(
@@ -7818,9 +7821,9 @@ fn test_vacuum_into_invalid_mode_does_not_expose_hexkey(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_encryption_expands_512_byte_page(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'encrypted value')")?;
     conn.execute("PRAGMA page_size = 512")?;
@@ -7838,7 +7841,7 @@ fn test_vacuum_into_encryption_expands_512_byte_page(tmp_db: TempDatabase) -> an
 
     let (_io, dest_conn) = Connection::from_uri(
         &uri,
-        turso_core::DatabaseOpts::new().with_encryption(true),
+        zefirdb_core::DatabaseOpts::new().with_encryption(true),
         Arc::new(SqliteDialect),
     )?;
     let page_size: Vec<(i64,)> = dest_conn.exec_rows("PRAGMA page_size");
@@ -7857,7 +7860,7 @@ fn test_vacuum_into_encryption_expands_512_byte_source_page() -> anyhow::Result<
         .with_opts(DatabaseOpts::new().with_encryption(true))
         .with_page_size(512)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("INSERT INTO t VALUES (1, 'small page')")?;
     assert_eq!(scalar_i64(&conn, "PRAGMA page_size"), 512);
@@ -7890,9 +7893,9 @@ fn test_vacuum_into_encryption_expands_512_byte_source_page() -> anyhow::Result<
 
 /// An encrypted destination reserves the bytes that its cipher needs, and keeps a requested page
 /// size that leaves enough usable space: 512 for the 28- and 32-byte ciphers, and 65536.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vacuum_into_encryption_page_layout_per_cipher(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, value TEXT)")?;
     conn.execute("CREATE INDEX t_value ON t(value)")?;
     conn.execute("INSERT INTO t SELECT value, 'row ' || value FROM generate_series(1, 200)")?;

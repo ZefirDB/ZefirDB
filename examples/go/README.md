@@ -1,13 +1,13 @@
 # Go Examples
 
-This directory contains example applications demonstrating the Turso Go SDK.
+This directory contains example applications demonstrating the ZefirDB Go SDK.
 
 ## Prerequisites
 
 1. **Go 1.24+** installed
 2. **Build the native library** from the repository root:
    ```bash
-   cargo build -p turso_sdk_kit --release
+   cargo build -p zefirdb_sdk_kit --release
    ```
 
 ## Encryption

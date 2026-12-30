@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 /// Returns true if the statement will need a statement subtransaction
 /// if the statement is part of an interactive transaction.
-pub(crate) fn needs_stmt_journal(conn: &Arc<turso_core::Connection>, sql: &str) -> bool {
+pub(crate) fn needs_stmt_journal(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> bool {
     let stmt = conn.prepare(sql).unwrap();
     stmt.get_program()
         .prepared()
@@ -17,7 +17,7 @@ pub(crate) fn needs_stmt_journal(conn: &Arc<turso_core::Connection>, sql: &str) 
 }
 
 /// Collect all rows from a query as pipe-delimited strings (like SQLite CLI output).
-fn query_rows(conn: &Arc<turso_core::Connection>, sql: &str) -> Vec<String> {
+fn query_rows(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> Vec<String> {
     let mut stmt = conn.prepare(sql).unwrap();
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {
@@ -35,17 +35,17 @@ fn query_rows(conn: &Arc<turso_core::Connection>, sql: &str) -> Vec<String> {
 
 /// Single-row INSERT into a table with no constraints, no triggers, no FKs.
 /// Neither multi-write nor may-abort.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b, c);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b, c);")]
 fn insert_single_row_no_constraints(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "INSERT INTO t VALUES (1, 2, 3)"));
     Ok(())
 }
 
 /// Multi-row INSERT (INSERT ... VALUES (...), (...)) is multi-write.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b, c);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b, c);")]
 fn insert_multi_row_no_constraints(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // Multi-row but no may_abort → still no stmt journal.
     assert!(!needs_stmt_journal(
         &conn,
@@ -55,9 +55,9 @@ fn insert_multi_row_no_constraints(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// INSERT with NOT NULL constraint and default (Abort) conflict resolution → may_abort.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn insert_single_row_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // Single-row (not multi-write) but may_abort.
     // needs_stmt = multi_write && may_abort = false && true = false.
     assert!(!needs_stmt_journal(&conn, "INSERT INTO t VALUES (1, 2)"));
@@ -65,9 +65,9 @@ fn insert_single_row_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// Multi-row INSERT with NOT NULL → multi-write AND may-abort → needs stmt journal.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn insert_multi_row_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(
         &conn,
         "INSERT INTO t VALUES (1, 2), (3, 4)"
@@ -76,9 +76,9 @@ fn insert_multi_row_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// INSERT with UNIQUE constraint → may_abort.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
 fn insert_multi_row_unique(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(
         &conn,
         "INSERT INTO t VALUES (1, 2), (3, 4)"
@@ -87,9 +87,9 @@ fn insert_multi_row_unique(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// INSERT OR IGNORE with UNIQUE → may_abort is false (not OE_Abort).
-#[turso_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
 fn insert_or_ignore_multi_row_unique(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(
         &conn,
         "INSERT OR IGNORE INTO t VALUES (1, 2), (3, 4)"
@@ -100,9 +100,9 @@ fn insert_or_ignore_multi_row_unique(tmp_db: TempDatabase) -> anyhow::Result<()>
 /// INSERT OR REPLACE is multi-write (REPLACE may delete conflicting rows).
 /// But may_abort=false (conflict resolution is not OE_Abort).
 /// needs_stmt = true && false = false.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a UNIQUE, b);")]
 fn insert_or_replace_single_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(
         &conn,
         "INSERT OR REPLACE INTO t VALUES (1, 2)"
@@ -112,27 +112,27 @@ fn insert_or_replace_single_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// AUTOINCREMENT is multi-write (writes to sqlite_sequence).
 /// No constraints → may_abort=false. needs_stmt = true && false = false.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, v);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, v);")]
 fn insert_autoincrement_single_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "INSERT INTO t (v) VALUES (1)"));
     Ok(())
 }
 
 /// AUTOINCREMENT + NOT NULL → multi-write AND may-abort.
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, v NOT NULL);"
 )]
 fn insert_autoincrement_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(&conn, "INSERT INTO t (v) VALUES (1)"));
     Ok(())
 }
 
 /// INSERT with SELECT as source is multi-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL);")]
 fn insert_select_source(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE s (x)")?;
     assert!(needs_stmt_journal(&conn, "INSERT INTO t SELECT x FROM s"));
     Ok(())
@@ -141,9 +141,9 @@ fn insert_select_source(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// Single-row INSERT with immediate FK constraints does NOT need a statement journal.
 /// Immediate FK violations emit a direct Halt before any writes (matching SQLite's
 /// usesStmtJournal=0 for this case), so there's nothing to roll back.
-#[turso_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
 fn insert_single_row_with_immediate_fk(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute(
         "CREATE TABLE child (id UNIQUE, pid INT, FOREIGN KEY(pid) REFERENCES parent(id))",
@@ -158,9 +158,9 @@ fn insert_single_row_with_immediate_fk(tmp_db: TempDatabase) -> anyhow::Result<(
 /// Regression: single-row INSERT FK violation inside an explicit transaction must
 /// rollback the inserted row. Without the statement journal, the row persisted
 /// despite the FK error, causing phantom UNIQUE constraint violations later.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_fk_violation_in_tx_rolls_back_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")?;
     conn.execute(
@@ -190,26 +190,26 @@ fn insert_fk_violation_in_tx_rolls_back_row(tmp_db: TempDatabase) -> anyhow::Res
 // ──────────────────────────────────────────────────────────
 
 /// UPDATE with no WHERE (table scan) is multi-write.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b);")]
 fn update_no_where(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // Multi-write (table scan), but no constraints → may_abort=false.
     assert!(!needs_stmt_journal(&conn, "UPDATE t SET a = 1"));
     Ok(())
 }
 
 /// UPDATE with no WHERE + NOT NULL → multi-write AND may-abort.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn update_no_where_notnull(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(&conn, "UPDATE t SET a = 1"));
     Ok(())
 }
 
 /// UPDATE WHERE rowid = ? → single-row, not multi-write.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn update_by_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // Single-row → not multi-write. may_abort=true (NOT NULL).
     // needs_stmt = false && true = false.
     assert!(!needs_stmt_journal(
@@ -220,9 +220,9 @@ fn update_by_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// UPDATE WHERE id = ? with id as rowid alias → single-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, a NOT NULL, b);")]
 fn update_by_rowid_alias(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(
         &conn,
         "UPDATE t SET a = 1 WHERE id = 5"
@@ -231,26 +231,26 @@ fn update_by_rowid_alias(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// UPDATE WHERE unique_col = ? → single-row (unique index equality seek).
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b UNIQUE);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b UNIQUE);")]
 fn update_by_unique_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "UPDATE t SET a = 1 WHERE b = 5"));
     Ok(())
 }
 
 /// UPDATE WHERE non_unique_col = ? → multi-write (scan, not a point lookup).
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn update_by_non_unique_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE INDEX idx_b ON t(b)")?;
     assert!(needs_stmt_journal(&conn, "UPDATE t SET a = 1 WHERE b = 5"));
     Ok(())
 }
 
 /// UPDATE with no index on WHERE column → table scan → multi-write.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b);")]
 fn update_unindexed_where(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(&conn, "UPDATE t SET a = 1 WHERE b = 5"));
     Ok(())
 }
@@ -258,9 +258,9 @@ fn update_unindexed_where(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// UPDATE OR REPLACE → always multi-write (can delete conflicting rows).
 /// But may_abort = false (conflict resolution is not OE_Abort).
 /// needs_stmt = true && false = false.
-#[turso_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, a UNIQUE);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, a UNIQUE);")]
 fn update_or_replace_by_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(
         &conn,
         "UPDATE OR REPLACE t SET a = 1 WHERE id = 5"
@@ -269,9 +269,9 @@ fn update_or_replace_by_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// UPDATE with composite unique index — all columns constrained → single-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b, c);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b, c);")]
 fn update_composite_unique_all_cols(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE UNIQUE INDEX idx_bc ON t(b, c)")?;
     assert!(!needs_stmt_journal(
         &conn,
@@ -281,9 +281,9 @@ fn update_composite_unique_all_cols(tmp_db: TempDatabase) -> anyhow::Result<()> 
 }
 
 /// UPDATE with composite unique index — only partial columns constrained → multi-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b, c);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a NOT NULL, b, c);")]
 fn update_composite_unique_partial_cols(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE UNIQUE INDEX idx_bc ON t(b, c)")?;
     assert!(needs_stmt_journal(&conn, "UPDATE t SET a = 1 WHERE b = 1"));
     Ok(())
@@ -294,33 +294,33 @@ fn update_composite_unique_partial_cols(tmp_db: TempDatabase) -> anyhow::Result<
 // ──────────────────────────────────────────────────────────
 
 /// DELETE with no WHERE (table scan) + no constraints → multi-write, no may-abort.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b);")]
 fn delete_no_where(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "DELETE FROM t"));
     Ok(())
 }
 
 /// DELETE WHERE rowid = ? → single-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b);")]
 fn delete_by_rowid(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "DELETE FROM t WHERE rowid = 5"));
     Ok(())
 }
 
 /// DELETE WHERE unique_col = ? → single-row.
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b UNIQUE);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b UNIQUE);")]
 fn delete_by_unique_index(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "DELETE FROM t WHERE b = 5"));
     Ok(())
 }
 
 /// DELETE with no WHERE on table with FK → may-abort.
-#[turso_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
 fn delete_with_fk(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE child (pid REFERENCES parent(id))")?;
     // multi-write (table scan) && may_abort (FK) → true.
@@ -331,9 +331,9 @@ fn delete_with_fk(tmp_db: TempDatabase) -> anyhow::Result<()> {
 /// DELETE WHERE rowid = ? on table with FK → still multi-write because FK counter
 /// modifications need statement journal protection. Mirrors SQLite's sqlite3VdbeMultiWrite
 /// (fkey.c:452-453): always multi-write when FKs are active.
-#[turso_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE parent (id INTEGER PRIMARY KEY);")]
 fn delete_by_rowid_with_fk(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE child (pid REFERENCES parent(id))")?;
     // FK constraint checks modify deferred violation counter before the statement can abort,
@@ -346,10 +346,10 @@ fn delete_by_rowid_with_fk(tmp_db: TempDatabase) -> anyhow::Result<()> {
 // DROP TABLE
 // ──────────────────────────────────────────────────────────
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn drop_table_fk_violation_in_tx_restores_deleted_rows(tmp_db: TempDatabase) -> anyhow::Result<()> {
     // GIVEN parent row 1 with a CASCADE child, and parent row 2 with a NO ACTION child
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY, v TEXT UNIQUE)")?;
     conn.execute("CREATE TABLE cascaded (pid REFERENCES parent(id) ON DELETE CASCADE)")?;
@@ -381,13 +381,13 @@ fn drop_table_fk_violation_in_tx_restores_deleted_rows(tmp_db: TempDatabase) -> 
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn drop_table_fk_violation_keeps_index_entries_of_deleted_rows(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     // GIVEN a parent with an index over many pages, and a NO ACTION child row
     // that references the last parent row
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY, v TEXT)")?;
     conn.execute("CREATE INDEX parent_v ON parent(v)")?;
@@ -431,9 +431,9 @@ fn drop_table_fk_violation_keeps_index_entries_of_deleted_rows(
 // SELECT (read-only) — never needs stmt journal
 // ──────────────────────────────────────────────────────────
 
-#[turso_macros::test(init_sql = "CREATE TABLE t (a, b);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t (a, b);")]
 fn select_never_needs_stmt_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(!needs_stmt_journal(&conn, "SELECT * FROM t"));
     assert!(!needs_stmt_journal(&conn, "SELECT * FROM t WHERE a = 1"));
     Ok(())
@@ -445,9 +445,9 @@ fn select_never_needs_stmt_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
 
 /// UPDATE on a parent FK table that mutates the PK (key mutation → ephemeral table).
 /// The ephemeral table rewrite must NOT hide the FK relationship from the stmt journal check.
-#[turso_macros::test(init_sql = "CREATE TABLE p (id INTEGER PRIMARY KEY, val TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE p (id INTEGER PRIMARY KEY, val TEXT);")]
 fn update_fk_parent_key_mutation_ephemeral(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE c (id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)")?;
     // Changing the PK triggers ephemeral table creation (KeyMutation safety).
@@ -460,9 +460,9 @@ fn update_fk_parent_key_mutation_ephemeral(tmp_db: TempDatabase) -> anyhow::Resu
 }
 
 /// UPDATE on a child FK table that mutates the PK (key mutation → ephemeral table).
-#[turso_macros::test(init_sql = "CREATE TABLE p (id INTEGER PRIMARY KEY, val TEXT);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE p (id INTEGER PRIMARY KEY, val TEXT);")]
 fn update_fk_child_key_mutation_ephemeral(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE c (id INTEGER PRIMARY KEY, pid INT, FOREIGN KEY(pid) REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)")?;
     // Changing c's PK triggers ephemeral table. c has child FKs → needs stmt journal.
@@ -482,9 +482,9 @@ fn update_fk_child_key_mutation_ephemeral(tmp_db: TempDatabase) -> anyhow::Resul
 /// but the second index's check fails, the first index's mutations must be
 /// rolled back. Without proper preflight checks or a statement journal,
 /// the first index is left inconsistent with the table.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn update_abort_multi_unique_no_orphan_index_entries(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b INT, c INT)")?;
     conn.execute("CREATE UNIQUE INDEX idx_b ON t(b)")?;
     conn.execute("CREATE UNIQUE INDEX idx_c ON t(c)")?;
@@ -522,9 +522,9 @@ fn update_abort_multi_unique_no_orphan_index_entries(tmp_db: TempDatabase) -> an
 /// UPDATE that changes the rowid to conflict with an existing row, with indexes.
 /// The rowid conflict check happens AFTER the per-index loop, so index mutations
 /// from the loop must be rolled back when the rowid check fails.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn update_abort_rowid_conflict_after_index_mutation(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b INT UNIQUE)")?;
     conn.execute("INSERT INTO t VALUES(1, 10)")?;
     conn.execute("INSERT INTO t VALUES(2, 20)")?;
@@ -554,11 +554,11 @@ fn update_abort_rowid_conflict_after_index_mutation(tmp_db: TempDatabase) -> any
 // Regression: UPDATE that changes the rowid of many rows
 // ──────────────────────────────────────────────────────────
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn update_rowid_alias_range_conflict_on_later_row_keeps_no_changes(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(k INTEGER PRIMARY KEY, v)")?;
     conn.execute("INSERT INTO t VALUES (1, 1), (2, 2), (5, 5), (15, 15)")?;
     conn.execute("BEGIN")?;
@@ -573,11 +573,11 @@ fn update_rowid_alias_range_conflict_on_later_row_keeps_no_changes(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn update_plain_rowid_range_conflict_on_later_row_keeps_no_changes(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(v)")?;
     conn.execute("INSERT INTO t(rowid, v) VALUES (1, 1), (2, 2), (5, 5), (15, 15)")?;
     conn.execute("BEGIN")?;
@@ -592,11 +592,11 @@ fn update_plain_rowid_range_conflict_on_later_row_keeps_no_changes(
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn update_rowid_alias_to_text_on_later_row_keeps_no_changes(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(k INTEGER PRIMARY KEY, v)")?;
     conn.execute("INSERT INTO t VALUES (1, 1), (2, 2), (3, 3)")?;
     conn.execute("BEGIN")?;
@@ -616,7 +616,7 @@ fn update_rowid_alias_to_text_on_later_row_keeps_no_changes(
 #[test]
 fn update_making_not_null_generated_column_null_on_later_row_keeps_no_changes() {
     let tmp_db = TempDatabase::new_empty();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, a, b AS (a + 0) NOT NULL)")
         .unwrap();
     conn.execute("INSERT INTO t(id, a) VALUES (1, 1), (2, 2), (3, 3)")
@@ -631,9 +631,9 @@ fn update_making_not_null_generated_column_null_on_later_row_keeps_no_changes() 
     );
 }
 
-#[turso_macros::test(init_sql = "CREATE TABLE t(k INTEGER PRIMARY KEY, v);")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(k INTEGER PRIMARY KEY, v);")]
 fn update_rowid_alias_range_needs_stmt_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert!(needs_stmt_journal(
         &conn,
         "UPDATE t SET k = k + 1 WHERE k BETWEEN 1 AND 5"
@@ -657,9 +657,9 @@ fn update_rowid_alias_range_needs_stmt_journal(tmp_db: TempDatabase) -> anyhow::
 /// Non-partial idx_b is preflighted (checked before mutations), but partial
 /// idx_c is skipped in preflight and only checked in the per-index loop.
 /// If idx_b mutates first and then idx_c's check fails, idx_b is orphaned.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn update_abort_partial_index_not_preflighted(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b INT, c INT)")?;
     // Creation order matters: it determines per-index loop processing order.
     // idx_c (partial) must be created first so idx_b (non-partial) is processed
@@ -713,9 +713,9 @@ fn update_abort_partial_index_not_preflighted(tmp_db: TempDatabase) -> anyhow::R
 /// INSERT OR REPLACE where the REPLACE preflight deletes a conflicting row,
 /// but then a NOT NULL constraint (without default) fires HaltIfNull.
 /// The deleted row must be restored.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_replace_notnull_no_default_preserves_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT UNIQUE, b TEXT NOT NULL)")?;
     conn.execute("INSERT INTO t VALUES(1, 'x', 'ok')")?;
     conn.execute("BEGIN")?;
@@ -757,9 +757,9 @@ fn insert_replace_notnull_no_default_preserves_row(tmp_db: TempDatabase) -> anyh
 /// runtime (LIKE with a multi-char ESCAPE) must use a statement journal:
 /// the conflicting row is deleted before the index key is evaluated, and
 /// the error must roll the delete back.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_throwing_expr_index_may_abort(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(CASE WHEN b=2 THEN 'x' LIKE 'x' ESCAPE 'yy' ELSE b END)")?;
     assert!(needs_stmt_journal(
@@ -771,9 +771,9 @@ fn insert_or_replace_throwing_expr_index_may_abort(tmp_db: TempDatabase) -> anyh
 
 /// Function calls can throw (abs() raises on i64::MIN), matching SQLite's
 /// usesStmtJournal=1 for the same statement.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_function_expr_index_may_abort(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(abs(b))")?;
     assert!(needs_stmt_journal(
@@ -785,9 +785,9 @@ fn insert_or_replace_function_expr_index_may_abort(tmp_db: TempDatabase) -> anyh
 
 /// Pure arithmetic cannot throw; SQLite reports usesStmtJournal=0 here and
 /// so must we — this pins the precision of the can-throw analysis.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_arithmetic_expr_index_no_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(b+1)")?;
     assert!(!needs_stmt_journal(
@@ -798,9 +798,9 @@ fn insert_or_replace_arithmetic_expr_index_no_journal(tmp_db: TempDatabase) -> a
 }
 
 /// A partial index with a throwing WHERE expression needs the journal too.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_throwing_partial_where_may_abort(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(b) WHERE b LIKE 'x' ESCAPE 'y'")?;
     assert!(needs_stmt_journal(
@@ -811,9 +811,9 @@ fn insert_or_replace_throwing_partial_where_may_abort(tmp_db: TempDatabase) -> a
 }
 
 /// A partial index with a simple comparison WHERE does not.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_simple_partial_where_no_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(b) WHERE b > 5")?;
     assert!(!needs_stmt_journal(
@@ -827,9 +827,9 @@ fn insert_or_replace_simple_partial_where_no_journal(tmp_db: TempDatabase) -> an
 /// INSERT OR REPLACE that deletes the conflicting row and then fails
 /// evaluating the expression-index key must restore the row; SQLite keeps
 /// 1|1 and integrity_check stays ok.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_expr_index_error_restores_row(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(CASE WHEN b=2 THEN 'x' LIKE 'x' ESCAPE 'yy' ELSE b END)")?;
     conn.execute("INSERT INTO t VALUES (1, 1)")?;
@@ -848,9 +848,9 @@ fn insert_or_replace_expr_index_error_restores_row(tmp_db: TempDatabase) -> anyh
 /// A throwing function in the statement's own expressions (not an index)
 /// must also force the journal: SQLite emits usesStmtJournal=1 for this
 /// statement because any OP_Function taints mayAbort (sqlite3VdbeAddFunctionCall).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_function_in_values_may_abort(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b INT)")?;
     conn.execute("CREATE INDEX idx ON t(b)")?;
     assert!(needs_stmt_journal(
@@ -869,9 +869,9 @@ fn insert_or_replace_function_in_values_may_abort(tmp_db: TempDatabase) -> anyho
 /// UPDATE inside an upsert), so it must taint may_abort even when the
 /// statement's OR REPLACE clause alone would never abort. A DO NOTHING-only
 /// upsert has no UPDATE arm and cannot abort, so it stays journal-free.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_or_replace_upsert_do_update_may_abort(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u TEXT UNIQUE, a TEXT UNIQUE)")?;
     assert!(needs_stmt_journal(
         &conn,
@@ -887,15 +887,15 @@ fn insert_or_replace_upsert_do_update_may_abort(tmp_db: TempDatabase) -> anyhow:
 
 /// End-to-end regression for issue #6859: `INSERT OR REPLACE ... ON CONFLICT(u)
 /// DO UPDATE` must use ABORT semantics for constraint violations raised by the
-/// DO UPDATE arm, like SQLite does. Turso derived may_abort from the
+/// DO UPDATE arm, like SQLite does. ZefirDB derived may_abort from the
 /// statement's OR REPLACE clause, so no statement savepoint was opened and a
 /// failed DO UPDATE left the secondary index out of sync with the table
 /// (index corruption reported by `PRAGMA integrity_check`).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn upsert_or_replace_do_update_unique_failure_no_index_corruption(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, u TEXT UNIQUE, a TEXT UNIQUE)")?;
     conn.execute("INSERT INTO t VALUES(1,'u1','a1'),(2,'u2','a2')")?;
     conn.execute("BEGIN")?;
@@ -941,11 +941,11 @@ fn upsert_or_replace_do_update_unique_failure_no_index_corruption(
 /// keeps the change, so the differential fuzzer avoids these statements (sql_gen
 /// `KnownGap::UpsertKeepsEarlierRowsAfterErrorInBundledSqlite`). With OR
 /// REPLACE, which the fuzzer found, only the DO UPDATE arm can abort.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn upsert_do_update_undoes_earlier_rows_after_a_type_error(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a INTEGER PRIMARY KEY, b INTEGER) STRICT")?;
     conn.execute("INSERT INTO t VALUES(4, 1)")?;
     for insert in ["INSERT", "INSERT OR REPLACE"] {
@@ -978,9 +978,9 @@ fn upsert_do_update_undoes_earlier_rows_after_a_type_error(
 /// statement that calls `nextval()` — directly, through a column DEFAULT, or
 /// inside a trigger — must require a statement journal, while a single-row
 /// INSERT without triggers still skips it (matching `Insn::Function`).
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn nextval_multi_write_statements_need_stmt_journal(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE SEQUENCE s MAXVALUE 2")?;
     conn.execute("CREATE TABLE t(a)")?;
     conn.execute("CREATE TABLE src(x)")?;
@@ -1025,9 +1025,9 @@ fn nextval_multi_write_statements_need_stmt_journal(tmp_db: TempDatabase) -> any
 /// statement that writes some rows and then fails in `nextval()` must undo all
 /// rows it wrote before the error (while keeping earlier statements in the
 /// same transaction).
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn nextval_exhaustion_rolls_back_statement_changes(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // 1. INSERT ... VALUES
     conn.execute("CREATE TABLE t_vals(a)")?;
@@ -1128,7 +1128,7 @@ fn nextval_exhaustion_rolls_back_statement_changes(tmp_db: TempDatabase) -> anyh
 #[test]
 fn nextval_exhaustion_rolls_back_in_begin_concurrent() -> anyhow::Result<()> {
     let tmp_db = TempDatabase::new_with_mvcc("nextval_begin_concurrent.db");
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a)")?;
     conn.execute("CREATE SEQUENCE s MAXVALUE 2")?;
     conn.execute("CREATE TABLE t_upd(a)")?;
@@ -1177,7 +1177,7 @@ fn nextval_exhaustion_rolls_back_in_begin_concurrent() -> anyhow::Result<()> {
 
 /// Asserts that each statement of `cases` needs a statement journal exactly
 /// when its value is true.
-fn assert_journal_decisions(conn: &Arc<turso_core::Connection>, cases: &[(&str, bool)]) {
+fn assert_journal_decisions(conn: &Arc<zefirdb_core::Connection>, cases: &[(&str, bool)]) {
     for &(sql, expected) in cases {
         assert_eq!(needs_stmt_journal(conn, sql), expected, "{sql}");
     }
@@ -1187,16 +1187,16 @@ fn assert_journal_decisions(conn: &Arc<turso_core::Connection>, cases: &[(&str, 
 /// made the tables and the triggers that `sql` uses.
 fn needs_stmt_journal_after(schema: &str, sql: &str) -> bool {
     let db = TempDatabase::builder().build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(schema).unwrap();
     needs_stmt_journal(&conn, sql)
 }
 
 /// INSERT with RETURNING, UPSERT, conflict clauses and `nextval`. The tests
 /// before cover the other cases of INSERT.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn insert_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t (a, b);
          CREATE TABLE k (x UNIQUE, y);
@@ -1242,9 +1242,9 @@ fn insert_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()> {
 }
 
 /// UPDATE and DELETE with RETURNING, conflict clauses and function calls.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn update_and_delete_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t (a, b);
          CREATE TABLE u (x INTEGER PRIMARY KEY, y TEXT NOT NULL UNIQUE);",
@@ -1308,7 +1308,7 @@ fn foreign_key_journal_decisions() {
 #[test]
 fn materialized_view_journal_decisions() {
     let db = TempDatabase::builder().with_views(true).build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a, b)").unwrap();
     assert!(needs_stmt_journal(
         &conn,
@@ -1329,9 +1329,9 @@ fn materialized_view_journal_decisions() {
 /// The statements that are not INSERT, UPDATE, DELETE or SELECT. A statement
 /// whose program starts a write transaction needs a statement journal. The
 /// others do not.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn other_statement_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t (a, b);
          CREATE INDEX t_a ON t(a);
@@ -1389,9 +1389,9 @@ fn other_statement_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()>
 /// `nextval` and `setval` write the table of a sequence, so a SELECT that
 /// calls them is a write statement, and it needs a statement journal.
 /// `currval` only reads.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn select_journal_decisions(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (a, b); CREATE SEQUENCE s;")?;
     assert_journal_decisions(
         &conn,

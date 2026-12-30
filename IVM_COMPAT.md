@@ -1,11 +1,11 @@
-# Turso Incremental View Maintenance Compatibility
+# ZefirDB Incremental View Maintenance Compatibility
 
-Turso materialized views are an experimental Turso extension. They store the
+ZefirDB materialized views are an experimental ZefirDB extension. They store the
 result of a defining `SELECT` and use Incremental View Maintenance (IVM) to
 update that result in the same transaction as changes to its source tables.
 
 This document describes the SQL and operational surface currently supported by
-IVM. It is narrower than Turso's regular query engine. Unless stated otherwise,
+IVM. It is narrower than ZefirDB's regular query engine. Unless stated otherwise,
 an unsupported definition is rejected by `CREATE MATERIALIZED VIEW`.
 
 See [COMPAT.md](COMPAT.md) for regular SQLite compatibility and the
@@ -65,7 +65,7 @@ even if the regular query engine does.
 | `ORDER BY` | ❌ No | Rejected in the materialized-view definition. Reads from the completed view may use regular `ORDER BY`. |
 | `LIMIT` / `OFFSET` | ❌ No | Rejected in the materialized-view definition. |
 | Window functions | ❌ No | |
-| Recursive CTEs | ❌ No | Turso's regular engine does not currently support these either. |
+| Recursive CTEs | ❌ No | ZefirDB's regular engine does not currently support these either. |
 
 ### Joins
 
@@ -122,7 +122,7 @@ even if the regular query engine does.
 | Tables with virtual generated columns | ❌ No | |
 | Connection-registered custom collations | 🚧 Partial | Not supported on grouping, DISTINCT, MIN/MAX, or set-operation state keys. Other uses are not currently claimed as a compatibility guarantee. |
 | Attached-database sources or targets | ❌ No | Materialized views are limited to the main database. |
-| `WITHOUT ROWID` source tables | ❌ No | Writable `WITHOUT ROWID` behavior is not currently supported by Turso proper, so this is not an additional IVM compatibility gap. |
+| `WITHOUT ROWID` source tables | ❌ No | Writable `WITHOUT ROWID` behavior is not currently supported by ZefirDB proper, so this is not an additional IVM compatibility gap. |
 
 **Which of several equal values a view shows.** Values can compare equal
 without being identical: `'a'` and `'A'` under `NOCASE`, `'x'` and `'x  '`

@@ -15,7 +15,7 @@ struct sqlite3_stmt {
 
 #[cfg_attr(
     all(not(feature = "sqlite3"), not(target_os = "windows")),
-    link(name = "turso_sqlite3")
+    link(name = "zefirdb_sqlite3")
 )]
 #[cfg_attr(
     all(
@@ -30,7 +30,7 @@ struct sqlite3_stmt {
 )]
 #[cfg_attr(
     all(not(feature = "sqlite3"), target_os = "windows"),
-    link(name = "turso_sqlite3", kind = "raw-dylib")
+    link(name = "zefirdb_sqlite3", kind = "raw-dylib")
 )]
 extern "C" {
     fn sqlite3_libversion() -> *const libc::c_char;

@@ -8,25 +8,25 @@ mod expanded_sql;
 mod trigger_body;
 
 use std::sync::Arc;
-use turso_core::ast::{self, CreateTableBody, Privilege, QualifiedName, Stmt};
-use turso_core::dialect::{
+use zefirdb_core::ast::{self, CreateTableBody, Privilege, QualifiedName, Stmt};
+use zefirdb_core::dialect::{
     call_builtin_scalar, format_table_sql, parse_table_sql_ast, reject_postgres_table_sql,
     resolve_builtin_function, table_sql_for_replay, Catalog, ClauseKind, Dependent, DialectFacts,
     DialectTyper, ExistsQuery, Refusal, ResultAliases, ScalarFuncContext, SqliteCatalog,
     Visibility, SQLITE_FACTS,
 };
-use turso_core::schema::{BTreeTable, ForeignKeyTargetProblem, Index, Schema, Trigger};
-use turso_core::security::{policy::RowPolicy, roles::RoleId};
-use turso_core::trigger_body::TriggerBodyBuilder;
-use turso_core::{
-    Connection, Dialect, DialectChecks, Func, LimboError, NamespaceId, OpenOptions, Register,
-    Result, ScalarFunc, Value,
+use zefirdb_core::schema::{BTreeTable, ForeignKeyTargetProblem, Index, Schema, Trigger};
+use zefirdb_core::security::{policy::RowPolicy, roles::RoleId};
+use zefirdb_core::trigger_body::TriggerBodyBuilder;
+use zefirdb_core::{
+    Connection, Dialect, DialectChecks, Func, NamespaceId, OpenOptions, Register, Result,
+    ScalarFunc, Value, ZefirError,
 };
-use turso_parser::parser::Parser;
+use zefirdb_parser::parser::Parser;
 
 pub use expanded_sql::expanded_sql;
 pub use trigger_body::trigger_cmd_to_stmt;
-pub use turso_core::dialect::{SQLITE_VERSION, SQLITE_VERSION_NUMBER};
+pub use zefirdb_core::dialect::{SQLITE_VERSION, SQLITE_VERSION_NUMBER};
 
 /// The SQLite dialect.
 pub struct SqliteDialect;
@@ -56,8 +56,8 @@ impl Dialect for SqliteDialect {
         Ok(())
     }
 
-    fn ident_rules(&self) -> &'static dyn turso_core::schema::ident::IdentRules {
-        turso_core::schema::ident::SqliteIdentRules::get()
+    fn ident_rules(&self) -> &'static dyn zefirdb_core::schema::ident::IdentRules {
+        zefirdb_core::schema::ident::SqliteIdentRules::get()
     }
 
     fn name(&self) -> &'static str {
@@ -95,7 +95,7 @@ impl Dialect for SqliteDialect {
         None
     }
 
-    fn format_error(&self, error: LimboError) -> LimboError {
+    fn format_error(&self, error: ZefirError) -> ZefirError {
         error.into_sqlite_error()
     }
 
@@ -126,28 +126,28 @@ impl Dialect for SqliteDialect {
     fn qualify_calls_in_ddl(
         &self,
         _statement: &str,
-        _calls: &[turso_core::dialect::WrittenCall],
+        _calls: &[zefirdb_core::dialect::WrittenCall],
         _typer: &dyn DialectTyper,
     ) -> Result<String> {
         unreachable!("a dialect without a typer records no calls")
     }
 
     fn format_rewritten_table_sql(&self, stmt: &Stmt) -> Result<String> {
-        turso_core::dialect::format_rewritten_table_sql(self, stmt)
+        zefirdb_core::dialect::format_rewritten_table_sql(self, stmt)
     }
 
     // Every stored table is engine text.
     fn rewrite_stored_table_sql(
         &self,
         _sql: &str,
-        _change: &turso_core::dialect::TableChange<'_>,
-    ) -> Result<turso_core::dialect::StoredRewrite> {
-        Ok(turso_core::dialect::StoredRewrite::ByEngine)
+        _change: &zefirdb_core::dialect::TableChange<'_>,
+    ) -> Result<zefirdb_core::dialect::StoredRewrite> {
+        Ok(zefirdb_core::dialect::StoredRewrite::ByEngine)
     }
 
     fn format_index_sql(
         &self,
-        _index: &turso_core::dialect::CreateIndex<'_>,
+        _index: &zefirdb_core::dialect::CreateIndex<'_>,
         engine_sql: String,
         _idx_name: &ast::Name,
         _tbl_name: &ast::Name,
@@ -156,16 +156,16 @@ impl Dialect for SqliteDialect {
     }
 
     fn parse_index_sql(&self, sql: &str) -> Result<Option<ast::Cmd>> {
-        turso_core::dialect::parse_statement(self, sql)
+        zefirdb_core::dialect::parse_statement(self, sql)
     }
 
     // Every stored index is engine text.
     fn rewrite_stored_index_sql(
         &self,
         _sql: &str,
-        _change: &turso_core::dialect::TableChange<'_>,
-    ) -> Result<turso_core::dialect::StoredRewrite> {
-        Ok(turso_core::dialect::StoredRewrite::ByEngine)
+        _change: &zefirdb_core::dialect::TableChange<'_>,
+    ) -> Result<zefirdb_core::dialect::StoredRewrite> {
+        Ok(zefirdb_core::dialect::StoredRewrite::ByEngine)
     }
 
     fn register_native_extensions(&self, options: OpenOptions) -> OpenOptions {
@@ -195,13 +195,13 @@ impl Dialect for SqliteDialect {
 
     fn stored_expression_bind_failure(
         &self,
-        _cause: &LimboError,
-        malformed: LimboError,
-    ) -> LimboError {
+        _cause: &ZefirError,
+        malformed: ZefirError,
+    ) -> ZefirError {
         malformed
     }
 
-    fn refusal_error(&self, refusal: Refusal<'_>) -> LimboError {
+    fn refusal_error(&self, refusal: Refusal<'_>) -> ZefirError {
         refusal.sqlite_error()
     }
 
@@ -357,8 +357,8 @@ impl DialectChecks for SqliteDialect {
     fn check_drop_of_used_relation(
         &self,
         _connection: &Connection,
-        _namespace: turso_core::NamespaceRef,
-        _dropped: turso_core::dialect::DroppedRelation<'_>,
+        _namespace: zefirdb_core::NamespaceRef,
+        _dropped: zefirdb_core::dialect::DroppedRelation<'_>,
         sequence_uses: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         sequence_uses()
@@ -389,13 +389,13 @@ impl DialectChecks for SqliteDialect {
     fn check_row_count_column(
         &self,
         _clauses: &[&str],
-        _column: &mut dyn FnMut(usize) -> Result<turso_core::dialect::RowCountColumn>,
+        _column: &mut dyn FnMut(usize) -> Result<zefirdb_core::dialect::RowCountColumn>,
     ) -> Result<()> {
         Ok(())
     }
 
     fn check_qualified_name_in_schema_expression(&self, place: &str) -> Result<()> {
-        Err(LimboError::ParseError(format!(
+        Err(ZefirError::ParseError(format!(
             "the \".\" operator prohibited in {place}"
         )))
     }
@@ -444,7 +444,7 @@ impl DialectChecks for SqliteDialect {
     }
 
     fn check_drop_of_foreign_key_column(&self, table: &str, column: &str) -> Result<()> {
-        Err(LimboError::UndefinedColumn(format!(
+        Err(ZefirError::UndefinedColumn(format!(
             "error in table {table} after drop column: unknown column \"{column}\" in foreign key definition"
         )))
     }
@@ -460,7 +460,7 @@ impl DialectChecks for SqliteDialect {
     // `CREATE INDEX i ON t (random())`.
     fn check_schema_expression_is_immutable(
         &self,
-        _kind: turso_core::dialect::SelfReference,
+        _kind: zefirdb_core::dialect::SelfReference,
         _calls_not_immutable: &dyn Fn() -> Result<bool>,
     ) -> Result<()> {
         Ok(())
@@ -472,6 +472,6 @@ impl DialectChecks for SqliteDialect {
         table_name: &str,
         is_strict: bool,
     ) -> Result<()> {
-        turso_core::dialect::sqlite_column_type_check(column, table_name, is_strict)
+        zefirdb_core::dialect::sqlite_column_type_check(column, table_name, is_strict)
     }
 }

@@ -20,31 +20,31 @@
 //!
 //! ## Five categories of assertions
 //!
-//! 1. **Condition assertions** ([`turso_assert!`], [`turso_debug_assert!`])
+//! 1. **Condition assertions** ([`zefirdb_assert!`], [`zefirdb_debug_assert!`])
 //!    Drop-in replacements for `assert!`/`debug_assert!` that also report to Antithesis.
 //!
-//! 2. **Sometimes assertions** ([`turso_assert_sometimes!`],
-//!    [`turso_assert_sometimes_greater_than!`], [`turso_assert_sometimes_less_than!`],
-//!    [`turso_assert_sometimes_greater_than_or_equal!`],
-//!    [`turso_assert_sometimes_less_than_or_equal!`])
+//! 2. **Sometimes assertions** ([`zefirdb_assert_sometimes!`],
+//!    [`zefirdb_assert_sometimes_greater_than!`], [`zefirdb_assert_sometimes_less_than!`],
+//!    [`zefirdb_assert_sometimes_greater_than_or_equal!`],
+//!    [`zefirdb_assert_sometimes_less_than_or_equal!`])
 //!    Observational only — never panic. Tell Antithesis "this condition should be true at
 //!    least once across all test runs." Useful for verifying the fuzzer explores both sides
 //!    of a branch.
 //!
-//! 3. **Boolean guidance** ([`turso_assert_some!`], [`turso_assert_all!`])
+//! 3. **Boolean guidance** ([`zefirdb_assert_some!`], [`zefirdb_assert_all!`])
 //!    Multi-condition assertions that provide better guidance to the Antithesis fuzzer.
 //!    `some` = at least one condition must be true (OR), `all` = every condition must be true (AND).
 //!    Panics on failure (or exit(0) with antithesis feature).
 //!
-//! 4. **Reachability assertions** ([`turso_assert_reachable!`],
-//!    [`turso_assert_unreachable!`], [`turso_soft_unreachable!`])
+//! 4. **Reachability assertions** ([`zefirdb_assert_reachable!`],
+//!    [`zefirdb_assert_unreachable!`], [`zefirdb_soft_unreachable!`])
 //!    Verify whether code paths are or aren't hit during testing.
 //!
-//! 5. **Comparison assertions** ([`turso_assert_eq!`], [`turso_assert_ne!`],
-//!    [`turso_assert_greater_than!`], [`turso_assert_greater_than_or_equal!`],
-//!    [`turso_assert_less_than!`], [`turso_assert_less_than_or_equal!`])
+//! 5. **Comparison assertions** ([`zefirdb_assert_eq!`], [`zefirdb_assert_ne!`],
+//!    [`zefirdb_assert_greater_than!`], [`zefirdb_assert_greater_than_or_equal!`],
+//!    [`zefirdb_assert_less_than!`], [`zefirdb_assert_less_than_or_equal!`])
 //!    Typed comparison assertions that provide richer information to Antithesis than a
-//!    plain `turso_assert!(a > b)`.
+//!    plain `zefirdb_assert!(a > b)`.
 //!
 //! ## Note: fuzzer guidance temporarily disabled
 //!
@@ -61,24 +61,24 @@
 //!
 //! | Macro | Antithesis SDK | Panics? | Notes |
 //! |-------|---------------|---------|-------|
-//! | `turso_assert!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert!` |
-//! | `turso_debug_assert!` | `assert_always_or_unreachable!` | Debug only (exit(0) w/ feature) | Drop-in for `debug_assert!` |
-//! | `turso_assert_sometimes!` | `assert_sometimes!` | Never | Observational only |
-//! | `turso_assert_some!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | OR of named conditions |
-//! | `turso_assert_all!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | AND of named conditions |
-//! | `turso_assert_reachable!` | *(no-op)* | Never | Pending better SQL generation |
-//! | `turso_assert_unreachable!` | `assert_unreachable!` | Yes (exit(0) w/ feature) | Hard unreachable |
-//! | `turso_soft_unreachable!` | `assert_unreachable!` | Never | Soft signal, no-op w/o feature |
-//! | `turso_assert_eq!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert_eq!` |
-//! | `turso_assert_ne!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert_ne!` |
-//! | `turso_assert_greater_than!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left > right` |
-//! | `turso_assert_greater_than_or_equal!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left >= right` |
-//! | `turso_assert_less_than!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left < right` |
-//! | `turso_assert_less_than_or_equal!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left <= right` |
-//! | `turso_assert_sometimes_greater_than!` | `assert_sometimes!` | Never | Observational `left > right` |
-//! | `turso_assert_sometimes_less_than!` | `assert_sometimes!` | Never | Observational `left < right` |
-//! | `turso_assert_sometimes_greater_than_or_equal!` | `assert_sometimes!` | Never | Observational `left >= right` |
-//! | `turso_assert_sometimes_less_than_or_equal!` | `assert_sometimes!` | Never | Observational `left <= right` |
+//! | `zefirdb_assert!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert!` |
+//! | `zefirdb_debug_assert!` | `assert_always_or_unreachable!` | Debug only (exit(0) w/ feature) | Drop-in for `debug_assert!` |
+//! | `zefirdb_assert_sometimes!` | `assert_sometimes!` | Never | Observational only |
+//! | `zefirdb_assert_some!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | OR of named conditions |
+//! | `zefirdb_assert_all!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | AND of named conditions |
+//! | `zefirdb_assert_reachable!` | *(no-op)* | Never | Pending better SQL generation |
+//! | `zefirdb_assert_unreachable!` | `assert_unreachable!` | Yes (exit(0) w/ feature) | Hard unreachable |
+//! | `zefirdb_soft_unreachable!` | `assert_unreachable!` | Never | Soft signal, no-op w/o feature |
+//! | `zefirdb_assert_eq!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert_eq!` |
+//! | `zefirdb_assert_ne!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | Drop-in for `assert_ne!` |
+//! | `zefirdb_assert_greater_than!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left > right` |
+//! | `zefirdb_assert_greater_than_or_equal!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left >= right` |
+//! | `zefirdb_assert_less_than!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left < right` |
+//! | `zefirdb_assert_less_than_or_equal!` | `assert_always_or_unreachable!` | Yes (exit(0) w/ feature) | `left <= right` |
+//! | `zefirdb_assert_sometimes_greater_than!` | `assert_sometimes!` | Never | Observational `left > right` |
+//! | `zefirdb_assert_sometimes_less_than!` | `assert_sometimes!` | Never | Observational `left < right` |
+//! | `zefirdb_assert_sometimes_greater_than_or_equal!` | `assert_sometimes!` | Never | Observational `left >= right` |
+//! | `zefirdb_assert_sometimes_less_than_or_equal!` | `assert_sometimes!` | Never | Observational `left <= right` |
 
 extern crate proc_macro;
 mod atomic_enum;
@@ -109,8 +109,8 @@ use syn::{parse_macro_input, LitStr};
 fn antithesis_env_check() -> proc_macro2::TokenStream {
     quote! {
         {
-            static __TURSO_ANTITHESIS_ENV_CHECK: std::sync::Once = std::sync::Once::new();
-            __TURSO_ANTITHESIS_ENV_CHECK.call_once(|| {
+            static __ZEFIRDB_ANTITHESIS_ENV_CHECK: std::sync::Once = std::sync::Once::new();
+            __ZEFIRDB_ANTITHESIS_ENV_CHECK.call_once(|| {
                 if std::env::var_os("ANTITHESIS_OUTPUT_DIR").is_none() {
                     panic!("Do not use --cfg antithesis unless running on Antithesis.");
                 }
@@ -197,7 +197,7 @@ pub fn codspeed_criterion_benchmark(attr: TokenStream, input: TokenStream) -> To
 }
 
 /// Registers a divan benchmark with distinct stable and nightly names. The function
-/// receives a `turso_benches::Bencher`, which measures 100 calls at once in CodSpeed
+/// receives a `zefirdb_benches::Bencher`, which measures 100 calls at once in CodSpeed
 /// builds.
 #[proc_macro_attribute]
 pub fn divan_bench(attr: TokenStream, input: TokenStream) -> TokenStream {
@@ -284,7 +284,7 @@ fn generate_get_description(
 
 /// Register your extension with 'core' by providing the relevant functions
 ///```ignore
-///use turso_ext::{register_extension, scalar, Value, AggregateDerive, AggFunc};
+///use zefirdb_ext::{register_extension, scalar, Value, AggregateDerive, AggFunc};
 ///
 /// register_extension!{ scalars: { return_one }, aggregates: { SumPlusOne } }
 ///
@@ -322,7 +322,7 @@ pub fn register_extension(input: TokenStream) -> TokenStream {
 /// Declare a scalar function for your extension. This requires the name:
 /// #[scalar(name = "example")] of what you wish to call your function with.
 /// ```ignore
-/// use turso_ext::{scalar, Value};
+/// use zefirdb_ext::{scalar, Value};
 /// #[scalar(name = "double", alias = "twice")] // you can provide an <optional> alias
 /// fn double(args: &[Value]) -> Value {
 ///     let arg = args.get(0).unwrap();
@@ -352,7 +352,7 @@ pub fn scalar(attr: TokenStream, input: TokenStream) -> TokenStream {
 /// the owning connection is dropped. The derived `register_<Struct>` entry point
 /// can be listed directly in the `scalars: { .. }` section of `register_extension!`.
 /// ```ignore
-/// use turso_ext::{register_extension, ScalarDerive, ScalarFunc, Value};
+/// use zefirdb_ext::{register_extension, ScalarDerive, ScalarFunc, Value};
 ///
 /// #[derive(ScalarDerive)]
 /// struct Multiply;
@@ -376,7 +376,7 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
 /// Define an aggregate function for your extension by deriving
 /// AggregateDerive on a struct that implements the AggFunc trait.
 /// ```ignore
-/// use turso_ext::{register_extension, Value, AggregateDerive, AggFunc};
+/// use zefirdb_ext::{register_extension, Value, AggregateDerive, AggFunc};
 ///
 ///#[derive(AggregateDerive)]
 ///struct SumPlusOne;
@@ -527,7 +527,7 @@ pub fn derive_vtab_module(input: TokenStream) -> TokenStream {
 }
 
 /// ```ignore
-/// use turso_ext::{ExtResult as Result, VfsDerive, VfsExtension, VfsFile};
+/// use zefirdb_ext::{ExtResult as Result, VfsDerive, VfsExtension, VfsFile};
 ///
 /// // Your struct must also impl Default
 /// #[derive(VfsDerive, Default)]
@@ -677,11 +677,11 @@ pub fn derive_atomic_enum(input: TokenStream) -> TokenStream {
 ///   `Some(EncryptionOpts)` to the test function (the plain variant passes `None`).
 ///   The function parameter must be `Option<EncryptionOpts>`.
 /// - `path` arg: specifies the name of the database to be created
-/// - `init_sql` arg: specifies the SQL query that will be run by `rusqlite` before initializing the Turso database
+/// - `init_sql` arg: specifies the SQL query that will be run by `rusqlite` before initializing the ZefirDB database
 ///
 /// Example (TempDatabase):
 /// ```no_run,rust
-/// #[turso_macros::test(mvcc, path = "test.db", init_sql = "CREATE TABLE test_rowid (id INTEGER PRIMARY KEY);")]
+/// #[zefirdb_macros::test(mvcc, path = "test.db", init_sql = "CREATE TABLE test_rowid (id INTEGER PRIMARY KEY);")]
 /// fn test_integer_primary_key(tmp_db: TempDatabase) -> anyhow::Result<()> {
 ///     // Code goes here to test
 ///     Ok(())
@@ -690,7 +690,7 @@ pub fn derive_atomic_enum(input: TokenStream) -> TokenStream {
 ///
 /// Example (encryption):
 /// ```no_run,rust
-/// #[turso_macros::test(encryption)]
+/// #[zefirdb_macros::test(encryption)]
 /// fn test_restart() {
 ///     // `encrypted` is injected by the macro: false for the plain variant,
 ///     // true for the _encrypted variant.
@@ -703,20 +703,20 @@ pub fn test(args: TokenStream, input: TokenStream) -> TokenStream {
     test::test_macro_attribute(args, input)
 }
 
-/// Wrap a function body in a stack trace guard and a `turso_stack` tracing span.
+/// Wrap a function body in a stack trace guard and a `zefirdb_stack` tracing span.
 ///
 /// With no arguments, the label is inferred as `module_path!()::function_name`
 /// and the span name is the function name.
 /// A string literal argument overrides the label.
 ///
 /// ```ignore
-/// #[turso_macros::trace_stack]
+/// #[zefirdb_macros::trace_stack]
 /// fn prepare_select_plan(...) { ... }
 ///
-/// #[turso_macros::trace_stack("select:translate")]
+/// #[zefirdb_macros::trace_stack("select:translate")]
 /// fn translate_select(...) { ... }
 ///
-/// #[turso_macros::trace_stack(detail = stmt_kind(&stmt))]
+/// #[zefirdb_macros::trace_stack(detail = stmt_kind(&stmt))]
 /// fn translate_inner(stmt: ast::Stmt, ...) { ... }
 /// ```
 #[proc_macro_attribute]
@@ -735,7 +735,7 @@ pub fn allocation_site(attr: TokenStream, input: TokenStream) -> TokenStream {
     let body = function.block;
     function.block = Box::new(syn::parse_quote!({
         #[cfg(feature = "allocation_metric")]
-        let _turso_allocation_site_guard =
+        let _zefirdb_allocation_site_guard =
             crate::alloc::enter_allocation_site(#site);
         #body
     }));
@@ -752,16 +752,16 @@ pub fn allocation_site(attr: TokenStream, input: TokenStream) -> TokenStream {
 /// are not up to date.
 ///
 /// ```ignore
-/// #[turso_macros::funnel(
+/// #[zefirdb_macros::funnel(
 ///     id = "table-column-read",
 ///     bans = ["Insn::Column { $$$ }"],          // ast-grep patterns
-///     scope = ["core/translate/emitter/**/*.rs"], // globs from the repo root
+///     scope = ["crates/zefirdb-core/translate/emitter/**/*.rs"], // globs from the repo root
 ///     ignores = [],                             // optional globs
 /// )]
 /// fn emit_columns_and_dependencies(...) { ... }
 ///
 /// // An other entry point of the same funnel gives only the `id`.
-/// #[turso_macros::funnel(id = "table-column-read")]
+/// #[zefirdb_macros::funnel(id = "table-column-read")]
 /// fn emit_stored_column(...) { ... }
 /// ```
 #[proc_macro_attribute]
@@ -779,7 +779,7 @@ pub fn funnel(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// compile in a trait `impl`, and `anodized_discard_specs` removes them.
 ///
 /// ```ignore
-/// use turso_macros::spec;
+/// use zefirdb_macros::spec;
 ///
 /// #[spec(requires: self.holds_read_lock())]
 /// fn find_frame(&self, page_id: u64) -> Result<Option<u64>> { ... }
@@ -801,7 +801,7 @@ pub fn spec(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// expression or a statement, so this is a function-like macro.
 ///
 /// ```ignore
-/// turso_macros::funnel_bypass!(
+/// zefirdb_macros::funnel_bypass!(
 ///     id = "table-column-read",
 ///     reason = "reads an ephemeral cursor",
 ///     program.emit_insn(Insn::Column { .. })
@@ -827,7 +827,7 @@ pub fn funnel_bypass(input: TokenStream) -> TokenStream {
 /// The attribute does not support a generic trait or `cfg` on a method.
 ///
 /// ```ignore
-/// #[turso_macros::delegatable(module = crate::io::clock)]
+/// #[zefirdb_macros::delegatable(module = crate::io::clock)]
 /// pub trait Clock {
 ///     fn current_time_monotonic(&self) -> MonotonicInstant;
 ///     fn current_time_wall_clock(&self) -> WallClockInstant;
@@ -859,7 +859,7 @@ pub fn delegatable(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     io: Arc<dyn IO>,
 /// }
 ///
-/// #[turso_macros::delegate(to = *self.io)]
+/// #[zefirdb_macros::delegate(to = *self.io)]
 /// impl Clock for TestIo {}
 /// ```
 #[proc_macro_attribute]
@@ -886,7 +886,7 @@ pub fn __delegate_impl(input: TokenStream) -> TokenStream {
 /// field, use `#[derive(KeepVisibility)]`.
 ///
 /// ```ignore
-/// #[turso_macros::keep_visibility("the C API uses this")]
+/// #[zefirdb_macros::keep_visibility("the C API uses this")]
 /// pub(crate) fn page_count() -> u32 { ... }
 /// ```
 #[proc_macro_attribute]
@@ -895,7 +895,7 @@ pub fn keep_visibility(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Lets a field of a struct or a union have `#[keep_visibility("reason")]`.
-/// The field attribute is the same as `#[turso_macros::keep_visibility]` on an
+/// The field attribute is the same as `#[zefirdb_macros::keep_visibility]` on an
 /// item, but Rust does not allow an attribute macro on a field.
 ///
 /// The derive adds no code. It checks the field attributes, so that a mistake
@@ -903,7 +903,7 @@ pub fn keep_visibility(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// build, so that the code does not keep derives that have no use.
 ///
 /// ```ignore
-/// #[derive(Debug, turso_macros::KeepVisibility)]
+/// #[derive(Debug, zefirdb_macros::KeepVisibility)]
 /// pub struct Header {
 ///     #[keep_visibility("the CLI reads this field")]
 ///     pub page_size: u32,
@@ -955,7 +955,7 @@ fn emit_condition_assert(
     // Without the antithesis cfg, a debug assertion must not evaluate its
     // condition in release builds: `debug_assert!` keeps the expression
     // inside the `if cfg!(debug_assertions)` block, so the compiler can drop
-    // it together with the check. Binding it to `__turso_cond` first would
+    // it together with the check. Binding it to `__zefirdb_cond` first would
     // keep every condition with a fallible or non-trivial callee alive.
     let assert_call = match kind {
         ConditionAssertKind::Assert => quote! { assert!(#cond, #fmt_args); },
@@ -972,10 +972,10 @@ fn emit_condition_assert(
         {
             #[cfg(antithesis)]
             {
-                let __turso_cond = #cond;
+                let __zefirdb_cond = #cond;
                 #env_check
-                antithesis_sdk::assert_always_or_unreachable!(__turso_cond, #prefixed, #details);
-                if !__turso_cond {
+                antithesis_sdk::assert_always_or_unreachable!(__zefirdb_cond, #prefixed, #details);
+                if !__zefirdb_cond {
                     #exit_msg
                     std::process::exit(0);
                 }
@@ -1031,12 +1031,12 @@ fn emit_boolean_guidance(
     let env_check = antithesis_env_check();
     quote! {
         {
-            let __turso_cond = #combined_cond;
+            let __zefirdb_cond = #combined_cond;
             #[cfg(antithesis)]
             {
                 #env_check
-                antithesis_sdk::assert_always_or_unreachable!(__turso_cond, #prefixed, #details);
-                if !__turso_cond {
+                antithesis_sdk::assert_always_or_unreachable!(__zefirdb_cond, #prefixed, #details);
+                if !__zefirdb_cond {
                     eprint!("[antithesis] assertion failed: ");
                     eprintln!(#fmt_args);
                     eprintln!("exiting with code 0 because antithesis already captured this failure");
@@ -1044,7 +1044,7 @@ fn emit_boolean_guidance(
                 }
             }
             #[cfg(not(antithesis))]
-            { assert!(__turso_cond, #fmt_args); }
+            { assert!(__zefirdb_cond, #fmt_args); }
         }
     }
 }
@@ -1068,26 +1068,26 @@ fn emit_always_comparison(
 
     let fallback_assert = match fallback {
         ComparisonFallback::AssertOp => {
-            quote! { assert!(__turso_left #op_tokens __turso_right, #fmt_args); }
+            quote! { assert!(__zefirdb_left #op_tokens __zefirdb_right, #fmt_args); }
         }
         ComparisonFallback::AssertEq => {
-            quote! { assert_eq!(__turso_left, __turso_right, #fmt_args); }
+            quote! { assert_eq!(__zefirdb_left, __zefirdb_right, #fmt_args); }
         }
         ComparisonFallback::AssertNe => {
-            quote! { assert_ne!(__turso_left, __turso_right, #fmt_args); }
+            quote! { assert_ne!(__zefirdb_left, __zefirdb_right, #fmt_args); }
         }
     };
 
     let env_check = antithesis_env_check();
     quote! {
         {
-            let ref __turso_left = #left;
-            let ref __turso_right = #right;
+            let ref __zefirdb_left = #left;
+            let ref __zefirdb_right = #right;
             #[cfg(antithesis)]
             {
                 #env_check
-                antithesis_sdk::assert_always_or_unreachable!(__turso_left #op_tokens __turso_right, #prefixed, #details);
-                if !(__turso_left #op_tokens __turso_right) {
+                antithesis_sdk::assert_always_or_unreachable!(__zefirdb_left #op_tokens __zefirdb_right, #prefixed, #details);
+                if !(__zefirdb_left #op_tokens __zefirdb_right) {
                     eprint!("[antithesis] assertion failed: ");
                     eprintln!(#fmt_args);
                     eprintln!("exiting with code 0 because antithesis already captured this failure");
@@ -1119,16 +1119,16 @@ fn emit_sometimes_comparison(
     let env_check = antithesis_env_check();
     quote! {
         {
-            let ref __turso_left = #left;
-            let ref __turso_right = #right;
+            let ref __zefirdb_left = #left;
+            let ref __zefirdb_right = #right;
             #[cfg(antithesis)]
             {
                 #env_check
-                antithesis_sdk::assert_sometimes!(__turso_left #op_tokens __turso_right, #prefixed, #details);
+                antithesis_sdk::assert_sometimes!(__zefirdb_left #op_tokens __zefirdb_right, #prefixed, #details);
             }
             #[cfg(not(antithesis))]
             {
-                let _ = (__turso_left, __turso_right);
+                let _ = (__zefirdb_left, __zefirdb_right);
                 #debug_check
             }
         }
@@ -1161,22 +1161,22 @@ fn emit_sometimes_comparison(
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert!(condition);
-/// turso_assert!(condition, "message");
-/// turso_assert!(condition, "message", { "key": value });
+/// zefirdb_assert!(condition);
+/// zefirdb_assert!(condition, "message");
+/// zefirdb_assert!(condition, "message", { "key": value });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
 /// // Simple condition (auto-generates message from expression)
-/// turso_assert_less_than_or_equal!(value, PageSize::MAX as usize);
+/// zefirdb_assert_less_than_or_equal!(value, PageSize::MAX as usize);
 ///
 /// // With explicit message
-/// turso_assert_greater_than!(page_idx, 0, "page index must be positive");
+/// zefirdb_assert_greater_than!(page_idx, 0, "page index must be positive");
 ///
 /// // With structured details for Antithesis
-/// turso_assert_greater_than_or_equal!(
+/// zefirdb_assert_greater_than_or_equal!(
 ///     available_space, required_space,
 ///     "not enough space on page",
 ///     { "available": available_space, "required": required_space }
@@ -1185,11 +1185,11 @@ fn emit_sometimes_comparison(
 ///
 /// # When to use
 ///
-/// Use `turso_assert!` anywhere you would use `assert!`. It is the default choice for
-/// invariants that must always hold. Prefer [`turso_debug_assert!`] for expensive checks
+/// Use `zefirdb_assert!` anywhere you would use `assert!`. It is the default choice for
+/// invariants that must always hold. Prefer [`zefirdb_debug_assert!`] for expensive checks
 /// that should only run in debug builds.
 #[proc_macro]
-pub fn turso_assert(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ConditionAssertInput);
     emit_condition_assert(&file_path, input, ConditionAssertKind::Assert).into()
@@ -1212,7 +1212,7 @@ pub fn turso_assert(input: TokenStream) -> TokenStream {
 ///
 /// # Parameters
 ///
-/// Same as [`turso_assert!`]:
+/// Same as [`zefirdb_assert!`]:
 /// - `condition` — boolean expression to check.
 /// - `"message"` *(optional)* — human-readable description.
 /// - `{ "key": value, ... }` *(optional)* — structured details for Antithesis.
@@ -1220,24 +1220,24 @@ pub fn turso_assert(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_debug_assert!(condition);
-/// turso_debug_assert!(condition, "message");
-/// turso_debug_assert!(condition, "message", { "key": value });
+/// zefirdb_debug_assert!(condition);
+/// zefirdb_debug_assert!(condition, "message");
+/// zefirdb_debug_assert!(condition, "message", { "key": value });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
-/// turso_debug_assert!(value <= PageSize::MAX as usize);
-/// turso_debug_assert!(matches!(self.page_type(), Ok(PageType::TableInterior)));
+/// zefirdb_debug_assert!(value <= PageSize::MAX as usize);
+/// zefirdb_debug_assert!(matches!(self.page_type(), Ok(PageType::TableInterior)));
 /// ```
 ///
 /// # When to use
 ///
-/// Use `turso_debug_assert!` for invariant checks that are too expensive for release
+/// Use `zefirdb_debug_assert!` for invariant checks that are too expensive for release
 /// builds (e.g., scanning a list to verify sorted order).
 #[proc_macro]
-pub fn turso_debug_assert(input: TokenStream) -> TokenStream {
+pub fn zefirdb_debug_assert(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ConditionAssertInput);
     emit_condition_assert(&file_path, input, ConditionAssertKind::DebugAssert).into()
@@ -1267,18 +1267,18 @@ pub fn turso_debug_assert(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_sometimes!(condition);
-/// turso_assert_sometimes!(condition, "message");
-/// turso_assert_sometimes!(condition, "message", { "key": value });
+/// zefirdb_assert_sometimes!(condition);
+/// zefirdb_assert_sometimes!(condition, "message");
+/// zefirdb_assert_sometimes!(condition, "message", { "key": value });
 /// ```
 ///
 /// # When to use
 ///
-/// Use `turso_assert_sometimes!` to verify the fuzzer explores both branches of a
+/// Use `zefirdb_assert_sometimes!` to verify the fuzzer explores both branches of a
 /// condition. For example, if a cache can be either hit or miss, place a
-/// `turso_assert_sometimes!` on each branch to ensure Antithesis tests both paths.
+/// `zefirdb_assert_sometimes!` on each branch to ensure Antithesis tests both paths.
 #[proc_macro]
-pub fn turso_assert_sometimes(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_sometimes(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ConditionAssertInput);
     let cond = &input.condition;
@@ -1293,15 +1293,15 @@ pub fn turso_assert_sometimes(input: TokenStream) -> TokenStream {
     let env_check = antithesis_env_check();
     quote! {
         {
-            let __turso_cond = #cond;
+            let __zefirdb_cond = #cond;
             #[cfg(antithesis)]
             {
                 #env_check
-                antithesis_sdk::assert_sometimes!(__turso_cond, #prefixed, #details);
+                antithesis_sdk::assert_sometimes!(__zefirdb_cond, #prefixed, #details);
             }
             #[cfg(not(antithesis))]
             {
-                let _ = __turso_cond;
+                let _ = __zefirdb_cond;
                 #debug_check
             }
         }
@@ -1329,12 +1329,12 @@ pub fn turso_assert_sometimes(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_some!(
+/// zefirdb_assert_some!(
 ///     {is_leaf: page.is_leaf(), is_interior: page.is_interior()},
 ///     "page must be either leaf or interior"
 /// );
 ///
-/// turso_assert_some!(
+/// zefirdb_assert_some!(
 ///     {has_data: !row.is_empty(), has_rowid: row.rowid().is_some()},
 ///     "row must have data or a rowid",
 ///     { "table": table_name }
@@ -1345,7 +1345,7 @@ pub fn turso_assert_sometimes(input: TokenStream) -> TokenStream {
 ///
 /// Use whenever a condition has a logical OR.
 #[proc_macro]
-pub fn turso_assert_some(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_some(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as BooleanGuidanceInput);
     emit_boolean_guidance(&file_path, input, BooleanCombinator::Some).into()
@@ -1370,13 +1370,13 @@ pub fn turso_assert_some(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_all!(
+/// zefirdb_assert_all!(
 ///     {valid_size: page_size > 0, within_bounds: offset < page_size},
 ///     "page header fields must all be valid"
 /// );
 ///
 /// // With structured details
-/// turso_assert_all!(
+/// zefirdb_assert_all!(
 ///     {has_header: header.is_some(), correct_magic: magic == EXPECTED_MAGIC},
 ///     "database file must be well-formed",
 ///     { "magic": magic }
@@ -1387,7 +1387,7 @@ pub fn turso_assert_some(input: TokenStream) -> TokenStream {
 ///
 /// Use whenever a condition has a logical AND.
 #[proc_macro]
-pub fn turso_assert_all(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_all(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as BooleanGuidanceInput);
     emit_boolean_guidance(&file_path, input, BooleanCombinator::All).into()
@@ -1404,22 +1404,22 @@ pub fn turso_assert_all(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_reachable!("opcode: Init");
-/// turso_assert_reachable!("checkpoint", { "frames": frame_count });
+/// zefirdb_assert_reachable!("opcode: Init");
+/// zefirdb_assert_reachable!("checkpoint", { "frames": frame_count });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
-/// turso_assert_reachable!("opcode: Add");
-/// turso_assert_reachable!("checkpoint");
+/// zefirdb_assert_reachable!("opcode: Add");
+/// zefirdb_assert_reachable!("checkpoint");
 /// ```
 ///
 /// # When to use
 ///
 /// Place at code paths that should be exercised by the fuzzer.
 #[proc_macro]
-pub fn turso_assert_reachable(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_reachable(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as MessageAssertInput);
     let prefixed = prefix_message(&file_path, &input.message);
@@ -1463,17 +1463,17 @@ pub fn turso_assert_reachable(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_unreachable!("message");
-/// turso_assert_unreachable!("message", { "key": value });
+/// zefirdb_assert_unreachable!("message");
+/// zefirdb_assert_unreachable!("message", { "key": value });
 /// ```
 ///
 /// # When to use
 ///
 /// Use for code paths that represent logic errors — places that should genuinely never
 /// execute. For paths that are unexpected but not impossible (e.g., fallback branches
-/// that indicate a likely bug but shouldn't panic), prefer [`turso_soft_unreachable!`] instead.
+/// that indicate a likely bug but shouldn't panic), prefer [`zefirdb_soft_unreachable!`] instead.
 #[proc_macro]
-pub fn turso_assert_unreachable(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_unreachable(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as MessageAssertInput);
     let msg = &input.message;
@@ -1508,7 +1508,7 @@ pub fn turso_assert_unreachable(input: TokenStream) -> TokenStream {
 /// - **Without `antithesis` feature**: complete no-op — no evaluation, no side effects.
 /// - **With `antithesis` feature**: reports to Antithesis, then execution continues normally.
 ///
-/// This is the key difference from [`turso_assert_unreachable!`]: soft_unreachable only
+/// This is the key difference from [`zefirdb_assert_unreachable!`]: soft_unreachable only
 /// *reports* to Antithesis, while the hard version terminates the process.
 ///
 /// # Parameters
@@ -1519,16 +1519,16 @@ pub fn turso_assert_unreachable(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_soft_unreachable!("message");
-/// turso_soft_unreachable!("message", { "key": value });
+/// zefirdb_soft_unreachable!("message");
+/// zefirdb_soft_unreachable!("message", { "key": value });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
 /// // In the pager, marking unexpected-but-recoverable states
-/// turso_soft_unreachable!("wal_state() called on database without WAL");
-/// turso_soft_unreachable!(
+/// zefirdb_soft_unreachable!("wal_state() called on database without WAL");
+/// zefirdb_soft_unreachable!(
 ///     "Cannot set ptrmap entry for header/ptrmap page or invalid page",
 ///     { "page": db_page_no_to_update }
 /// );
@@ -1541,7 +1541,7 @@ pub fn turso_assert_unreachable(input: TokenStream) -> TokenStream {
 /// handling paths and fallback branches that indicate a likely bug but should degrade
 /// gracefully in production.
 #[proc_macro]
-pub fn turso_soft_unreachable(input: TokenStream) -> TokenStream {
+pub fn zefirdb_soft_unreachable(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as MessageAssertInput);
     let prefixed = prefix_message(&file_path, &input.message);
@@ -1566,7 +1566,7 @@ pub fn turso_soft_unreachable(input: TokenStream) -> TokenStream {
 }
 
 /// Asserts that `left > right`, providing richer comparison information to Antithesis
-/// than a plain `turso_assert!(a > b)`.
+/// than a plain `zefirdb_assert!(a > b)`.
 ///
 /// # Behavior
 ///
@@ -1584,29 +1584,29 @@ pub fn turso_soft_unreachable(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_greater_than!(left, right);
-/// turso_assert_greater_than!(left, right, "message");
-/// turso_assert_greater_than!(left, right, "message", { "key": value });
+/// zefirdb_assert_greater_than!(left, right);
+/// zefirdb_assert_greater_than!(left, right, "message");
+/// zefirdb_assert_greater_than!(left, right, "message", { "key": value });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
-/// turso_assert_greater_than!(page_idx, 0);
-/// turso_assert_greater_than!(
+/// zefirdb_assert_greater_than!(page_idx, 0);
+/// zefirdb_assert_greater_than!(
 ///     root_page_num, 0,
 ///     "Largest root page number cannot be 0"
 /// );
 /// ```
 #[proc_macro]
-pub fn turso_assert_greater_than(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_greater_than(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, ">", ComparisonFallback::AssertOp).into()
 }
 
 /// Asserts that `left >= right`, providing richer comparison information to Antithesis
-/// than a plain `turso_assert!(a >= b)`.
+/// than a plain `zefirdb_assert!(a >= b)`.
 ///
 /// Maps to `antithesis_sdk::assert_always_or_unreachable!` with `left >= right`.
 ///
@@ -1625,19 +1625,19 @@ pub fn turso_assert_greater_than(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_greater_than_or_equal!(left, right);
-/// turso_assert_greater_than_or_equal!(left, right, "message");
-/// turso_assert_greater_than_or_equal!(left, right, "message", { "key": value });
+/// zefirdb_assert_greater_than_or_equal!(left, right);
+/// zefirdb_assert_greater_than_or_equal!(left, right, "message");
+/// zefirdb_assert_greater_than_or_equal!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_greater_than_or_equal(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_greater_than_or_equal(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, ">=", ComparisonFallback::AssertOp).into()
 }
 
 /// Asserts that `left < right`, providing richer comparison information to Antithesis
-/// than a plain `turso_assert!(a < b)`.
+/// than a plain `zefirdb_assert!(a < b)`.
 ///
 /// # Behavior
 ///
@@ -1654,19 +1654,19 @@ pub fn turso_assert_greater_than_or_equal(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_less_than!(left, right);
-/// turso_assert_less_than!(left, right, "message");
-/// turso_assert_less_than!(left, right, "message", { "key": value });
+/// zefirdb_assert_less_than!(left, right);
+/// zefirdb_assert_less_than!(left, right, "message");
+/// zefirdb_assert_less_than!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_less_than(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_less_than(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, "<", ComparisonFallback::AssertOp).into()
 }
 
 /// Asserts that `left <= right`, providing richer comparison information to Antithesis
-/// than a plain `turso_assert!(a <= b)`.
+/// than a plain `zefirdb_assert!(a <= b)`.
 ///
 /// # Behavior
 ///
@@ -1683,12 +1683,12 @@ pub fn turso_assert_less_than(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_less_than_or_equal!(left, right);
-/// turso_assert_less_than_or_equal!(left, right, "message");
-/// turso_assert_less_than_or_equal!(left, right, "message", { "key": value });
+/// zefirdb_assert_less_than_or_equal!(left, right);
+/// zefirdb_assert_less_than_or_equal!(left, right, "message");
+/// zefirdb_assert_less_than_or_equal!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_less_than_or_equal(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_less_than_or_equal(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, "<=", ComparisonFallback::AssertOp).into()
@@ -1712,19 +1712,19 @@ pub fn turso_assert_less_than_or_equal(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_eq!(left, right);
-/// turso_assert_eq!(left, right, "message");
-/// turso_assert_eq!(left, right, "message", { "key": value });
+/// zefirdb_assert_eq!(left, right);
+/// zefirdb_assert_eq!(left, right, "message");
+/// zefirdb_assert_eq!(left, right, "message", { "key": value });
 /// ```
 ///
 /// # Examples
 ///
 /// ```ignore
-/// turso_assert_eq!(QueryMode::new(&cmd), mode);
-/// turso_assert_eq!(joined_tables.len(), 1, "expected only one joined table");
+/// zefirdb_assert_eq!(QueryMode::new(&cmd), mode);
+/// zefirdb_assert_eq!(joined_tables.len(), 1, "expected only one joined table");
 /// ```
 #[proc_macro]
-pub fn turso_assert_eq(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_eq(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, "==", ComparisonFallback::AssertEq).into()
@@ -1748,12 +1748,12 @@ pub fn turso_assert_eq(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_ne!(left, right);
-/// turso_assert_ne!(left, right, "message");
-/// turso_assert_ne!(left, right, "message", { "key": value });
+/// zefirdb_assert_ne!(left, right);
+/// zefirdb_assert_ne!(left, right, "message");
+/// zefirdb_assert_ne!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_ne(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_ne(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_always_comparison(&file_path, input, "!=", ComparisonFallback::AssertNe).into()
@@ -1776,9 +1776,9 @@ pub fn turso_assert_ne(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_sometimes_greater_than!(left, right);
-/// turso_assert_sometimes_greater_than!(left, right, "message");
-/// turso_assert_sometimes_greater_than!(left, right, "message", { "key": value });
+/// zefirdb_assert_sometimes_greater_than!(left, right);
+/// zefirdb_assert_sometimes_greater_than!(left, right, "message");
+/// zefirdb_assert_sometimes_greater_than!(left, right, "message", { "key": value });
 /// ```
 ///
 /// # When to use
@@ -1786,7 +1786,7 @@ pub fn turso_assert_ne(input: TokenStream) -> TokenStream {
 /// Use to verify the fuzzer explores states where one value exceeds another. For example,
 /// ensuring the WAL sometimes grows beyond a certain threshold.
 #[proc_macro]
-pub fn turso_assert_sometimes_greater_than(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_sometimes_greater_than(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_sometimes_comparison(&file_path, input, ">").into()
@@ -1809,12 +1809,12 @@ pub fn turso_assert_sometimes_greater_than(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_sometimes_less_than!(left, right);
-/// turso_assert_sometimes_less_than!(left, right, "message");
-/// turso_assert_sometimes_less_than!(left, right, "message", { "key": value });
+/// zefirdb_assert_sometimes_less_than!(left, right);
+/// zefirdb_assert_sometimes_less_than!(left, right, "message");
+/// zefirdb_assert_sometimes_less_than!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_sometimes_less_than(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_sometimes_less_than(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_sometimes_comparison(&file_path, input, "<").into()
@@ -1837,12 +1837,12 @@ pub fn turso_assert_sometimes_less_than(input: TokenStream) -> TokenStream {
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_sometimes_greater_than_or_equal!(left, right);
-/// turso_assert_sometimes_greater_than_or_equal!(left, right, "message");
-/// turso_assert_sometimes_greater_than_or_equal!(left, right, "message", { "key": value });
+/// zefirdb_assert_sometimes_greater_than_or_equal!(left, right);
+/// zefirdb_assert_sometimes_greater_than_or_equal!(left, right, "message");
+/// zefirdb_assert_sometimes_greater_than_or_equal!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_sometimes_greater_than_or_equal(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_sometimes_greater_than_or_equal(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_sometimes_comparison(&file_path, input, ">=").into()
@@ -1865,12 +1865,12 @@ pub fn turso_assert_sometimes_greater_than_or_equal(input: TokenStream) -> Token
 /// # Usage
 ///
 /// ```ignore
-/// turso_assert_sometimes_less_than_or_equal!(left, right);
-/// turso_assert_sometimes_less_than_or_equal!(left, right, "message");
-/// turso_assert_sometimes_less_than_or_equal!(left, right, "message", { "key": value });
+/// zefirdb_assert_sometimes_less_than_or_equal!(left, right);
+/// zefirdb_assert_sometimes_less_than_or_equal!(left, right, "message");
+/// zefirdb_assert_sometimes_less_than_or_equal!(left, right, "message", { "key": value });
 /// ```
 #[proc_macro]
-pub fn turso_assert_sometimes_less_than_or_equal(input: TokenStream) -> TokenStream {
+pub fn zefirdb_assert_sometimes_less_than_or_equal(input: TokenStream) -> TokenStream {
     let file_path = get_caller_file(&input);
     let input = parse_macro_input!(input as ComparisonAssertInput);
     emit_sometimes_comparison(&file_path, input, "<=").into()

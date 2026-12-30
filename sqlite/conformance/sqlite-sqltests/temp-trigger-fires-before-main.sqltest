@@ -4,7 +4,7 @@
 # creation order; the table's own triggers fire newest-first. SQLite builds
 # its trigger list by walking the temp schema's trigger hash (newest first)
 # and prepending each hit onto the table's own list, which is itself built by
-# prepending at CREATE TRIGGER time. Turso appended temp triggers after the
+# prepending at CREATE TRIGGER time. ZefirDB appended temp triggers after the
 # main ones, so when one trigger's changes feed another the final table
 # differed.
 

@@ -275,7 +275,7 @@ expect {
 }
 
 # Invalid arguments. SQLite raises "argument of ntile must be a
-# positive integer" at execution; turso wraps it as a parse error.
+# positive integer" at execution; zefirdb wraps it as a parse error.
 @setup vals3
 test ntile-zero {
     SELECT ntile(0) OVER (ORDER BY x) FROM t3;

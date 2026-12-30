@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Mobibench evaluation: SQLite vs Turso
+# Mobibench evaluation: SQLite vs ZefirDB
 #
 # Measures Insert/Update/Delete throughput (TPS) for both systems
 # under WAL journal mode + FULL synchronous — the recommended
@@ -12,12 +12,12 @@ set -euo pipefail
 
 MOBIBENCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 SQLITE_BIN="$MOBIBENCH_DIR/Mobibench/shell/mobibench-sqlite3"
-TURSO_BIN="$MOBIBENCH_DIR/Mobibench/shell/mobibench-turso"
+ZEFIRDB_BIN="$MOBIBENCH_DIR/Mobibench/shell/mobibench-zefirdb"
 DATA_DIR="$MOBIBENCH_DIR/mobibench-data"
 RESULTS="$MOBIBENCH_DIR/plot/results.csv"
 RUNS=${RUNS:-5}
 
-for bin in "$SQLITE_BIN" "$TURSO_BIN"; do
+for bin in "$SQLITE_BIN" "$ZEFIRDB_BIN"; do
     if [ ! -x "$bin" ]; then
         echo "ERROR: $bin not found. Build it first (see README.md)."
         exit 1
@@ -48,13 +48,13 @@ for dmode in 0 1 2; do
         2) label="Delete" ;;
     esac
 
-    for system in sqlite turso; do
+    for system in sqlite zefirdb; do
         if [ "$system" = "sqlite" ]; then
             bin="$SQLITE_BIN"
             sys_label="SQLite"
         else
-            bin="$TURSO_BIN"
-            sys_label="Turso"
+            bin="$ZEFIRDB_BIN"
+            sys_label="ZefirDB"
         fi
 
         for run in $(seq 1 "$RUNS"); do

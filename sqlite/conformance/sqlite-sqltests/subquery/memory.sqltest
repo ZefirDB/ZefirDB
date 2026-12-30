@@ -625,7 +625,7 @@ expect error {
 }
 
 # Correlated outer rowid aliases in GROUP BY are invalid.
-# SQLite reports the original alias token; Turso canonicalizes to rowid.
+# SQLite reports the original alias token; ZefirDB canonicalizes to rowid.
 @cross-check-integrity
 test subquery-correlated-outer-ref-in-group-by-rowid-alias-oid {
     create table t1(b, c);

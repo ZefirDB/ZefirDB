@@ -1,11 +1,11 @@
-# Simulator coverage of Turso
+# Simulator coverage of ZefirDB
 
-This document describes how much of the Turso capabilities
+This document describes how much of the ZefirDB capabilities
 simulator covers and tests.
 
 ## Table of contents
 
-- [Simulator coverage of Turso](#simulator-coverage-of-turso)
+- [Simulator coverage of ZefirDB](#simulator-coverage-of-zefirdb)
   - [Table of contents](#table-of-contents)
   - [SQLite query language](#sqlite-query-language)
     - [Statements](#statements)
@@ -396,11 +396,11 @@ Therefore, all rollback-type modes (delete, truncate, persist, memory) are marke
 
 ## Extensions
 
-**We currently do not support testing any Turso extensions.**
+**We currently do not support testing any ZefirDB extensions.**
 
 ### UUID
 
-UUID's in Turso are `blobs` by default.
+UUID's in ZefirDB are `blobs` by default.
 
 | Function              | Status | Comment |
 | --------------------- | ------ | ------- |

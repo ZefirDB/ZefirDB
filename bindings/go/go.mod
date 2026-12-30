@@ -1,4 +1,4 @@
-module turso.tech/database/tursogo
+module github.com/ZefirDB/ZefirDB/bindings/go
 
 go 1.24.0
 
@@ -7,7 +7,6 @@ toolchain go1.24.10
 require (
 	github.com/ebitengine/purego v0.9.1
 	github.com/stretchr/testify v1.11.1
-	github.com/tursodatabase/turso-go-platform-libs v0.0.0-20251210190052-57d6c2f7db38
 )
 
 require (

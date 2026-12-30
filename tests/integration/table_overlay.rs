@@ -2,15 +2,15 @@
 //! statements of the user read the overlay where they name the table, and
 //! the statements of the engine read and write the stored table.
 
-use turso_core::native_ext::*;
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::Arc;
-use turso_core::types::IOResultOr;
-use turso_core::{
-    ConnectOpts, Connection, Database, IOResult, LimboError, MemoryIO, OpenOptions, Result,
-    Statement, Value,
+use zefirdb_core::native_ext::*;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::types::IOResultOr;
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, IOResult, MemoryIO, OpenOptions, Result, Statement, Value,
+    ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn a_user_statement_reads_the_overlay_and_the_engine_reads_the_stored_table() {
@@ -226,7 +226,7 @@ impl VirtualTable for NotesOverlay {
         &self,
         constraints: &[ConstraintInfo],
         _order_by: &[OrderByInfo],
-    ) -> std::result::Result<IndexInfo, turso_ext::ResultCode> {
+    ) -> std::result::Result<IndexInfo, zefirdb_ext::ResultCode> {
         Ok(IndexInfo {
             constraint_usages: vec![
                 ConstraintUsage {
@@ -264,7 +264,7 @@ impl VirtualTableCursor for NotesCursor {
             self.statement = Some(self.conn.prepare_internal("SELECT id, body FROM notes")?);
         }
         let rows = &mut self.rows;
-        turso_core::return_if_io!(self
+        zefirdb_core::return_if_io!(self
             .statement
             .as_mut()
             .expect("the statement is prepared")
@@ -283,7 +283,7 @@ impl VirtualTableCursor for NotesCursor {
 
     fn column(&mut self, column: usize) -> IOResultOr<Value> {
         let Some((id, body, builtin)) = self.rows.get(self.position) else {
-            return Err(LimboError::InternalError("the cursor has no row".into()).into());
+            return Err(ZefirError::InternalError("the cursor has no row".into()).into());
         };
         Ok(IOResult::Done(match column {
             0 => id.clone(),

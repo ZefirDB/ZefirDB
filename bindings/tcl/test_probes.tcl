@@ -1,4 +1,4 @@
-# Probe tests for the native Turso TCL extension (bindings/tcl/turso_tcl.c).
+# Probe tests for the native ZefirDB TCL extension (bindings/tcl/zefirdb_tcl.c).
 #
 # Validates the capabilities that the subprocess shim cannot provide:
 #   1. Real engine error codes via [db errorcode].
@@ -44,14 +44,14 @@ proc assert_ne {label not_want got} {
 # ---------------------------------------------------------------------------
 
 set here [file dirname [file normalize [info script]]]
-set lib  [file join $here libturso_tcl.so]
+set lib  [file join $here libzefirdb_tcl.so]
 
 if {![file exists $lib]} {
     puts "ERROR: $lib not found — run 'make docker-build' first"
     exit 1
 }
 
-if {[catch {load $lib Tursotcl} err]} {
+if {[catch {load $lib Zefirdbtcl} err]} {
     puts "ERROR: failed to load $lib: $err"
     exit 1
 }
@@ -115,7 +115,7 @@ assert_eq "multi-statement db eval keeps rows from every statement" \
 # ---------------------------------------------------------------------------
 # Probe 5: ATTACH and DETACH.
 # The engine refuses ATTACH unless the database was opened with the attach
-# option, which the tursodb CLI spells --experimental-attach. The module turns
+# option, which the zefirdb CLI spells --experimental-attach. The module turns
 # that option on for every database it opens, so the upstream attach*.test
 # files get a working ATTACH instead of an immediate "experimental feature"
 # error.

@@ -10,7 +10,7 @@ fn main() {
     // comment there.
     cc::Build::new()
         .file("src/varargs.c")
-        .compile("turso_sqlite3_varargs");
+        .compile("zefirdb_sqlite3_varargs");
     let profile_dir = target_profile_dir();
     println!("cargo:rustc-link-search=native={}", profile_dir.display());
 

@@ -349,7 +349,7 @@ impl fmt::Display for SelectStatement {
 
 /// Generate a SELECT statement that returns exactly one column.
 /// Used for IN subqueries. SQL supports row-value IN like (a,b) IN (SELECT x,y ...)
-/// but Turso doesn't yet, so we generate single-column subqueries for now.
+/// but ZefirDB doesn't yet, so we generate single-column subqueries for now.
 pub(crate) fn select_single_column_for_table(
     table: &TableRef,
     schema: &Schema,

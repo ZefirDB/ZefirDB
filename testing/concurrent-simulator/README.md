@@ -1,6 +1,6 @@
-# Turso Whopper - Concurrent Simulator
+# ZefirDB Whopper - Concurrent Simulator
 
-Deterministic concurrent simulator for Turso.
+Deterministic concurrent simulator for ZefirDB.
 
 ## Swarm testing
 
@@ -37,7 +37,7 @@ swarm: workloads off SimpleInsert CreateIndex CreateSequence NextVal SetVal ...
 To repeat a run, use the same seed and the same flags:
 
 ```bash
-SEED=14 cargo run --release -p turso_whopper -- --mode fast --swarm
+SEED=14 cargo run --release -p zefirdb_whopper -- --mode fast --swarm
 ```
 
 CI runs in-process swarm profiles for WAL and MVCC on stable and nightly Rust.
@@ -69,18 +69,18 @@ The multiprocess driver does not open recovery copies or disable shared FTS cach
 Build Whopper and select a profile:
 
 ```bash
-cargo build -p turso_whopper
-SEED=8940 target/debug/turso_whopper --mode fts-merge --max-steps 100000
-SEED=8940 target/debug/turso_whopper --mode fts-snapshots --max-steps 100000
-SEED=8940 target/debug/turso_whopper --mode fts-recovery --max-steps 100000
+cargo build -p zefirdb_whopper
+SEED=8940 target/debug/zefirdb_whopper --mode fts-merge --max-steps 100000
+SEED=8940 target/debug/zefirdb_whopper --mode fts-snapshots --max-steps 100000
+SEED=8940 target/debug/zefirdb_whopper --mode fts-recovery --max-steps 100000
 ```
 
 Run the same profiles in MVCC:
 
 ```bash
-SEED=8940 target/debug/turso_whopper --mode fts-merge --enable-mvcc --max-steps 100000
-SEED=8940 target/debug/turso_whopper --mode fts-snapshots --enable-mvcc --max-steps 100000
-SEED=8940 target/debug/turso_whopper --mode fts-recovery --enable-mvcc --max-steps 100000
+SEED=8940 target/debug/zefirdb_whopper --mode fts-merge --enable-mvcc --max-steps 100000
+SEED=8940 target/debug/zefirdb_whopper --mode fts-snapshots --enable-mvcc --max-steps 100000
+SEED=8940 target/debug/zefirdb_whopper --mode fts-recovery --enable-mvcc --max-steps 100000
 ```
 
 An index merge combines smaller index parts.
@@ -163,8 +163,8 @@ cd /tmp/elle-cli && lein uberjar
 Get the seed from CI logs and run the sim:
 
 ```shell
-cargo build -p turso_whopper
-SEED=14201626211019268779 ./target/debug/turso_whopper \
+cargo build -p zefirdb_whopper
+SEED=14201626211019268779 ./target/debug/zefirdb_whopper \
     --elle list-append \
     --elle-output elle-history.edn \
     --max-steps 100000 \

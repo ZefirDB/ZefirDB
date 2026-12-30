@@ -1,6 +1,6 @@
 //! Randomized differential oracle for the C API.
 //!
-//! Loads the system libsqlite3 and the freshly built libturso_sqlite3 into
+//! Loads the system libsqlite3 and the freshly built libzefirdb_sqlite3 into
 //! the same process with dlopen (RTLD_LOCAL keeps their symbol tables
 //! apart), resolves the same set of entry points from each, and drives both
 //! through identical randomized call sequences — schemas, inserts with
@@ -14,11 +14,11 @@
 //! cdylib itself: a symbol missing from the library fails resolution here
 //! before any C consumer trips over it.
 //!
-//! Reproduce a failure with TURSO_ORACLE_SEED=<seed>; raise the scenario
-//! count with TURSO_ORACLE_ITERS=<n> for longer local fuzzing sessions.
+//! Reproduce a failure with ZEFIRDB_ORACLE_SEED=<seed>; raise the scenario
+//! count with ZEFIRDB_ORACLE_ITERS=<n> for longer local fuzzing sessions.
 //!
-//! The turso side is the cdylib in target/debug, which `cargo test` does
-//! not relink on its own: run `cargo build -p turso_sqlite3 --features
+//! The zefirdb side is the cdylib in target/debug, which `cargo test` does
+//! not relink on its own: run `cargo build -p zefirdb_sqlite3 --features
 //! capi` first (CI's c-compat workflow already does) or the oracle tests a
 //! stale library.
 
@@ -133,15 +133,15 @@ fn system_sqlite_path() -> &'static str {
     }
 }
 
-fn turso_sqlite_path() -> String {
+fn zefirdb_sqlite_path() -> String {
     // current_exe is target/debug/deps/oracle-<hash>; the cdylib sits two
     // levels up in target/debug.
     let exe = std::env::current_exe().unwrap();
     let dir = exe.parent().unwrap().parent().unwrap();
     let name = if cfg!(target_os = "macos") {
-        "libturso_sqlite3.dylib"
+        "libzefirdb_sqlite3.dylib"
     } else {
-        "libturso_sqlite3.so"
+        "libzefirdb_sqlite3.so"
     };
     dir.join(name).to_str().unwrap().to_string()
 }
@@ -227,7 +227,7 @@ fn random_value(rng: &mut Rng) -> Val {
                 // Stay under SQLITE_TRACE_SIZE_LIMIT territory: reference
                 // builds compiled with it (e.g. Apple's) truncate long
                 // values in expanded SQL with a "/*+N bytes*/" marker,
-                // while stock builds and turso render them in full.
+                // while stock builds and zefirdb render them in full.
                 let max_repeat = (900 / s.len().max(1)).max(1);
                 s = s.repeat(rng.below(max_repeat) + 1);
             }
@@ -277,10 +277,10 @@ impl Ctx {
     fn log(&mut self, line: String) {
         self.trace.push(line);
     }
-    fn check<T: PartialEq + std::fmt::Debug>(&mut self, what: &str, sqlite: T, turso: T) {
-        if sqlite != turso {
+    fn check<T: PartialEq + std::fmt::Debug>(&mut self, what: &str, sqlite: T, zefirdb: T) {
+        if sqlite != zefirdb {
             panic!(
-                "[oracle] seed={} DIVERGENCE at {what}:\n  sqlite: {sqlite:?}\n  turso:  {turso:?}\ntrace:\n  {}",
+                "[oracle] seed={} DIVERGENCE at {what}:\n  sqlite: {sqlite:?}\n  zefirdb:  {zefirdb:?}\ntrace:\n  {}",
                 self.seed,
                 self.trace.join("\n  ")
             );
@@ -441,7 +441,7 @@ unsafe fn compare_introspection(ctx: &mut Ctx, s: &mut Session, t: &mut Session,
 /// renders a pointer, which legitimately differs between processes.
 type PrintfShape<'a> = &'a dyn Fn(&Api) -> *mut c_char;
 
-unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) {
+unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, zefirdb: &Api) {
     let grab = |api: &Api, f: &CStr, call: &dyn Fn(&Api) -> *mut c_char| {
         let p = call(api);
         let s = if p.is_null() {
@@ -467,7 +467,7 @@ unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api
             ctext.as_ptr()
         };
         // Precision counts bytes and the reference emits partial code points
-        // when it splits one; turso floors to a character boundary (Text is
+        // when it splits one; zefirdb floors to a character boundary (Text is
         // UTF-8). Precision shapes therefore use ASCII-only input.
         let ascii = if text.is_ascii() {
             text.clone()
@@ -522,7 +522,7 @@ unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api
             tp.is_null()
         ));
         let out_s = grab(sqlite, c"", call);
-        let out_t = grab(turso, c"", call);
+        let out_t = grab(zefirdb, c"", call);
         ctx.check(&format!("mprintf {label}"), out_s, out_t);
 
         // snprintf: same engine through the bounded-buffer contract. On
@@ -541,7 +541,7 @@ unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api
         let r_s =
             (sqlite.sqlite3_snprintf)(n, buf_s.as_mut_ptr() as *mut c_char, c"'%q'".as_ptr(), tp);
         let r_t =
-            (turso.sqlite3_snprintf)(n, buf_t.as_mut_ptr() as *mut c_char, c"'%q'".as_ptr(), tp);
+            (zefirdb.sqlite3_snprintf)(n, buf_t.as_mut_ptr() as *mut c_char, c"'%q'".as_ptr(), tp);
         ctx.check(
             "snprintf returns buf",
             std::ptr::eq(r_s, buf_s.as_mut_ptr().cast::<c_char>()),
@@ -550,7 +550,7 @@ unsafe fn compare_printf(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api
         if full.len() < n as usize {
             ctx.check(&format!("snprintf n={n}"), buf_s, buf_t);
         } else {
-            for (label, buf) in [("sqlite", &buf_s), ("turso", &buf_t)] {
+            for (label, buf) in [("sqlite", &buf_s), ("zefirdb", &buf_t)] {
                 if n > 0 {
                     let content = &buf[..n as usize];
                     let nul = content.iter().position(|&b| b == 0);
@@ -580,9 +580,9 @@ fn rng_width(iv: i64) -> i64 {
     iv.rem_euclid(12)
 }
 
-unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) {
+unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, zefirdb: &Api) {
     let mut s = Session::open(sqlite);
-    let mut t = Session::open(turso);
+    let mut t = Session::open(zefirdb);
 
     let create = CString::new("CREATE TABLE t(a,b,c,d,e)").unwrap();
     ctx.check("exec CREATE", s.exec(&create), t.exec(&create));
@@ -620,14 +620,14 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
         ctx.check(
             "bind_parameter_count",
             count,
-            (turso.sqlite3_bind_parameter_count)(t.stmt),
+            (zefirdb.sqlite3_bind_parameter_count)(t.stmt),
         );
 
         // Every index reports the same parameter name (None for positional
         // slots and gaps), including one index past the end.
         for i in 0..=count + 1 {
             let name_s = (sqlite.sqlite3_bind_parameter_name)(s.stmt, i);
-            let name_t = (turso.sqlite3_bind_parameter_name)(t.stmt, i);
+            let name_t = (zefirdb.sqlite3_bind_parameter_name)(t.stmt, i);
             let name_s = (!name_s.is_null()).then(|| CStr::from_ptr(name_s).to_owned());
             let name_t = (!name_t.is_null()).then(|| CStr::from_ptr(name_t).to_owned());
             ctx.check(&format!("bind_parameter_name({i})"), name_s, name_t);
@@ -643,7 +643,7 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
             }
             let cname = CString::new(name.as_str()).unwrap();
             let idx_s = (sqlite.sqlite3_bind_parameter_index)(s.stmt, cname.as_ptr());
-            let idx_t = (turso.sqlite3_bind_parameter_index)(t.stmt, cname.as_ptr());
+            let idx_t = (zefirdb.sqlite3_bind_parameter_index)(t.stmt, cname.as_ptr());
             ctx.check(&format!("parameter_index({name})"), idx_s, idx_t);
             if idx_s == 0 {
                 continue;
@@ -679,49 +679,49 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
         compare_introspection(ctx, &mut s, &mut t, "after binds");
 
         let rc_s = (sqlite.sqlite3_step)(s.stmt);
-        let rc_t = (turso.sqlite3_step)(t.stmt);
+        let rc_t = (zefirdb.sqlite3_step)(t.stmt);
         ctx.check("step INSERT rc", rc_s, rc_t);
         compare_introspection(ctx, &mut s, &mut t, "after step");
         if rc_s == SQLITE_DONE {
             ctx.check(
                 "changes",
                 (sqlite.sqlite3_changes)(s.db),
-                (turso.sqlite3_changes)(t.db),
+                (zefirdb.sqlite3_changes)(t.db),
             );
             ctx.check(
                 "total_changes",
                 (sqlite.sqlite3_total_changes)(s.db),
-                (turso.sqlite3_total_changes)(t.db),
+                (zefirdb.sqlite3_total_changes)(t.db),
             );
             ctx.check(
                 "last_insert_rowid",
                 (sqlite.sqlite3_last_insert_rowid)(s.db),
-                (turso.sqlite3_last_insert_rowid)(t.db),
+                (zefirdb.sqlite3_last_insert_rowid)(t.db),
             );
         } else {
             ctx.check(
                 "errcode after failed step",
                 (sqlite.sqlite3_errcode)(s.db),
-                (turso.sqlite3_errcode)(t.db),
+                (zefirdb.sqlite3_errcode)(t.db),
             );
         }
         ctx.check(
             "get_autocommit",
             (sqlite.sqlite3_get_autocommit)(s.db),
-            (turso.sqlite3_get_autocommit)(t.db),
+            (zefirdb.sqlite3_get_autocommit)(t.db),
         );
 
         // Lifecycle chaos: double reset and re-binding after reset are
         // legal call orders with defined behavior. Stepping again after
         // SQLITE_DONE is deliberately NOT exercised: stock SQLite
         // auto-resets and re-runs, builds with SQLITE_OMIT_AUTORESET (e.g.
-        // Apple's) return SQLITE_MISUSE, and turso returns SQLITE_DONE
+        // Apple's) return SQLITE_MISUSE, and zefirdb returns SQLITE_DONE
         // without re-running — the oracle found this three-way divergence;
         // auto-reset support in core is tracked as follow-up work.
         ctx.check(
             "reset rc",
             (sqlite.sqlite3_reset)(s.stmt),
-            (turso.sqlite3_reset)(t.stmt),
+            (zefirdb.sqlite3_reset)(t.stmt),
         );
         compare_introspection(ctx, &mut s, &mut t, "after reset");
         if rng.chance(20) {
@@ -729,7 +729,7 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
             ctx.check(
                 "second reset rc",
                 (sqlite.sqlite3_reset)(s.stmt),
-                (turso.sqlite3_reset)(t.stmt),
+                (zefirdb.sqlite3_reset)(t.stmt),
             );
         }
         if rng.chance(20) && count > 0 {
@@ -743,7 +743,7 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
             ctx.check(
                 "clear_bindings rc",
                 (sqlite.sqlite3_clear_bindings)(s.stmt),
-                (turso.sqlite3_clear_bindings)(t.stmt),
+                (zefirdb.sqlite3_clear_bindings)(t.stmt),
             );
             compare_introspection(ctx, &mut s, &mut t, "after clear_bindings");
         }
@@ -760,11 +760,11 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
         ctx.check(
             "last_insert_rowid (large)",
             (sqlite.sqlite3_last_insert_rowid)(s.db),
-            (turso.sqlite3_last_insert_rowid)(t.db),
+            (zefirdb.sqlite3_last_insert_rowid)(t.db),
         );
     }
 
-    compare_printf(ctx, rng, sqlite, turso);
+    compare_printf(ctx, rng, sqlite, zefirdb);
 
     // Read everything back in lockstep and compare types and values. The
     // SELECT is sometimes prepared from a multi-statement buffer with an
@@ -779,7 +779,8 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
         s.finalize();
         t.finalize();
         let rc_s = (sqlite.sqlite3_prepare_v2)(s.db, cmulti.as_ptr(), -1, &mut s.stmt, &mut tail_s);
-        let rc_t = (turso.sqlite3_prepare_v2)(t.db, cmulti.as_ptr(), -1, &mut t.stmt, &mut tail_t);
+        let rc_t =
+            (zefirdb.sqlite3_prepare_v2)(t.db, cmulti.as_ptr(), -1, &mut t.stmt, &mut tail_t);
         ctx.check("prepare multi rc", rc_s, rc_t);
         let off = |tail: *const c_char| {
             if tail.is_null() {
@@ -800,11 +801,11 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
     ctx.check(
         "column_count",
         (sqlite.sqlite3_column_count)(s.stmt),
-        (turso.sqlite3_column_count)(t.stmt),
+        (zefirdb.sqlite3_column_count)(t.stmt),
     );
     for i in 0..5 {
         let name_s = (sqlite.sqlite3_column_name)(s.stmt, i);
-        let name_t = (turso.sqlite3_column_name)(t.stmt, i);
+        let name_t = (zefirdb.sqlite3_column_name)(t.stmt, i);
         let name_s = (!name_s.is_null()).then(|| CStr::from_ptr(name_s).to_owned());
         let name_t = (!name_t.is_null()).then(|| CStr::from_ptr(name_t).to_owned());
         ctx.check(&format!("column_name({i})"), name_s, name_t);
@@ -812,12 +813,12 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
     let mut row = 0;
     loop {
         let rc_s = (sqlite.sqlite3_step)(s.stmt);
-        let rc_t = (turso.sqlite3_step)(t.stmt);
+        let rc_t = (zefirdb.sqlite3_step)(t.stmt);
         ctx.check(&format!("step SELECT rc (row {row})"), rc_s, rc_t);
         ctx.check(
             &format!("data_count (row {row})"),
             (sqlite.sqlite3_data_count)(s.stmt),
-            (turso.sqlite3_data_count)(t.stmt),
+            (zefirdb.sqlite3_data_count)(t.stmt),
         );
         if rc_s != SQLITE_ROW {
             break;
@@ -834,35 +835,35 @@ unsafe fn run_scenario(ctx: &mut Ctx, rng: &mut Rng, sqlite: &Api, turso: &Api) 
 
 #[test]
 fn oracle_differential() {
-    let seed_base: u64 = std::env::var("TURSO_ORACLE_SEED")
+    let seed_base: u64 = std::env::var("ZEFIRDB_ORACLE_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0xDEC0DE);
-    let iters: u64 = std::env::var("TURSO_ORACLE_ITERS")
+    let iters: u64 = std::env::var("ZEFIRDB_ORACLE_ITERS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(64);
 
-    let turso_path = turso_sqlite_path();
-    if !std::path::Path::new(&turso_path).exists() {
+    let zefirdb_path = zefirdb_sqlite_path();
+    if !std::path::Path::new(&zefirdb_path).exists() {
         // Generic workspace test runners (e.g. coverage) build test
         // binaries without the cdylib. The oracle's home is the c-compat
         // workflow, which builds it first.
         eprintln!(
-            "oracle: SKIPPED — {turso_path} not built; \
-             run `cargo build -p turso_sqlite3 --features capi` first"
+            "oracle: SKIPPED — {zefirdb_path} not built; \
+             run `cargo build -p zefirdb_sqlite3 --features capi` first"
         );
         return;
     }
     unsafe {
         let sqlite = Api::load("sqlite", system_sqlite_path());
-        let turso = Api::load("turso", &turso_path);
+        let zefirdb = Api::load("zefirdb", &zefirdb_path);
         println!(
-            "oracle: sqlite {} ({}) vs turso {} ({}), seed_base={seed_base}, iters={iters}",
+            "oracle: sqlite {} ({}) vs zefirdb {} ({}), seed_base={seed_base}, iters={iters}",
             (sqlite.sqlite3_libversion_number)(),
             system_sqlite_path(),
-            (turso.sqlite3_libversion_number)(),
-            turso_sqlite_path(),
+            (zefirdb.sqlite3_libversion_number)(),
+            zefirdb_sqlite_path(),
         );
         for i in 0..iters {
             let seed = seed_base.wrapping_add(i);
@@ -871,7 +872,7 @@ fn oracle_differential() {
                 seed,
                 trace: Vec::new(),
             };
-            run_scenario(&mut ctx, &mut rng, &sqlite, &turso);
+            run_scenario(&mut ctx, &mut rng, &sqlite, &zefirdb);
         }
     }
 }

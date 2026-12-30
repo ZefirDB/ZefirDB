@@ -6,7 +6,7 @@
          try (Statement s = con.createStatement()) {
 -            try (ResultSet rs = s.executeQuery("SELECT name, type as category, sql FROM sqlite_master UNION "
 -                    + "SELECT name, 'temp_table' as category, sql FROM sqlite_temp_master WHERE type='table' UNION SELECT name, 'view' as category, sql FROM sqlite_temp_master WHERE type='view' GROUP BY name;")) {
-+            // Modified for Limbo: removed sqlite_temp_master queries (temp tables not supported)
++            // Modified for ZefirDB: removed sqlite_temp_master queries (temp tables not supported)
 +            try (ResultSet rs = s.executeQuery("SELECT name, type as category, sql FROM sqlite_master GROUP BY name;")) {
                  while (rs.next()) {
                      String tableName = rs.getString("name");
@@ -17,7 +17,7 @@
              }
 -            try (ResultSet rs = s.executeQuery(
 -                    "SELECT name FROM SQLite_master WHERE type = 'index' UNION SELECT name FROM sqlite_temp_master WHERE type='index'")) {
-+            // Modified for Limbo: removed sqlite_temp_master query
++            // Modified for ZefirDB: removed sqlite_temp_master query
 +            try (ResultSet rs = s.executeQuery("SELECT name FROM SQLite_master WHERE type = 'index'")) {
                  while (rs.next()) {
                      String name = rs.getString(1);

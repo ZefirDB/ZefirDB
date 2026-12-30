@@ -1,21 +1,21 @@
-# Copyright 2024 the Limbo authors. All rights reserved. MIT license.
+# Copyright 2024 the ZefirDB authors. All rights reserved. MIT license.
 
 [package]
-name = "limbo_sim"
-default-run = "limbo_sim"
+name = "zefirdb_sim"
+default-run = "zefirdb_sim"
 version.workspace = true
 authors.workspace = true
 edition = "2024"
 license.workspace = true
 repository.workspace = true
-description = "The Limbo deterministic simulator"
+description = "The ZefirDB deterministic simulator"
 publish = false
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "limbo_sim"
+name = "zefirdb_sim"
 path = "main.rs"
 
 [[bin]]
@@ -23,8 +23,8 @@ name = "plan_to_test"
 path = "plan_to_test.rs"
 
 [dependencies]
-turso_sqlite = { workspace = true }
-turso_core = { workspace = true, features = [
+zefirdb_sqlite = { workspace = true }
+zefirdb-core = { workspace = true, features = [
     "simulator",
     "io_uring",
     "experimental_win_iocp",
@@ -61,4 +61,4 @@ similar-asserts = { workspace = true }
 bitmaps = { workspace = true }
 bitflags.workspace = true
 derive_builder = "0.20.2"
-turso_macros = { workspace = true }
+zefirdb_macros = { workspace = true }

@@ -1,11 +1,11 @@
 [package]
-name = "turso_benches"
+name = "zefirdb_benches"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Benchmarks for the Turso engine"
+description = "Benchmarks for the ZefirDB engine"
 publish = false
 autobenches = false
 
@@ -13,9 +13,9 @@ autobenches = false
 path = "lib.rs"
 
 [dependencies]
-turso_core = { workspace = true }
-turso_sqlite = { workspace = true }
-turso_macros = { workspace = true }
+zefirdb-core = { workspace = true }
+zefirdb_sqlite = { workspace = true }
+zefirdb_macros = { workspace = true }
 criterion = { workspace = true, features = [
     "html_reports",
     "async",
@@ -36,11 +36,11 @@ rustc-hash = "2.0"
 
 [features]
 default = ["fts"]
-bench = ["turso_core/bench"]
-nanosecond-bench = ["bench", "turso_core/nanosecond-bench"]
-codspeed = ["bench", "turso_core/codspeed"]
-fts = ["turso_core/fts"]
-test_helper = ["turso_core/test_helper"]
+bench = ["zefirdb-core/bench"]
+nanosecond-bench = ["bench", "zefirdb-core/nanosecond-bench"]
+codspeed = ["bench", "zefirdb-core/codspeed"]
+fts = ["zefirdb-core/fts"]
+test_helper = ["zefirdb-core/test_helper"]
 
 [[bench]]
 name = "benchmark"

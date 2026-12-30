@@ -158,12 +158,12 @@ void test_sqlite3_changes()
     assert(rc == SQLITE_OK);
 
     rc = sqlite3_exec(db,
-        "CREATE TABLE IF NOT EXISTS turso_test_changes (id INTEGER PRIMARY KEY, name TEXT);",
+        "CREATE TABLE IF NOT EXISTS zefirdb_test_changes (id INTEGER PRIMARY KEY, name TEXT);",
         NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
 
-    rc = sqlite3_exec(db, "DELETE FROM turso_test_changes;", NULL, NULL, &err_msg);
+    rc = sqlite3_exec(db, "DELETE FROM zefirdb_test_changes;", NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
     
@@ -175,7 +175,7 @@ void test_sqlite3_changes()
     assert(sqlite3_changes64(db) == 0);
 
     rc = sqlite3_exec(db,
-        "INSERT INTO turso_test_changes (name) VALUES ('abc');",
+        "INSERT INTO zefirdb_test_changes (name) VALUES ('abc');",
         NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
@@ -184,7 +184,7 @@ void test_sqlite3_changes()
 
 
     rc = sqlite3_exec(db,
-        "INSERT INTO turso_test_changes (name) VALUES ('def'),('ghi'),('jkl');",
+        "INSERT INTO zefirdb_test_changes (name) VALUES ('def'),('ghi'),('jkl');",
         NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
@@ -206,16 +206,16 @@ void test_sqlite3_bind_int64()
     assert(rc == SQLITE_OK);
 
     rc = sqlite3_exec(db,
-        "CREATE TABLE IF NOT EXISTS turso_test_int64 (id INTEGER PRIMARY KEY, value INTEGER);",
+        "CREATE TABLE IF NOT EXISTS zefirdb_test_int64 (id INTEGER PRIMARY KEY, value INTEGER);",
         NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
-    rc = sqlite3_exec(db, "DELETE FROM turso_test_int64;", NULL, NULL, &err_msg);
+    rc = sqlite3_exec(db, "DELETE FROM zefirdb_test_int64;", NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
 
-    rc = sqlite3_prepare_v2(db, "INSERT INTO turso_test_int64 (value) VALUES (?);", -1, &stmt, NULL);
+    rc = sqlite3_prepare_v2(db, "INSERT INTO zefirdb_test_int64 (value) VALUES (?);", -1, &stmt, NULL);
     assert(rc == SQLITE_OK);
     
     sqlite_int64 big_value = (sqlite_int64)9223372036854775807LL;
@@ -228,7 +228,7 @@ void test_sqlite3_bind_int64()
     rc = sqlite3_finalize(stmt);
     assert(rc == SQLITE_OK);
 
-    rc = sqlite3_prepare_v2(db, "SELECT value FROM turso_test_int64 LIMIT 1;", -1, &stmt, NULL);
+    rc = sqlite3_prepare_v2(db, "SELECT value FROM zefirdb_test_int64 LIMIT 1;", -1, &stmt, NULL);
     assert(rc == SQLITE_OK);
 
     rc = sqlite3_step(stmt);
@@ -254,16 +254,16 @@ void test_sqlite3_bind_double()
     assert(rc == SQLITE_OK);
 
     rc = sqlite3_exec(db,
-        "CREATE TABLE IF NOT EXISTS turso_test_double (id INTEGER PRIMARY KEY, value REAL);",
+        "CREATE TABLE IF NOT EXISTS zefirdb_test_double (id INTEGER PRIMARY KEY, value REAL);",
         NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
 
-    rc = sqlite3_exec(db, "DELETE FROM turso_test_double;", NULL, NULL, &err_msg);
+    rc = sqlite3_exec(db, "DELETE FROM zefirdb_test_double;", NULL, NULL, &err_msg);
     assert(rc == SQLITE_OK);
     if (err_msg) { sqlite3_free(err_msg); err_msg = NULL; }
 
-    rc = sqlite3_prepare_v2(db, "INSERT INTO turso_test_double (value) VALUES (?);", -1, &stmt, NULL);
+    rc = sqlite3_prepare_v2(db, "INSERT INTO zefirdb_test_double (value) VALUES (?);", -1, &stmt, NULL);
     assert(rc == SQLITE_OK);
 
     double big_value = 1234567890.123456;   
@@ -276,7 +276,7 @@ void test_sqlite3_bind_double()
     rc = sqlite3_finalize(stmt);
     assert(rc == SQLITE_OK);
 
-    rc = sqlite3_prepare_v2(db, "SELECT value FROM turso_test_double LIMIT 1;", -1, &stmt, NULL);
+    rc = sqlite3_prepare_v2(db, "SELECT value FROM zefirdb_test_double LIMIT 1;", -1, &stmt, NULL);
     assert(rc == SQLITE_OK);
 
     rc = sqlite3_step(stmt);
@@ -981,7 +981,7 @@ void test_sqlite3_insert_returning()
 /*
 ** Authorizer registration contract. SQLite accepts registrations: one
 ** authorizer per connection, each call replaces the previous one, NULL
-** clears it. Turso refuses with SQLITE_ERROR (no prepare-time
+** clears it. ZefirDB refuses with SQLITE_ERROR (no prepare-time
 ** authorization hook exists, and a stored-but-never-invoked callback would
 ** silently drop the enforcement callers registered for). Either way,
 ** statement execution must be unaffected. Enforcement cases (DENY/IGNORE)
@@ -1014,7 +1014,7 @@ void test_sqlite3_set_authorizer()
     rc = sqlite3_open(":memory:", &db);
     assert(rc == SQLITE_OK);
 
-    /* Registration is either accepted (SQLite) or refused (Turso); this is
+    /* Registration is either accepted (SQLite) or refused (ZefirDB); this is
     ** the call PHP makes unconditionally at open, discarding the return. */
     rc = sqlite3_set_authorizer(db, authorizer_allow, NULL);
     assert(rc == SQLITE_OK || rc == SQLITE_ERROR);
@@ -1054,9 +1054,9 @@ void test_sqlite3_db_config()
     assert(rc == SQLITE_OK);
 
     /* SQLite accepts DEFENSIVE and reports state through the out-pointer.
-    ** Turso refuses it (SQLITE_ERROR, out-pointer untouched): its engine is
+    ** ZefirDB refuses it (SQLITE_ERROR, out-pointer untouched): its engine is
     ** unconditionally defensive, so there is nothing to toggle — see
-    ** turso_db_config_int. Either way the out-pointer must never hold
+    ** zefirdb_db_config_int. Either way the out-pointer must never hold
     ** garbage. */
     value = -99;
     rc = sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, &value);

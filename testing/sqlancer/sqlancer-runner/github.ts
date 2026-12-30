@@ -12,13 +12,13 @@ export class GithubClient {
 	GIT_HASH: string;
 	/** GitHub App ID. */
 	GITHUB_APP_ID: string;
-	/** Private key of the GitHub App (Turso GitHub Handyman). */
+	/** Private key of the GitHub App (ZefirDB GitHub Handyman). */
 	GITHUB_APP_PRIVATE_KEY: string;
-	/** Installation ID of the GitHub App in the tursodatabase organization. */
+	/** Installation ID of the GitHub App in the ZefirDB organization. */
 	GITHUB_APP_INSTALLATION_ID: number;
 	GITHUB_REPO: string;
-	GITHUB_ORG: string = "tursodatabase";
-	GITHUB_REPO_NAME: string = "turso";
+	GITHUB_ORG: string = "ZefirDB";
+	GITHUB_REPO_NAME: string = "zefirdb";
 	mode: 'real' | 'dry-run';
 	app: App | null;
 	initialized: boolean = false;
@@ -50,7 +50,7 @@ export class GithubClient {
 			owner: this.GITHUB_ORG,
 			repo: this.GITHUB_REPO_NAME,
 			state: 'open',
-			creator: 'app/turso-github-handyman',
+			creator: 'app/zefirdb-github-handyman',
 		});
 		return issues.data.map((issue) => ({ title: issue.title, number: issue.number }));
 	}

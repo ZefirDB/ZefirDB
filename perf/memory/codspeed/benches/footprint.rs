@@ -29,7 +29,7 @@ fn main() {
     divan::main();
 }
 
-#[turso_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
 fn databases(bencher: Bencher, count: &usize) {
     let count = *count;
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -46,7 +46,7 @@ fn databases(bencher: Bencher, count: &usize) {
         });
 }
 
-#[turso_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
 fn connections(bencher: Bencher, count: &usize) {
     let count = *count;
     benchmark(bencher, move |rt, fixture| {
@@ -54,7 +54,7 @@ fn connections(bencher: Bencher, count: &usize) {
     });
 }
 
-#[turso_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = COUNTS, sample_size = 1)]
 fn statements(bencher: Bencher, count: &usize) {
     let count = *count;
     benchmark(bencher, move |rt, fixture| {
@@ -62,7 +62,7 @@ fn statements(bencher: Bencher, count: &usize) {
     });
 }
 
-#[turso_macros::divan_bench_single_call(args = SORTED_ROWS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = SORTED_ROWS, sample_size = 1)]
 fn sorted_rows(bencher: Bencher, count: &usize) {
     let count = *count;
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -80,7 +80,7 @@ fn sorted_rows(bencher: Bencher, count: &usize) {
         });
 }
 
-#[turso_macros::divan_bench_single_call(args = SPILLED_SORTED_ROWS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = SPILLED_SORTED_ROWS, sample_size = 1)]
 fn spilled_sorted_rows(bencher: Bencher, count: &usize) {
     let count = *count;
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -98,7 +98,7 @@ fn spilled_sorted_rows(bencher: Bencher, count: &usize) {
         });
 }
 
-#[turso_macros::divan_bench_single_call(args = JOINED_ROWS, sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = JOINED_ROWS, sample_size = 1)]
 fn joined_rows(bencher: Bencher, count: &usize) {
     let count = *count;
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -140,7 +140,7 @@ fn temp_path(kind: &str) -> String {
     static NEXT_INPUT: AtomicUsize = AtomicUsize::new(0);
     std::env::temp_dir()
         .join(format!(
-            "turso-footprint-{kind}-{}-{}",
+            "zefirdb-footprint-{kind}-{}-{}",
             std::process::id(),
             NEXT_INPUT.fetch_add(1, Ordering::Relaxed)
         ))

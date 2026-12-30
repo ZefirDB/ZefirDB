@@ -8,7 +8,7 @@ if [ -z "$1" ]; then
     exit 1
 fi
 MAIN_BIN=$1
-CURR_BIN=${2:-$(./scripts/cargo-target-dir)/release/tursodb}
+CURR_BIN=${2:-$(./scripts/cargo-target-dir)/release/zefirdb}
 DB=perf/tpc-h/TPC-H.db
 QUERY_GLOB=${TPCH_QUERY_GLOB:-*.sql}
 if [ ! -f "$DB" ]; then
@@ -36,8 +36,8 @@ printf "%-8s %12s %12s %10s\n" "Query" "Main (ms)" "Current (ms)" "Delta"
 printf "%-8s %12s %12s %10s\n" "-----" "---------" "------------" "-----"
 
 for q in $(printf '%s\n' "${QUERY_PATHS[@]}" | sort -V); do
-    # Skip if first line contains LIMBO_SKIP
-    if head -1 "$q" | grep -q "LIMBO_SKIP"; then
+    # Skip if first line contains ZEFIRDB_SKIP
+    if head -1 "$q" | grep -q "ZEFIRDB_SKIP"; then
         continue
     fi
 

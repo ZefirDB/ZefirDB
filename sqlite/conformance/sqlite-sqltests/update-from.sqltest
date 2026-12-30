@@ -1825,7 +1825,7 @@ expect {
 # column names from the NATURAL JOIN. SQLite rejects this with
 # "ambiguous column name" even when no bare column reference appears,
 # because the merged NATURAL JOIN columns conflict with identically-named
-# columns from the preceding JOIN. Turso must reject it too.
+# columns from the preceding JOIN. ZefirDB must reject it too.
 test update-from-natural-join-after-join-is-ambiguous {
     CREATE TABLE t(x INTEGER PRIMARY KEY, y TEXT);
     CREATE TABLE u(a INTEGER PRIMARY KEY, b TEXT);

@@ -7,10 +7,10 @@ sidebarTitle: Full-Text Search
 # Full-Text Search
 
 <Info>
-**Turso Extension**: Full-text search (FTS) in Turso is powered by [Tantivy](https://github.com/quickwit-oss/tantivy), not SQLite's FTS3/FTS4/FTS5 modules. The syntax and functions differ from SQLite FTS.
+**ZefirDB Extension**: Full-text search (FTS) in ZefirDB is powered by [Tantivy](https://github.com/quickwit-oss/tantivy), not SQLite's FTS3/FTS4/FTS5 modules. The syntax and functions differ from SQLite FTS.
 </Info>
 
-Turso provides full-text search through custom FTS indexes and three SQL functions: `fts_match` for filtering, `fts_score` for relevance ranking, and `fts_highlight` for displaying results with matched terms highlighted.
+ZefirDB provides full-text search through custom FTS indexes and three SQL functions: `fts_match` for filtering, `fts_score` for relevance ranking, and `fts_highlight` for displaying results with matched terms highlighted.
 
 ---
 
@@ -120,7 +120,7 @@ fts_match(column1, column2, ..., query)
 
 **Returns:** INTEGER -- 1 if the row matches, 0 otherwise.
 
-The columns passed to `fts_match` must correspond to columns in an existing FTS index. When Turso's query planner detects `fts_match` in a WHERE clause, it routes the query through the FTS index for efficient lookup.
+The columns passed to `fts_match` must correspond to columns in an existing FTS index. When ZefirDB's query planner detects `fts_match` in a WHERE clause, it routes the query through the FTS index for efficient lookup.
 
 ```sql
 SELECT id, title FROM articles
@@ -352,7 +352,7 @@ DELETE FROM articles WHERE id = 5;
 
 ## Comparison with SQLite FTS5
 
-| Feature | SQLite FTS5 | Turso FTS |
+| Feature | SQLite FTS5 | ZefirDB FTS |
 |---------|-------------|-----------|
 | Filtering | `WHERE t MATCH 'query'` | `WHERE fts_match(cols, 'query')` |
 | Ranking | `bm25(t)`, `rank` column | `fts_score(cols, 'query')` |

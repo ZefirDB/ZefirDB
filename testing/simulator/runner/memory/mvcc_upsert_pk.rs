@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use turso_core::{ConnectOpts, Connection, Database, DatabaseOpts, IO, OpenFlags, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Connection, Database, DatabaseOpts, IO, OpenFlags, StepResult};
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::runner::memory::io::MemorySimIO;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 fn make_io(seed: u64, latency_probability: u8) -> Arc<MemorySimIO> {
     Arc::new(MemorySimIO::new(seed, 4096, latency_probability, 1, 4))

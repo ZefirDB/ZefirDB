@@ -1,16 +1,16 @@
 use super::checkpoint::{assert_integrity_ok, get_rows, wal_path_for_db, FixedYieldInjector};
 use crate::mvcc::test_db::MvccTestDbNoConn;
-use turso_core::mvcc::database::checkpoint::CheckpointState;
-use turso_core::mvcc::database::checkpoint::CheckpointStateMachine;
-use turso_core::mvcc::database::checkpoint::CheckpointYieldPoint;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::state_machine::{StateTransition, TransitionResult};
-use turso_core::CheckpointMode;
+use zefirdb_core::mvcc::database::checkpoint::CheckpointState;
+use zefirdb_core::mvcc::database::checkpoint::CheckpointStateMachine;
+use zefirdb_core::mvcc::database::checkpoint::CheckpointYieldPoint;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::state_machine::{StateTransition, TransitionResult};
+use zefirdb_core::CheckpointMode;
 
 /// Truncate checkpoint must collect commits that land while waiting for `AcquireLock`, and zero the logical log.
 #[test]
 fn test_blocking_truncate_zeros_log_when_commit_races_acquire_lock() {
-    use turso_core::StepResult;
+    use zefirdb_core::StepResult;
 
     let _ = tracing_subscriber::fmt::try_init();
     let mut db = MvccTestDbNoConn::new_with_random_db();
@@ -145,7 +145,7 @@ fn test_passive_truncate_keeps_log_frames_committed_after_snapshot() {
         conn.clone(),
         true,
         conn.get_sync_mode(),
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
         CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         },
@@ -410,7 +410,7 @@ fn test_descending_sequence_compaction() {
     assert_eq!(&rows[0][0].to_string(), "ok");
 
     // After compaction, the backing table should have exactly 1 row with the current value
-    let rows = get_rows(&conn, "SELECT value FROM __turso_internal_seq_desc_seq");
+    let rows = get_rows(&conn, "SELECT value FROM __zefirdb_internal_seq_desc_seq");
     assert_eq!(rows.len(), 1, "compaction should leave exactly 1 row");
     let compacted_val = rows[0][0].as_int().unwrap();
     assert_eq!(

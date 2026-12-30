@@ -2,13 +2,13 @@
 
 import json
 
-import turso
+import zefirdb
 from antithesis.random import get_random
 from helper_utils import generate_random_value
 
 # Get initial state
 try:
-    con_init = turso.connect("init_state.db")
+    con_init = zefirdb.connect("init_state.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)
@@ -32,7 +32,7 @@ pk = tbl_schema["pk"]
 cols = [f"col_{col}" for col in range(tbl_schema["colCount"]) if col != pk]
 # print(cols)
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)
@@ -60,11 +60,11 @@ for i in range(updates):
         cur.execute(f"""
             UPDATE tbl_{selected_tbl} SET {set_clause} WHERE {where_clause}
         """)
-    except turso.ProgrammingError:
+    except zefirdb.ProgrammingError:
         # Table/column might have been dropped in parallel - this is expected
         con.rollback()
         break
-    except turso.IntegrityError:
+    except zefirdb.IntegrityError:
         # Ignore constraint violations - can happen with random values
         pass
 

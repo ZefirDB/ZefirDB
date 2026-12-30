@@ -4,7 +4,7 @@
 
 use std::hint::black_box;
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput};
@@ -14,7 +14,7 @@ use codspeed_criterion_compat::{
     criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput,
 };
 
-use turso_core::{
+use zefirdb_core::{
     CheckpointMode, ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, PlatformIO,
     SessionRole,
 };
@@ -91,7 +91,7 @@ fn insert_rows(num_rows: u64, create_table: &str) -> UncheckpointedRows {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_checkpoint(c: &mut Criterion) {
     let cases = [
         (

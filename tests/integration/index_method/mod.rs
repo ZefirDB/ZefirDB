@@ -4,8 +4,8 @@ mod fts;
 mod json;
 
 use crate::assertions::{AssertColumn, AssertQueryPlan, Cell, NULL};
-use turso_core::ConnectOpts;
-use turso_core::NamespaceId;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::NamespaceId;
 
 fn is_fts_lookup(detail: &rusqlite::types::Value) -> bool {
     matches!(detail, rusqlite::types::Value::Text(d)
@@ -19,8 +19,8 @@ use core_tester::common::rng_from_time_or_env;
 use rand::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-use turso_core::index_method::fts::FtsIndexMethod;
-use turso_core::{
+use zefirdb_core::index_method::fts::FtsIndexMethod;
+use zefirdb_core::{
     index_method::{
         toy_vector_sparse_ivf::VectorSparseInvertedIndexMethod, IndexMethod, IndexMethodAttachment,
         IndexMethodConfiguration, IndexMethodContext,
@@ -32,11 +32,14 @@ use turso_core::{
     Numeric, Register, Result, Value, MAIN_DB_ID,
 };
 
-use crate::common::{limbo_exec_rows, limbo_exec_rows_fallible, ExecRows, TempDatabase};
-use turso_core::SessionRole;
-use turso_sqlite::SqliteDialect;
+use crate::common::{zefirdb_exec_rows, zefirdb_exec_rows_fallible, ExecRows, TempDatabase};
+use zefirdb_core::SessionRole;
+use zefirdb_sqlite::SqliteDialect;
 
-fn run<T>(db: &TempDatabase, mut f: impl FnMut() -> turso_core::types::IOResultOr<T>) -> Result<T> {
+fn run<T>(
+    db: &TempDatabase,
+    mut f: impl FnMut() -> zefirdb_core::types::IOResultOr<T>,
+) -> Result<T> {
     loop {
         match f()? {
             IOResult::Done(value) => return Ok(value),
@@ -50,7 +53,7 @@ fn run<T>(db: &TempDatabase, mut f: impl FnMut() -> turso_core::types::IOResultO
 }
 
 fn index_method_context(
-    connection: &Arc<turso_core::Connection>,
+    connection: &Arc<zefirdb_core::Connection>,
     attachment: &dyn IndexMethodAttachment,
 ) -> IndexMethodContext {
     IndexMethodContext::for_test(connection, MAIN_DB_ID, attachment).unwrap()
@@ -59,14 +62,14 @@ fn index_method_context(
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 fn fts_test_stats(
     db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     table_name: &str,
     index_name: &str,
     columns: &[(&str, usize)],
-) -> turso_core::index_method::IndexMethodTestStats {
+) -> zefirdb_core::index_method::IndexMethodTestStats {
     let attachment = FtsIndexMethod
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: table_name.to_string(),
                 index_name: index_name.to_string(),
@@ -89,10 +92,10 @@ fn fts_test_stats(
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 fn fts_attachment_test_stats(
     db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     table_name: &str,
     index_name: &str,
-) -> turso_core::index_method::IndexMethodTestStats {
+) -> zefirdb_core::index_method::IndexMethodTestStats {
     let attachment = conn
         .with_schema_mut(|schema| {
             schema
@@ -114,12 +117,12 @@ fn fts_attachment_test_stats(
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 fn fts_stats_in_txn(
     db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     table_name: &str,
     index_name: &str,
-) -> turso_core::index_method::IndexMethodTestStats {
+) -> zefirdb_core::index_method::IndexMethodTestStats {
     conn.execute("BEGIN").unwrap();
-    limbo_exec_rows(
+    zefirdb_exec_rows(
         conn,
         &format!("SELECT count(*) FROM {table_name} WHERE fts_match(body, 'probe')"),
     );
@@ -131,8 +134,8 @@ fn fts_stats_in_txn(
 /// The ids whose `body` matches `term`, in id order. There is one row per
 /// hit, so a document that matches twice (two live postings) shows up twice.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-fn fts_ids(conn: &Arc<turso_core::Connection>, term: &str) -> Vec<i64> {
-    limbo_exec_rows(
+fn fts_ids(conn: &Arc<zefirdb_core::Connection>, term: &str) -> Vec<i64> {
+    zefirdb_exec_rows(
         conn,
         &format!("SELECT id FROM docs WHERE fts_match(body, '{term}') ORDER BY id"),
     )
@@ -149,14 +152,14 @@ fn fts_ids(conn: &Arc<turso_core::Connection>, term: &str) -> Vec<i64> {
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 fn fts_tombstone_paths(
     db: &TempDatabase,
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     table_name: &str,
     index_name: &str,
 ) -> Vec<String> {
     conn.execute("BEGIN").unwrap();
-    let _ = limbo_exec_rows(conn, &format!("SELECT count(*) FROM {table_name}"));
+    let _ = zefirdb_exec_rows(conn, &format!("SELECT count(*) FROM {table_name}"));
     let mut dumper =
-        turso_core::index_method::fts::FtsBackingRowDumper::new(conn, MAIN_DB_ID, index_name)
+        zefirdb_core::index_method::fts::FtsBackingRowDumper::new(conn, MAIN_DB_ID, index_name)
             .unwrap();
     run(db, || dumper.step()).unwrap();
     let rows = std::mem::take(&mut dumper.rows);
@@ -170,17 +173,18 @@ fn fts_tombstone_paths(
 
 fn sparse_vector(v: &str) -> Value {
     let vector = vector::operations::text::vector_from_text(VectorType::Float32Sparse, v).unwrap();
-    vector::operations::serialize::vector_serialize(vector).expect(turso_core::alloc::ALLOC_ERR_MSG)
+    vector::operations::serialize::vector_serialize(vector)
+        .expect(zefirdb_core::alloc::ALLOC_ERR_MSG)
 }
 
 // This raw-cursor test manually opens pager write transactions.
-#[turso_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
 fn test_vector_sparse_ivf_create_destroy(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let schema_rows = || {
-        limbo_exec_rows(&conn, "SELECT * FROM sqlite_master")
+        zefirdb_exec_rows(&conn, "SELECT * FROM sqlite_master")
             .into_iter()
             .map(|x| match &x[1] {
                 rusqlite::types::Value::Text(t) => t.clone(),
@@ -194,7 +198,7 @@ fn test_vector_sparse_ivf_create_destroy(tmp_db: TempDatabase) {
     let index = VectorSparseInvertedIndexMethod;
     let attached = index
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "t".to_string(),
                 index_name: "t_idx".to_string(),
@@ -230,9 +234,9 @@ fn test_vector_sparse_ivf_create_destroy(tmp_db: TempDatabase) {
     assert_eq!(schema_rows(), vec!["t"]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn drop_table_frees_pages_of_backing_btree_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE example (name TEXT)").unwrap();
     conn.execute("CREATE INDEX example_idx ON example USING backing_btree (name)")
         .unwrap();
@@ -242,9 +246,9 @@ fn drop_table_frees_pages_of_backing_btree_index(tmp_db: TempDatabase) {
     assert_eq!(rows, vec![("ok".to_string(),)]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn create_backing_btree_index_stores_equal_values_once(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE example (name TEXT)").unwrap();
     conn.execute("INSERT INTO example VALUES ('b'), ('a'), ('b'), ('b')")
         .unwrap();
@@ -261,11 +265,11 @@ fn create_backing_btree_index_stores_equal_values_once(tmp_db: TempDatabase) {
     assert_eq!(cell_count, 2);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn drop_table_frees_pages_of_index_method_with_backing_btrees_on_the_same_table(
     tmp_db: TempDatabase,
 ) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, embedding)")
         .unwrap();
     conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_sparse_ivf (embedding)")
@@ -280,10 +284,10 @@ fn drop_table_frees_pages_of_index_method_with_backing_btrees_on_the_same_table(
     assert_eq!(rows, Vec::<(String,)>::new());
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn drop_table_with_foreign_keys_on_destroys_fts_index_of_referenced_table(tmp_db: TempDatabase) {
     // GIVEN a table with an FTS index that a CASCADE key references
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute("CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -307,10 +311,10 @@ fn drop_table_with_foreign_keys_on_destroys_fts_index_of_referenced_table(tmp_db
     assert_eq!(rows, vec![("ok".to_string(),)]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn failed_drop_table_with_self_referencing_cascade_keeps_fts_index(tmp_db: TempDatabase) {
     // GIVEN an FTS-indexed table with a self-referencing CASCADE key, and a RESTRICT child of row 3
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON").unwrap();
     conn.execute(
         "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT, par REFERENCES docs(id) ON DELETE CASCADE)",
@@ -352,11 +356,11 @@ fn failed_drop_table_with_self_referencing_cascade_keeps_fts_index(tmp_db: TempD
     assert_eq!(rows, vec![("ok".to_string(),)]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn drop_table_frees_pages_of_index_method_with_backing_btrees_after_table_rename(
     tmp_db: TempDatabase,
 ) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, embedding)")
         .unwrap();
     conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_sparse_ivf (embedding)")
@@ -372,15 +376,15 @@ fn drop_table_frees_pages_of_index_method_with_backing_btrees_after_table_rename
 }
 
 // This raw-cursor test manually opens pager write transactions.
-#[turso_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
 fn test_vector_sparse_ivf_insert_query(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let index = VectorSparseInvertedIndexMethod;
     let attached = index
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "t".to_string(),
                 index_name: "t_idx".to_string(),
@@ -467,15 +471,15 @@ fn test_vector_sparse_ivf_insert_query(tmp_db: TempDatabase) {
 }
 
 // This raw-cursor test manually opens pager write transactions.
-#[turso_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE t(name, embedding)")]
 fn test_vector_sparse_ivf_update(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let index = VectorSparseInvertedIndexMethod;
     let attached = index
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "t".to_string(),
                 index_name: "t_idx".to_string(),
@@ -553,9 +557,9 @@ fn test_vector_sparse_ivf_update(tmp_db: TempDatabase) {
     assert!(!run(&tmp_db, || reader.query_next()).unwrap());
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_vector_sparse_ivf_mvcc_sql(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding)")
         .unwrap();
     conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_sparse_ivf (embedding)")
@@ -568,7 +572,7 @@ fn test_vector_sparse_ivf_mvcc_sql(tmp_db: TempDatabase) {
     .unwrap();
 
     let nearest = |vector: &str| {
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             &format!(
                 "SELECT id FROM vectors \
@@ -602,9 +606,9 @@ fn test_vector_sparse_ivf_mvcc_sql(tmp_db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn vector_index_rejected_update_rollback(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE v(id INTEGER PRIMARY KEY, e)")
         .unwrap();
     conn.execute("CREATE INDEX vi ON v USING toy_vector_sparse_ivf (e)")
@@ -623,12 +627,12 @@ fn vector_index_rejected_update_rollback(tmp_db: TempDatabase) {
             .contains("first value must be sparse vector"));
         assert_eq!(conn.get_auto_commit(), !explicit_transaction);
         assert_eq!(
-            limbo_exec_rows(&conn, "SELECT id, vector_extract(e) FROM v"),
+            zefirdb_exec_rows(&conn, "SELECT id, vector_extract(e) FROM v"),
             vec![row![1, "[1,0,0]"]]
         );
-        integrity_results.push(limbo_exec_rows(&conn, "PRAGMA integrity_check"));
+        integrity_results.push(zefirdb_exec_rows(&conn, "PRAGMA integrity_check"));
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &conn,
                 "SELECT id FROM v ORDER BY vector_distance_jaccard(e, vector32_sparse('[1,0,0]')) LIMIT 1"
             ),
@@ -641,14 +645,14 @@ fn vector_index_rejected_update_rollback(tmp_db: TempDatabase) {
     assert_eq!(integrity_results, vec![vec![row!["ok"]]; 2]);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn vector_index_refuses_a_vector_whose_components_sum_to_nan(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE v(id INTEGER PRIMARY KEY, e)")
         .unwrap();
     conn.execute("CREATE INDEX vi ON v USING toy_vector_sparse_ivf (e)")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT hex(vector32_sparse('[1,2,0]'))");
+    let rows = zefirdb_exec_rows(&conn, "SELECT hex(vector32_sparse('[1,2,0]'))");
     let rusqlite::types::Value::Text(finite) = &rows[0][0] else {
         panic!("hex() returns text");
     };
@@ -675,14 +679,14 @@ fn vector_index_refuses_a_vector_whose_components_sum_to_nan(tmp_db: TempDatabas
     insert(1, [f32::INFINITY, 2.0]).unwrap();
     insert(2, [1.0, 2.0]).unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "PRAGMA integrity_check"),
+        zefirdb_exec_rows(&conn, "PRAGMA integrity_check"),
         vec![row!["ok"]]
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn vector_argument_dependencies_own_row(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     for sql in [
         "CREATE TABLE vectors(id INTEGER PRIMARY KEY, embedding, query)",
         "CREATE INDEX vx ON vectors USING toy_vector_sparse_ivf(embedding)",
@@ -694,13 +698,13 @@ fn vector_argument_dependencies_own_row(tmp_db: TempDatabase) {
         conn.execute(sql).unwrap();
     }
     let query = "SELECT id FROM vectors ORDER BY vector_distance_jaccard(embedding, query) LIMIT 2";
-    assert_eq!(limbo_exec_rows(&conn, query), vec![row![2], row![3]]);
-    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+    assert_eq!(zefirdb_exec_rows(&conn, query), vec![row![2], row![3]]);
+    let plan = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
     assert_that!(plan).has_no_step_containing("INDEX METHOD");
 }
 
 // This differential harness disables automatic WAL actions on both databases.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vector_sparse_ivf_fuzz(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
 
@@ -728,8 +732,8 @@ fn test_vector_sparse_ivf_fuzz(tmp_db: TempDatabase) {
             simple_db.path,
             index_db.path,
         );
-        let simple_conn = simple_db.connect_limbo();
-        let index_conn = index_db.connect_limbo();
+        let simple_conn = simple_db.connect_zefirdb();
+        let index_conn = index_db.connect_zefirdb();
         simple_conn.wal_auto_actions_disable();
         index_conn.wal_auto_actions_disable();
         index_conn
@@ -784,8 +788,8 @@ fn test_vector_sparse_ivf_fuzz(tmp_db: TempDatabase) {
                     "SELECT key, vector_distance_jaccard(embedding, vector32_sparse('{v}')) as d FROM t ORDER BY d LIMIT {k}"
                 );
                 tracing::info!("({}) {}", operation, sql);
-                let simple_rows = limbo_exec_rows(&simple_conn, &sql);
-                let index_rows = limbo_exec_rows(&index_conn, &sql);
+                let simple_rows = zefirdb_exec_rows(&simple_conn, &sql);
+                let index_rows = zefirdb_exec_rows(&index_conn, &sql);
                 tracing::info!("simple: {:?}, index_rows: {:?}", simple_rows, index_rows);
                 assert!(index_rows.len() <= simple_rows.len());
                 for (a, b) in index_rows.iter().zip(simple_rows.iter()) {
@@ -825,13 +829,15 @@ fn test_vector_sparse_ivf_fuzz(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")]
+#[zefirdb_macros::test(
+    init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)"
+)]
 fn test_fts_create_destroy(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let schema_rows = || {
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT name FROM sqlite_master WHERE type='table' OR type='index'",
         )
@@ -849,7 +855,7 @@ fn test_fts_create_destroy(tmp_db: TempDatabase) {
     let index = FtsIndexMethod;
     let attached = index
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "docs".to_string(),
                 index_name: "fts_docs".to_string(),
@@ -895,15 +901,17 @@ fn test_fts_create_destroy(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")]
+#[zefirdb_macros::test(
+    init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)"
+)]
 fn test_fts_insert_query(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     let index = FtsIndexMethod;
     let attached = index
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "docs".to_string(),
                 index_name: "fts_docs".to_string(),
@@ -954,8 +962,8 @@ fn test_fts_insert_query(tmp_db: TempDatabase) {
         .unwrap();
 
         let values = [
-            Register::Value(Value::Text(turso_core::types::Text::from(title))),
-            Register::Value(Value::Text(turso_core::types::Text::from(body))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from(title))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from(body))),
             Register::Value(Value::from_i64(id)),
         ];
         run(&tmp_db, || cursor.insert(&values)).unwrap();
@@ -982,9 +990,9 @@ fn test_fts_insert_query(tmp_db: TempDatabase) {
         // Pattern 0 = fts_score pattern with ORDER BY DESC LIMIT
         let values = [
             Register::Value(Value::from_i64(0)), // pattern index
-            Register::Value(Value::Text(turso_core::types::Text::from("Rust"))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from("Rust"))),
             Register::Value(Value::from_i64(10)), // limit
-            Register::Value(Value::Text(turso_core::types::Text::from("0,1"))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from("0,1"))),
         ];
         assert!(run(&tmp_db, || cursor.query_start(&values)).unwrap());
 
@@ -1019,9 +1027,9 @@ fn test_fts_insert_query(tmp_db: TempDatabase) {
 
         let values = [
             Register::Value(Value::from_i64(0)),
-            Register::Value(Value::Text(turso_core::types::Text::from("Python"))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from("Python"))),
             Register::Value(Value::from_i64(10)),
-            Register::Value(Value::Text(turso_core::types::Text::from("0,1"))),
+            Register::Value(Value::Text(zefirdb_core::types::Text::from("0,1"))),
         ];
         assert!(run(&tmp_db, || cursor.query_start(&values)).unwrap());
 
@@ -1032,9 +1040,9 @@ fn test_fts_insert_query(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_query_input_types(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE d(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX fx ON d USING fts(body)")
@@ -1045,7 +1053,7 @@ fn test_fts_query_input_types(tmp_db: TempDatabase) {
     for (query, expected) in [("NULL", vec![]), ("42", vec![1]), ("7.5", vec![3])] {
         for suffix in ["", " LIMIT 10"] {
             let sql = format!("SELECT id FROM d WHERE fts_match(body, {query}){suffix}");
-            let rows = limbo_exec_rows(&conn, &sql);
+            let rows = zefirdb_exec_rows(&conn, &sql);
             assert_that!(rows)
                 .named(&sql)
                 .column(0)
@@ -1055,9 +1063,9 @@ fn test_fts_query_input_types(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_bound_query_input_types(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE d(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX fx ON d USING fts(body)")
@@ -1100,10 +1108,10 @@ fn test_fts_bound_query_input_types(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_sql_queries(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and FTS index via SQL
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
@@ -1122,7 +1130,7 @@ fn test_fts_sql_queries(tmp_db: TempDatabase) {
         .unwrap();
 
     // Test fts_score with fts_match query (FTS index requires fts_match in WHERE to be used)
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'database') as score, id, title FROM articles WHERE fts_match(title, body, 'database') ORDER BY score DESC LIMIT 10",
     );
@@ -1133,7 +1141,7 @@ fn test_fts_sql_queries(tmp_db: TempDatabase) {
 
     // Test fts_match in WHERE clause with fts_score (combined pattern)
     // 'web' appears in doc 2 ("Web Development") and doc 4 ("web services")
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'web') as score, id, title FROM articles WHERE fts_match(title, body, 'web')",
     );
@@ -1144,10 +1152,10 @@ fn test_fts_sql_queries(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_order_by_and_limit(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and FTS index
     conn.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
@@ -1166,7 +1174,7 @@ fn test_fts_order_by_and_limit(tmp_db: TempDatabase) {
         .unwrap();
 
     // Test ORDER BY score DESC LIMIT
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'test') as score, id FROM notes WHERE fts_match(title, body, 'test') ORDER BY score DESC LIMIT 2",
     );
@@ -1178,7 +1186,7 @@ fn test_fts_order_by_and_limit(tmp_db: TempDatabase) {
         });
 
     // Test without LIMIT - should return all matches
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'test') as score, id FROM notes WHERE fts_match(title, body, 'test') ORDER BY score DESC",
     );
@@ -1191,10 +1199,10 @@ fn test_fts_order_by_and_limit(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_match_with_order_by_column_and_limit(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT, created_at INTEGER)")
         .unwrap();
@@ -1212,7 +1220,7 @@ fn test_fts_match_with_order_by_column_and_limit(tmp_db: TempDatabase) {
     )
     .unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM notes WHERE fts_match(body, 'cache') ORDER BY created_at DESC LIMIT 2",
     );
@@ -1220,7 +1228,7 @@ fn test_fts_match_with_order_by_column_and_limit(tmp_db: TempDatabase) {
         .column(0)
         .contains_exactly([Cell::from(2), Cell::from(7)]);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(body, 'cache') AS score FROM notes WHERE fts_match(body, 'cache') ORDER BY created_at LIMIT 1",
     );
@@ -1231,10 +1239,10 @@ fn test_fts_match_with_order_by_column_and_limit(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_limit_zero_and_negative(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
         .unwrap();
@@ -1248,19 +1256,19 @@ fn test_fts_limit_zero_and_negative(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO articles VALUES (3, 'no match', 'something else')")
         .unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'hello') as score FROM articles ORDER BY score DESC LIMIT 0",
     );
     assert!(rows.is_empty());
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'hello') as score FROM articles ORDER BY score DESC LIMIT -1",
     );
     assert_eq!(rows.len(), 2);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'hello') as score FROM articles WHERE fts_match(title, body, 'hello') ORDER BY score DESC",
     );
@@ -1270,10 +1278,10 @@ fn test_fts_limit_zero_and_negative(tmp_db: TempDatabase) {
 /// Test FTS function recognition mode - queries that don't match predefined patterns
 /// but are optimized via fts_match/fts_score function detection.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_function_recognition(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table with extra columns to ensure queries don't match simple patterns
     conn.execute(
@@ -1304,7 +1312,7 @@ fn test_fts_function_recognition(tmp_db: TempDatabase) {
     // Test 1: Query with many extra SELECT columns (doesn't match patterns)
     // This exercises function recognition: pattern expects only fts_score() as score
     // but we SELECT multiple additional columns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, author, title, category, views, fts_score(title, body, 'Rust') as score FROM articles WHERE fts_match(title, body, 'Rust')",
     );
@@ -1314,7 +1322,7 @@ fn test_fts_function_recognition(tmp_db: TempDatabase) {
         .contains_exactly_in_any_order([Cell::from(1), Cell::from(3), Cell::from(4)]);
 
     // Test 2: Query with extra WHERE and multiple columns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, title, views FROM articles WHERE fts_match(title, body, 'Rust') AND author = 'Alice'",
     );
@@ -1324,7 +1332,7 @@ fn test_fts_function_recognition(tmp_db: TempDatabase) {
         .contains_exactly_in_any_order([Cell::from(1), Cell::from(3)]);
 
     // Test 3: Complex query with score, extra columns, WHERE, and ORDER BY
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'Rust') as score, id, title, author FROM articles WHERE fts_match(title, body, 'Rust') AND category = 'tech' ORDER BY score DESC",
     );
@@ -1336,7 +1344,7 @@ fn test_fts_function_recognition(tmp_db: TempDatabase) {
         });
 
     // Test 4: Query with only fts_match (no fts_score) and extra columns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, author, views FROM articles WHERE fts_match(title, body, 'Python')",
     );
@@ -1362,10 +1370,10 @@ fn scores_never_increase(scores: &[rusqlite::types::Value]) -> bool {
 /// Test query patterns that wouldn't work with pattern-based matching
 /// but should work with function recognition.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute(
         "CREATE TABLE docs(id INTEGER PRIMARY KEY, author TEXT, category TEXT, title TEXT, body TEXT, created_at INTEGER)",
@@ -1392,14 +1400,14 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
 
     // Test 1: SELECT specific columns (not * or just score) - wouldn't match patterns
     // Patterns expect SELECT * or SELECT fts_score(...) as score
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, title FROM docs WHERE fts_match(title, body, 'Rust')",
     );
     assert_eq!(rows.len(), 4); // Posts 1, 3, 4, 5
 
     // Test 2: ORDER BY non-score column ASC - patterns only support ORDER BY score DESC
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, title FROM docs WHERE fts_match(title, body, 'Rust') ORDER BY id ASC",
     );
@@ -1409,7 +1417,7 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
         .contains_exactly([Cell::from(1), Cell::from(3), Cell::from(4), Cell::from(5)]);
 
     // Test 3: ORDER BY non-score column DESC - wouldn't match patterns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, created_at FROM docs WHERE fts_match(title, body, 'Rust') ORDER BY created_at DESC",
     );
@@ -1425,7 +1433,7 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
 
     // Test 4: Multiple WHERE conditions with different operators
     // Patterns don't have additional WHERE conditions
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Rust') AND created_at >= 3000 AND author = 'Alice'",
     );
@@ -1435,14 +1443,14 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
         .contains_exactly_in_any_order([Cell::from(3), Cell::from(5)]);
 
     // Test 5: LIMIT with non-pattern SELECT columns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, author FROM docs WHERE fts_match(title, body, 'Rust') LIMIT 2",
     );
     assert_eq!(rows.len(), 2); // Should return exactly 2 rows
 
     // Test 6: Computed expressions in SELECT - patterns don't handle expressions
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, author || ' wrote ' || title as description FROM docs WHERE fts_match(title, body, 'Python')",
     );
@@ -1452,7 +1460,7 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
         .is_equal_to(Cell::from("Bob wrote Python Guide"));
 
     // Test 7: fts_score with extra columns and WHERE - wouldn't match combined patterns
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'Rust') as score, id, author, category FROM docs WHERE fts_match(title, body, 'Rust') AND category = 'tech'",
     );
@@ -1467,7 +1475,7 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
         .all_satisfy(|score| matches!(score, rusqlite::types::Value::Real(score) if *score > 0.0));
 
     // Test 8: Multiple SELECT expressions with score
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id * 10 as id_times_ten, fts_score(title, body, 'Rust') as score FROM docs WHERE fts_match(title, body, 'Rust')",
     );
@@ -1485,10 +1493,10 @@ fn test_fts_flexible_query_patterns(tmp_db: TempDatabase) {
 
 /// Test FTS with different tokenizer configurations via WITH clause
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Test 1: Default tokenizer (should work without WITH clause)
     conn.execute("CREATE TABLE docs_default(id INTEGER PRIMARY KEY, content TEXT)")
@@ -1502,7 +1510,7 @@ fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
         .unwrap();
 
     // Default tokenizer lowercases, so "hello" should match both
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs_default WHERE fts_match(content, 'hello')",
     );
@@ -1522,7 +1530,7 @@ fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
         .unwrap();
 
     // Raw tokenizer should only match exact string
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs_raw WHERE fts_match(tag, 'user-123')",
     );
@@ -1532,7 +1540,7 @@ fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
         .is_equal_to(Cell::from(1));
 
     // Partial match should NOT work with raw tokenizer
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs_raw WHERE fts_match(tag, 'user')",
     );
@@ -1552,7 +1560,7 @@ fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
         .unwrap();
 
     // Simple tokenizer does basic split but preserves case
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs_simple WHERE fts_match(content, 'Hello')",
     );
@@ -1562,10 +1570,10 @@ fn test_fts_tokenizer_configuration(tmp_db: TempDatabase) {
 
 /// Test that invalid tokenizer names are rejected
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_invalid_tokenizer_rejected(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")
         .unwrap();
@@ -1579,10 +1587,10 @@ fn test_fts_invalid_tokenizer_rejected(tmp_db: TempDatabase) {
 
 /// Test FTS with ngram tokenizer for substring matching
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_ngram_tokenizer(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT)")
         .unwrap();
@@ -1600,7 +1608,7 @@ fn test_fts_ngram_tokenizer(tmp_db: TempDatabase) {
 
     // Ngram tokenizer should allow partial matches
     // Search for "Pho" should match "iPhone"
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM products WHERE fts_match(name, 'Pho')",
     );
@@ -1608,7 +1616,7 @@ fn test_fts_ngram_tokenizer(tmp_db: TempDatabase) {
     assert!(!rows.is_empty());
 
     // Ngram should also follow the default/simple tokenizer case-insensitive behavior
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM products WHERE fts_match(name, 'pho')",
     );
@@ -1618,7 +1626,7 @@ fn test_fts_ngram_tokenizer(tmp_db: TempDatabase) {
         .is_equal_to(Cell::from(1));
 
     // Search for "Gal" should match "Galaxy"
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM products WHERE fts_match(name, 'Gal')",
     );
@@ -1626,9 +1634,9 @@ fn test_fts_ngram_tokenizer(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_en_stem_tokenizer_matches_other_forms_of_a_word(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1638,7 +1646,7 @@ fn test_fts_en_stem_tokenizer_matches_other_forms_of_a_word(tmp_db: TempDatabase
         .unwrap();
 
     for (query, expected_id) in [("running", 1), ("RUN", 1), ("walks", 2)] {
-        let rows = limbo_exec_rows(
+        let rows = zefirdb_exec_rows(
             &conn,
             &format!("SELECT id FROM notes WHERE fts_match(body, '{query}')"),
         );
@@ -1650,9 +1658,9 @@ fn test_fts_en_stem_tokenizer_matches_other_forms_of_a_word(tmp_db: TempDatabase
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1667,7 +1675,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
     .unwrap();
 
     for query in ["машиной", "МАШИНАМИ"] {
-        let rows = limbo_exec_rows(
+        let rows = zefirdb_exec_rows(
             &conn,
             &format!("SELECT id FROM notes WHERE fts_match(body, '{query}') ORDER BY id"),
         );
@@ -1676,7 +1684,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
             .contains_exactly([Cell::from(1), Cell::from(2)]);
     }
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM notes WHERE fts_match(body, 'корабль') ORDER BY id",
     );
@@ -1689,7 +1697,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
     )
     .unwrap();
     for query in ["ёлки", "елки", "ёлка", "ёлкой", "ЁЛКИ", "ЕЛКИ"] {
-        let rows = limbo_exec_rows(
+        let rows = zefirdb_exec_rows(
             &conn,
             &format!("SELECT id FROM notes WHERE fts_match(body, '{query}') ORDER BY id"),
         );
@@ -1701,7 +1709,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
         ]);
     }
     for query in ["самолёт", "самолет"] {
-        let rows = limbo_exec_rows(
+        let rows = zefirdb_exec_rows(
             &conn,
             &format!("SELECT id FROM notes WHERE fts_match(body, '{query}') ORDER BY id"),
         );
@@ -1713,7 +1721,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
     let long_token = "я".repeat(25); // 50 UTF-8 bytes; ru_stem has no 40-byte filter.
     conn.execute(format!("INSERT INTO notes VALUES (4, '{long_token}')"))
         .unwrap();
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         &format!("SELECT id FROM notes WHERE fts_match(body, '{long_token}')"),
     );
@@ -1730,7 +1738,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
     drop(conn);
     drop(tmp_db);
 
-    let db = turso_core::Database::open_file_with_flags(
+    let db = zefirdb_core::Database::open_file_with_flags(
         io,
         path.to_str().unwrap(),
         flags,
@@ -1743,7 +1751,7 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM notes WHERE fts_match(body, 'машиной') ORDER BY id"
         ),
@@ -1758,10 +1766,10 @@ fn test_fts_ru_stem_tokenizer_matches_russian_word_forms(tmp_db: TempDatabase) {
 /// A one-character typo in a WITH clause key must be an error, not a
 /// silently different index (issue #8169).
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_rejects_typo_key(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1775,10 +1783,10 @@ fn fts_with_clause_rejects_typo_key(tmp_db: TempDatabase) {
 
 /// An unrecognised extra key next to a valid one must also be an error.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_rejects_unknown_key(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1794,10 +1802,10 @@ fn fts_with_clause_rejects_unknown_key(tmp_db: TempDatabase) {
 /// The same key spelled in two casings must be rejected as a duplicate,
 /// not have one spelling silently win.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_rejects_duplicate_key_across_casings(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1813,10 +1821,10 @@ fn fts_with_clause_rejects_duplicate_key_across_casings(tmp_db: TempDatabase) {
 /// Keys are case-insensitive like other SQL keywords in DDL: a mis-cased
 /// key must configure the index, not be silently ignored (issue #8169).
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_treats_keys_case_insensitively(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1827,7 +1835,7 @@ fn fts_with_clause_treats_keys_case_insensitively(tmp_db: TempDatabase) {
 
     // Only ngram can match the 2-character prefix 'al'; the default
     // tokenizer indexes whole words and returns nothing.
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'al')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'al')");
     assert_eq!(
         rows.len(),
         1,
@@ -1840,10 +1848,10 @@ fn fts_with_clause_treats_keys_case_insensitively(tmp_db: TempDatabase) {
 /// of (2, 3) a 1-character query term can never match; min_gram = 1 makes
 /// it match.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_configures_ngram_window(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE narrow(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1853,7 +1861,7 @@ fn fts_with_clause_configures_ngram_window(tmp_db: TempDatabase) {
     .unwrap();
     conn.execute("INSERT INTO narrow VALUES (1, 'alpha')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM narrow WHERE fts_match(body, 'a')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM narrow WHERE fts_match(body, 'a')");
     assert_eq!(
         rows.len(),
         1,
@@ -1868,7 +1876,7 @@ fn fts_with_clause_configures_ngram_window(tmp_db: TempDatabase) {
         .unwrap();
     conn.execute("INSERT INTO wide VALUES (1, 'alpha')")
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM wide WHERE fts_match(body, 'a')");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM wide WHERE fts_match(body, 'a')");
     assert_eq!(
         rows.len(),
         0,
@@ -1879,10 +1887,10 @@ fn fts_with_clause_configures_ngram_window(tmp_db: TempDatabase) {
 /// Bad ngram window values must fail at CREATE INDEX time with a clear
 /// error rather than falling back to the default window.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_with_clause_rejects_bad_ngram_window(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -1906,9 +1914,9 @@ fn fts_with_clause_rejects_bad_ngram_window(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_functions_require_selected_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT, other TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -1929,7 +1937,7 @@ fn test_fts_functions_require_selected_index(tmp_db: TempDatabase) {
     ] {
         let error = conn.prepare(sql).expect_err(sql);
         assert!(
-            matches!(&error, turso_core::LimboError::ParseError(_)),
+            matches!(&error, zefirdb_core::ZefirError::ParseError(_)),
             "expected a parse error for {sql}, got {error}"
         );
         assert!(error.to_string().contains("FTS"), "{sql}: {error}");
@@ -1937,16 +1945,16 @@ fn test_fts_functions_require_selected_index(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_highlight_without_selected_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("INSERT INTO docs VALUES (1, 'haystack'), (2, 'a needle in the haystack')")
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT fts_highlight(body, '<b>', '</b>', 'needle') FROM docs WHERE id = 2"
         ),
@@ -1955,7 +1963,7 @@ fn test_fts_highlight_without_selected_index(tmp_db: TempDatabase) {
         )]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT fts_highlight('quick fox', '<b>', '</b>', 'fox')"
         ),
@@ -1966,9 +1974,9 @@ fn test_fts_highlight_without_selected_index(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_score_uses_selected_match_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -1976,7 +1984,7 @@ fn test_fts_score_uses_selected_match_index(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (1, 'quick'), (2, 'quick quick quick')")
         .unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(body, 'quick') FROM docs WHERE fts_match(body, 'quick') AND id > 0 ORDER BY id",
     );
@@ -1993,9 +2001,9 @@ fn test_fts_score_uses_selected_match_index(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(title, body)")
@@ -2003,7 +2011,7 @@ fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (1, 'needle', 'haystack'), (2, 'haystack', 'needle')")
         .unwrap();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(body, 'needle') FROM docs \
          WHERE fts_match(body, 'needle') ORDER BY id",
@@ -2012,22 +2020,22 @@ fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
     assert_eq!(rows[0][0], rusqlite::types::Value::Integer(2));
     assert!(matches!(rows[0][1], rusqlite::types::Value::Real(score) if score > 0.0));
 
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM docs WHERE body MATCH 'needle'");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE body MATCH 'needle'");
     assert_eq!(rows, vec![vec![rusqlite::types::Value::Integer(2)]]);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(body, 'needle') AS score FROM docs ORDER BY score DESC LIMIT 1",
     );
     assert_eq!(rows[0][0], rusqlite::types::Value::Integer(2));
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, 'needle')",
     );
     assert_eq!(rows, vec![vec![rusqlite::types::Value::Integer(1)]]);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'needle') ORDER BY id",
     );
@@ -2035,7 +2043,7 @@ fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
     assert_eq!(rows[0][0], rusqlite::types::Value::Integer(1));
     assert_eq!(rows[1][0], rusqlite::types::Value::Integer(2));
 
-    let error = limbo_exec_rows_fallible(
+    let error = zefirdb_exec_rows_fallible(
         &tmp_db,
         &conn,
         "SELECT fts_score(title, body, 'needle') FROM docs WHERE fts_match(body, 'needle')",
@@ -2051,7 +2059,7 @@ fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
         "INSERT INTO more VALUES (1, 'needle', '', ''), (2, '', 'needle', ''), (3, '', '', 'needle')",
     )
     .unwrap();
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM more WHERE fts_match(body, title, 'needle') ORDER BY id",
     );
@@ -2066,10 +2074,10 @@ fn test_fts_query_restricts_matches_to_named_field(tmp_db: TempDatabase) {
 
 /// Test fts_highlight with FTS index queries
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_highlight_with_fts_query(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and FTS index
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
@@ -2085,7 +2093,7 @@ fn test_fts_highlight_with_fts_query(tmp_db: TempDatabase) {
 
     // Query with fts_match and fts_highlight together
     // New signature: fts_highlight(text..., before_tag, after_tag, query)
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_highlight(body, '<mark>', '</mark>', 'database') as highlighted FROM articles WHERE fts_match(title, body, 'database')",
     );
@@ -2111,9 +2119,9 @@ fn test_fts_highlight_with_fts_query(tmp_db: TempDatabase) {
 
 /// Test fts_highlight with NULL values
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_highlight_null_handling(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(body TEXT)").unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
@@ -2124,7 +2132,7 @@ fn test_fts_highlight_null_handling(tmp_db: TempDatabase) {
         "SELECT fts_highlight(body, NULL, '</b>', 'text') FROM docs WHERE fts_match(body, 'text')",
         "SELECT fts_highlight(body, '<b>', NULL, 'text') FROM docs WHERE fts_match(body, 'text')",
     ] {
-        assert_that!(limbo_exec_rows(&conn, sql))
+        assert_that!(zefirdb_exec_rows(&conn, sql))
             .single_element()
             .is_equal_to(row![NULL]);
     }
@@ -2132,10 +2140,10 @@ fn test_fts_highlight_null_handling(tmp_db: TempDatabase) {
 
 /// Test field weights configuration for FTS indexes
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_field_weights(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table with title and body columns
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
@@ -2154,7 +2162,7 @@ fn test_fts_field_weights(tmp_db: TempDatabase) {
         .unwrap();
 
     // Search for "rust" - article 1 has it in title (2x boost), article 2 has it in body (1x boost)
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(title, body, 'rust') as score FROM articles WHERE fts_match(title, body, 'rust') ORDER BY score DESC",
     );
@@ -2180,10 +2188,10 @@ fn test_fts_field_weights(tmp_db: TempDatabase) {
 
 /// Test that invalid weight configurations are rejected
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_invalid_weights_rejected(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
         .unwrap();
@@ -2214,12 +2222,12 @@ fn test_fts_invalid_weights_rejected(tmp_db: TempDatabase) {
 /// This tests that FTS cursor caching doesn't share pending_writes between cursors,
 /// which would cause writes from one cursor to affect the Drop behavior of another.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)"
 )]
 fn test_fts_query_insert_query_no_panic(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create FTS index
     conn.execute("CREATE INDEX fts_articles ON articles USING fts (title, body)")
@@ -2234,19 +2242,19 @@ fn test_fts_query_insert_query_no_panic(tmp_db: TempDatabase) {
         .unwrap();
 
     // Query a few times (this caches the directory)
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT * FROM articles WHERE fts_match(title, body, 'Rust')",
     );
     assert_eq!(rows.len(), 1);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT * FROM articles WHERE fts_match(title, body, 'Python')",
     );
     assert_eq!(rows.len(), 1);
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT * FROM articles WHERE fts_match(title, body, 'programming')",
     );
@@ -2257,12 +2265,12 @@ fn test_fts_query_insert_query_no_panic(tmp_db: TempDatabase) {
         .unwrap();
 
     // Query again, should NOT panic with "dirty pages must be empty for read txn"
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT * FROM articles WHERE fts_match(title, body, 'Go')",
     );
     assert_eq!(rows.len(), 1);
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT * FROM articles WHERE fts_match(title, body, 'Rust')",
     );
@@ -2279,12 +2287,12 @@ fn test_fts_query_insert_query_no_panic(tmp_db: TempDatabase) {
 /// 7. Large update
 /// 8. Query again
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, category TEXT, title TEXT, body TEXT)"
 )]
 fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // 1. Create FTS index
     conn.execute("CREATE INDEX fts_docs ON docs USING fts (title, body)")
@@ -2344,21 +2352,21 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
     }
 
     // 2. Query with FTS methods - verify initial state
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Rust')",
     );
     assert!(!rows.is_empty(), "Should find Rust documents");
     let rust_count_initial = rows.len();
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Python')",
     );
     assert!(!rows.is_empty(), "Should find Python documents");
 
     // Query with score ordering
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'programming') as score, id FROM docs WHERE fts_match(title, body, 'programming') ORDER BY score DESC LIMIT 10",
     );
@@ -2373,7 +2381,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
         .unwrap();
 
     // 4. Query again - verify inserts are indexed
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Rust')",
     );
@@ -2386,7 +2394,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
     );
 
     // Verify specific new document is findable
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'ownership borrowing')",
     );
@@ -2401,7 +2409,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
 
     // 6. Query again - verify delete is reflected
     // Note: FTS delete support depends on implementation
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Advanced Techniques')",
     );
@@ -2411,7 +2419,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
         .is_empty();
 
     // Other documents should still be queryable
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'ownership')",
     );
@@ -2427,7 +2435,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
 
     // 8. Query again after update
     // Note: FTS update support may vary - just verify no panics and basic queries work
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Python')",
     );
@@ -2436,7 +2444,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
         "Should still find Python documents after update"
     );
 
-    let _science_rows = limbo_exec_rows(
+    let _science_rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'science')",
     );
@@ -2444,7 +2452,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
     // Note: "science" might be in body text or not
 
     // Verify fts_score still works
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'database') as score, id FROM docs WHERE fts_match(title, body, 'database') ORDER BY score DESC",
     );
@@ -2458,7 +2466,7 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
     }
 
     // Final verification - complex query with multiple conditions
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(title, body, 'Rust') as score, id, category FROM docs WHERE fts_match(title, body, 'Rust') AND category = 'tech' ORDER BY score DESC LIMIT 5",
     );
@@ -2479,12 +2487,12 @@ fn test_fts_comprehensive_lifecycle(tmp_db: TempDatabase) {
 
 /// Test FTS behavior with explicit transactions
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(
+#[zefirdb_macros::test(
     init_sql = "CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, content TEXT)"
 )]
 fn test_fts_with_explicit_transactions(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create FTS index
     conn.execute("CREATE INDEX fts_articles ON articles USING fts (title, content)")
@@ -2497,7 +2505,7 @@ fn test_fts_with_explicit_transactions(tmp_db: TempDatabase) {
     .unwrap();
 
     // Verify initial data is indexed
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, content, 'Rust')",
     );
@@ -2518,13 +2526,13 @@ fn test_fts_with_explicit_transactions(tmp_db: TempDatabase) {
     conn.execute("COMMIT").unwrap();
 
     // Verify all data is now indexed
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, content, 'Rust')",
     );
     assert_eq!(rows.len(), 2, "Should find 2 Rust articles after commit");
 
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, content, 'Python')",
     );
@@ -2537,14 +2545,14 @@ fn test_fts_with_explicit_transactions(tmp_db: TempDatabase) {
     conn.execute("ROLLBACK").unwrap();
 
     // Verify rollback worked - Go article should not exist
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, content, 'Go')",
     );
     assert_eq!(rows.len(), 0, "Should not find Go article after rollback");
 
     // Verify other data still intact
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, content, 'Rust')",
     );
@@ -2556,9 +2564,9 @@ fn test_fts_with_explicit_transactions(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -2568,7 +2576,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'committed') ORDER BY id"
         ),
@@ -2585,7 +2593,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (3, 'ephemeral insert')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'ephemeral') ORDER BY id"
         ),
@@ -2597,7 +2605,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
     conn.execute("ROLLBACK").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'committed') ORDER BY id"
         ),
@@ -2606,7 +2614,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
             vec![rusqlite::types::Value::Integer(2)],
         ]
     );
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(body, 'ephemeral')"
     )
@@ -2620,7 +2628,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
         .unwrap();
     conn.execute("COMMIT").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'durable') ORDER BY id"
         ),
@@ -2633,7 +2641,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
     conn.execute("OPTIMIZE INDEX docs_fts").unwrap();
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'durable') ORDER BY id"
         ),
@@ -2647,7 +2655,7 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'durable') ORDER BY id"
         ),
@@ -2664,9 +2672,9 @@ fn test_fts_mvcc_lifecycle(tmp_db: TempDatabase) {
 /// ran, and its WAL write lock was never released — every later writer got
 /// Busy until the process died.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_dropped_connection_mid_transaction_releases_locks(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -2686,15 +2694,15 @@ fn fts_dropped_connection_mid_transaction_releases_locks(tmp_db: TempDatabase) {
 
     // A fresh connection must be able to write; the dropped transaction's
     // row must be gone.
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     fresh
         .execute("INSERT INTO docs VALUES (2, 'world')")
         .unwrap();
     assert!(
-        limbo_exec_rows(&fresh, "SELECT id FROM docs WHERE fts_match(body, 'hello')").is_empty()
+        zefirdb_exec_rows(&fresh, "SELECT id FROM docs WHERE fts_match(body, 'hello')").is_empty()
     );
     assert_eq!(
-        limbo_exec_rows(&fresh, "SELECT id FROM docs WHERE fts_match(body, 'world')"),
+        zefirdb_exec_rows(&fresh, "SELECT id FROM docs WHERE fts_match(body, 'world')"),
         vec![vec![rusqlite::types::Value::Integer(2)]]
     );
 }
@@ -2706,9 +2714,9 @@ fn fts_dropped_connection_mid_transaction_releases_locks(tmp_db: TempDatabase) {
 /// writer must be refused, the statement must roll back atomically, and the
 /// index must stay fully usable.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_second_write_cursor_in_one_statement_fails_cleanly(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(a TEXT)").unwrap();
     conn.execute("CREATE INDEX ft ON t USING fts(a)").unwrap();
@@ -2723,13 +2731,13 @@ fn fts_second_write_cursor_in_one_statement_fails_cleanly(tmp_db: TempDatabase) 
     assert!(conn.execute("INSERT INTO t VALUES ('go')").is_err());
     // ...and the whole statement must roll back, keeping table and index in
     // sync (previously the base row committed and the index died on disk).
-    assert!(limbo_exec_rows(&conn, "SELECT rowid FROM t").is_empty());
+    assert!(zefirdb_exec_rows(&conn, "SELECT rowid FROM t").is_empty());
 
     // The index must stay healthy and writable afterwards.
     conn.execute("DROP TRIGGER tr").unwrap();
     conn.execute("INSERT INTO t VALUES ('after')").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT a FROM t WHERE fts_match(a, 'after')"),
+        zefirdb_exec_rows(&conn, "SELECT a FROM t WHERE fts_match(a, 'after')"),
         vec![vec![rusqlite::types::Value::Text("after".to_string())]]
     );
 }
@@ -2741,37 +2749,37 @@ fn fts_second_write_cursor_in_one_statement_fails_cleanly(tmp_db: TempDatabase) 
 /// `is_in_write_tx()` guard is false, so a read followed by a write used to
 /// lose every later FTS write silently.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_temp_db_write_after_cached_read_reaches_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TEMP TABLE t(a TEXT)").unwrap();
     conn.execute("CREATE INDEX temp.ft ON t USING fts(a)")
         .unwrap();
     // Warm the read cache for the TEMP database before any write.
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
+        zefirdb_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
         Vec::<Vec<rusqlite::types::Value>>::new()
     );
 
     conn.execute("INSERT INTO t VALUES ('alpha')").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
+        zefirdb_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
 
     conn.execute("DELETE FROM t WHERE rowid = 1").unwrap();
     // The deleted row must not come back as a phantom from a stale index.
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
+        zefirdb_exec_rows(&conn, "SELECT rowid FROM t WHERE fts_match(a, 'alpha')"),
         Vec::<Vec<rusqlite::types::Value>>::new()
     );
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_trigger_writes_survive_repeated_subprogram_runs(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -2789,7 +2797,7 @@ fn fts_trigger_writes_survive_repeated_subprogram_runs(tmp_db: TempDatabase) {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'trigger') ORDER BY id"
         ),
@@ -2805,9 +2813,9 @@ fn fts_trigger_writes_survive_repeated_subprogram_runs(tmp_db: TempDatabase) {
 /// rows survived, leaving the table and index permanently out of sync in both
 /// directions (missing entry after an INSERT, phantom entry after a DELETE).
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_raise_ignore_keeps_trigger_writes_in_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -2825,11 +2833,11 @@ fn fts_raise_ignore_keeps_trigger_writes_in_index(tmp_db: TempDatabase) {
 
     // The trigger's row is kept, and so must its index entry be.
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'ignoredrow')"
         ),
@@ -2840,9 +2848,9 @@ fn fts_raise_ignore_keeps_trigger_writes_in_index(tmp_db: TempDatabase) {
 /// The DELETE direction of the RAISE(IGNORE) divergence: a row deleted by the
 /// trigger must not come back as a phantom from a stale index entry.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_raise_ignore_keeps_trigger_deletes_in_index(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -2860,9 +2868,9 @@ fn fts_raise_ignore_keeps_trigger_deletes_in_index(tmp_db: TempDatabase) {
 
     conn.execute("INSERT INTO src VALUES (1)").unwrap();
 
-    assert!(limbo_exec_rows(&conn, "SELECT id FROM docs").is_empty());
+    assert!(zefirdb_exec_rows(&conn, "SELECT id FROM docs").is_empty());
     assert!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'orphanword')"
         )
@@ -2872,9 +2880,9 @@ fn fts_raise_ignore_keeps_trigger_deletes_in_index(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -2891,11 +2899,11 @@ fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
         .is_err());
 
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'kept') ORDER BY id"
         ),
@@ -2907,7 +2915,7 @@ fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
         .execute("INSERT INTO docs VALUES (3, 'transaction kept row'), (2, 'still rejected')")
         .is_err());
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'kept') ORDER BY id"
         ),
@@ -2918,7 +2926,7 @@ fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
     );
     conn.execute("COMMIT").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'kept') ORDER BY id"
         ),
@@ -2940,7 +2948,7 @@ fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
         .execute("INSERT INTO source VALUES (4, 'trigger kept row')")
         .is_err());
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'kept') ORDER BY id"
         ),
@@ -2953,10 +2961,10 @@ fn fts_raise_fail_keeps_base_rows_and_index_in_sync(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_fts_mvcc_connection_isolation(tmp_db: TempDatabase) {
-    let writer = tmp_db.connect_limbo();
-    let observer = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let observer = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -2976,7 +2984,7 @@ fn test_fts_mvcc_connection_isolation(tmp_db: TempDatabase) {
         .execute("INSERT INTO docs VALUES (2, 'uncommitted token')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &writer,
             "SELECT id FROM docs WHERE fts_match(body, 'uncommitted') ORDER BY id"
         ),
@@ -2985,13 +2993,13 @@ fn test_fts_mvcc_connection_isolation(tmp_db: TempDatabase) {
             vec![rusqlite::types::Value::Integer(2)],
         ]
     );
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &observer,
         "SELECT id FROM docs WHERE fts_match(body, 'uncommitted')"
     )
     .is_empty());
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &observer,
             "SELECT id FROM docs WHERE fts_match(body, 'committed')"
         ),
@@ -3000,7 +3008,7 @@ fn test_fts_mvcc_connection_isolation(tmp_db: TempDatabase) {
 
     writer.execute("COMMIT").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &observer,
             "SELECT id FROM docs WHERE fts_match(body, 'uncommitted') ORDER BY id"
         ),
@@ -3016,11 +3024,11 @@ fn test_fts_mvcc_connection_isolation(tmp_db: TempDatabase) {
 fn test_fts_mvcc_same_index_concurrent_writers_both_commit() {
     let tmp_db = TempDatabase::builder()
         .with_db_name("fts-same-index-concurrent-writers.db")
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -3044,14 +3052,14 @@ fn test_fts_mvcc_same_index_concurrent_writers_both_commit() {
 
     // Neither transaction sees the other's uncommitted document.
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &first,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &second,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
@@ -3062,14 +3070,14 @@ fn test_fts_mvcc_same_index_concurrent_writers_both_commit() {
     second.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&first, "SELECT id FROM docs ORDER BY id"),
+        zefirdb_exec_rows(&first, "SELECT id FROM docs ORDER BY id"),
         vec![
             vec![rusqlite::types::Value::Integer(1)],
             vec![rusqlite::types::Value::Integer(2)],
         ]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &first,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
@@ -3079,9 +3087,9 @@ fn test_fts_mvcc_same_index_concurrent_writers_both_commit() {
         ]
     );
     // A third connection sees both publications at a fresh snapshot.
-    let third = tmp_db.connect_limbo();
+    let third = tmp_db.connect_zefirdb();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &third,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
@@ -3102,11 +3110,11 @@ fn test_fts_mvcc_same_index_concurrent_writers_both_commit() {
 #[test]
 fn test_fts_mvcc_overlapping_writers_publish_across_checkpoint() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("PRAGMA mvcc_checkpoint_threshold = 0")
@@ -3130,18 +3138,18 @@ fn test_fts_mvcc_overlapping_writers_publish_across_checkpoint() {
 
     // The index must be readable and the base table writable from a fresh
     // connection, with both publications visible.
-    let third = tmp_db.connect_limbo();
+    let third = tmp_db.connect_zefirdb();
     assert_eq!(
-        limbo_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'alpha')"),
+        zefirdb_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'alpha')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     assert_eq!(
-        limbo_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'beta')"),
+        zefirdb_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'beta')"),
         vec![vec![rusqlite::types::Value::Integer(2)]]
     );
     third.execute("INSERT INTO t VALUES (3, 'gamma')").unwrap();
     assert_eq!(
-        limbo_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'gamma')"),
+        zefirdb_exec_rows(&third, "SELECT id FROM t WHERE fts_match(body, 'gamma')"),
         vec![vec![rusqlite::types::Value::Integer(3)]]
     );
 }
@@ -3151,11 +3159,11 @@ fn test_fts_mvcc_overlapping_writers_publish_across_checkpoint() {
 fn test_fts_mvcc_different_index_writers_do_not_conflict() {
     let tmp_db = TempDatabase::builder()
         .with_db_name("fts-different-index-writers.db")
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE first_docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -3182,14 +3190,14 @@ fn test_fts_mvcc_different_index_writers_do_not_conflict() {
     second.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &first,
             "SELECT id FROM first_docs WHERE fts_match(body, 'writer')"
         ),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &first,
             "SELECT id FROM second_docs WHERE fts_match(body, 'writer')"
         ),
@@ -3202,11 +3210,11 @@ fn test_fts_mvcc_different_index_writers_do_not_conflict() {
 fn test_fts_mvcc_opposite_index_order_writers_both_commit() {
     let tmp_db = TempDatabase::builder()
         .with_db_name("fts-opposite-index-order.db")
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE a(id INTEGER PRIMARY KEY, body TEXT)")
@@ -3243,7 +3251,7 @@ fn test_fts_mvcc_opposite_index_order_writers_both_commit() {
 
     for table in ["a", "b"] {
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &second,
                 &format!("SELECT id FROM {table} WHERE fts_match(body, 'survives') ORDER BY id")
             ),
@@ -3261,11 +3269,11 @@ fn test_fts_mvcc_opposite_index_order_writers_both_commit() {
 fn test_fts_mvcc_savepoint_rollback_does_not_block_concurrent_writer() {
     let tmp_db = TempDatabase::builder()
         .with_db_name("fts-savepoint-concurrent-writer.db")
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -3297,26 +3305,26 @@ fn test_fts_mvcc_savepoint_rollback_does_not_block_concurrent_writer() {
     first.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&second, "SELECT id FROM docs ORDER BY id"),
+        zefirdb_exec_rows(&second, "SELECT id FROM docs ORDER BY id"),
         vec![
             vec![rusqlite::types::Value::Integer(2)],
             vec![rusqlite::types::Value::Integer(3)],
         ]
     );
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &second,
         "SELECT id FROM docs WHERE fts_match(body, 'savepoint') AND id = 1"
     )
     .is_empty());
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &second,
             "SELECT id FROM docs WHERE fts_match(body, 'concurrent')"
         ),
         vec![vec![rusqlite::types::Value::Integer(2)]]
     );
     assert_eq!(
-        limbo_exec_rows(&second, "SELECT id FROM docs WHERE fts_match(body, 'kept')"),
+        zefirdb_exec_rows(&second, "SELECT id FROM docs WHERE fts_match(body, 'kept')"),
         vec![vec![rusqlite::types::Value::Integer(3)]]
     );
 }
@@ -3329,11 +3337,11 @@ fn test_fts_mvcc_savepoint_rollback_does_not_block_concurrent_writer() {
 fn fts_mvcc_connection_close_releases_claimed_segments() {
     let tmp_db = TempDatabase::builder()
         .with_db_name("fts-close-claimed-segments.db")
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -3355,7 +3363,7 @@ fn fts_mvcc_connection_close_releases_claimed_segments() {
 
     second.execute("OPTIMIZE INDEX docs_fts").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &second,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'merge')"
         ),
@@ -3369,9 +3377,9 @@ fn fts_mvcc_connection_close_releases_claimed_segments() {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -3387,7 +3395,7 @@ fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
     drop(conn);
     drop(tmp_db);
 
-    let db = turso_core::Database::open_file_with_flags(
+    let db = zefirdb_core::Database::open_file_with_flags(
         io.clone(),
         path.to_str().unwrap(),
         flags,
@@ -3400,7 +3408,7 @@ fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'recovery') ORDER BY id"
         ),
@@ -3415,7 +3423,7 @@ fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
     drop(conn);
     drop(db);
 
-    let db = turso_core::Database::open_file_with_flags(
+    let db = zefirdb_core::Database::open_file_with_flags(
         io,
         path.to_str().unwrap(),
         flags,
@@ -3428,7 +3436,7 @@ fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'recovery') ORDER BY id"
         ),
@@ -3440,9 +3448,9 @@ fn test_fts_mvcc_recovery(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(a, b) WITH (weights = 'a=10.0,b=1.0')")
@@ -3459,7 +3467,7 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             r#"SELECT id FROM docs WHERE fts_match("my col", body, 'needle') ORDER BY fts_score("my col", body, 'needle') DESC"#
         ),
@@ -3469,7 +3477,7 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
         ]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             r#"SELECT id FROM docs WHERE fts_match("my col", body, 'body:needle')"#
         ),
@@ -3478,7 +3486,7 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (4, 'fresh', '')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             r#"SELECT id FROM docs WHERE fts_match("my col", body, 'fresh')"#
         ),
@@ -3501,10 +3509,10 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
         .with_flags(flags)
         .with_mvcc(mvcc)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT sql FROM sqlite_schema WHERE name = 'docs_fts'"
         ),
@@ -3514,7 +3522,7 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
         )]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             r#"SELECT id FROM "my docs" WHERE fts_match("my col", body, 'needle') ORDER BY fts_score("my col", body, 'needle') DESC"#
         ),
@@ -3526,15 +3534,15 @@ fn test_fts_renames_keep_weights_and_queries_working(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_fts_rename_column_to_name_fts_cannot_use_fails(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(a, b) WITH (weights = 'a=10.0')")
         .unwrap();
     let schema = "SELECT sql FROM sqlite_schema WHERE name IN ('docs', 'docs_fts') ORDER BY name";
-    let schema_before = limbo_exec_rows(&conn, schema);
+    let schema_before = zefirdb_exec_rows(&conn, schema);
 
     conn.execute("BEGIN").unwrap();
     let error = conn
@@ -3556,12 +3564,12 @@ fn test_fts_rename_column_to_name_fts_cannot_use_fails(tmp_db: TempDatabase) {
         "{error}"
     );
     conn.execute("COMMIT").unwrap();
-    assert_eq!(limbo_exec_rows(&conn, schema), schema_before);
+    assert_eq!(zefirdb_exec_rows(&conn, schema), schema_before);
 
     conn.execute("INSERT INTO docs VALUES (1, 'hello', 'x')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(a, b, 'hello')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(a, b, 'hello')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
 }
@@ -3574,12 +3582,12 @@ fn fts_reopen_after_crash_shaped_drop_recovers_all_generations() {
     // generation (in the main file) and the WAL-only generation.
     for mvcc in [false, true] {
         let mut builder = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true));
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true));
         if mvcc {
             builder = builder.with_mvcc(true);
         }
         let tmp_db = builder.build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
         conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -3602,10 +3610,10 @@ fn fts_reopen_after_crash_shaped_drop_recovers_all_generations() {
             .with_flags(flags)
             .with_mvcc(mvcc)
             .build();
-        let conn = reopened.connect_limbo();
+        let conn = reopened.connect_zefirdb();
         for (token, id) in [("checkpointed", 1i64), ("walonly", 2)] {
             assert_eq!(
-                limbo_exec_rows(
+                zefirdb_exec_rows(
                     &conn,
                     &format!("SELECT id FROM docs WHERE fts_match(body, '{token}')")
                 ),
@@ -3620,7 +3628,7 @@ fn fts_reopen_after_crash_shaped_drop_recovers_all_generations() {
 #[test]
 fn fts_checkpoint_modes_preserve_index_content() {
     for mvcc in [false, true] {
-        let opts = turso_core::DatabaseOpts::new()
+        let opts = zefirdb_core::DatabaseOpts::new()
             .with_index_method(true)
             .with_experimental_mvcc_passive_checkpoint(true);
         let mut builder = TempDatabase::builder().with_opts(opts);
@@ -3628,7 +3636,7 @@ fn fts_checkpoint_modes_preserve_index_content() {
             builder = builder.with_mvcc(true);
         }
         let tmp_db = builder.build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
         conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -3650,7 +3658,7 @@ fn fts_checkpoint_modes_preserve_index_content() {
             for (visible_id, (_, visible_token)) in cases.iter().take(id as usize).enumerate() {
                 let visible_id = visible_id as i64 + 1;
                 assert_eq!(
-                    limbo_exec_rows(
+                    zefirdb_exec_rows(
                         &conn,
                         &format!("SELECT id FROM docs WHERE fts_match(body, '{visible_token}')")
                     ),
@@ -3666,7 +3674,7 @@ fn fts_checkpoint_modes_preserve_index_content() {
 #[test]
 fn test_fts_passive_checkpoint_preserves_pinned_reader() {
     for mvcc in [false, true] {
-        let opts = turso_core::DatabaseOpts::new()
+        let opts = zefirdb_core::DatabaseOpts::new()
             .with_index_method(true)
             .with_experimental_mvcc_passive_checkpoint(true);
         let mut builder = TempDatabase::builder().with_opts(opts);
@@ -3674,8 +3682,8 @@ fn test_fts_passive_checkpoint_preserves_pinned_reader() {
             builder = builder.with_mvcc(true);
         }
         let tmp_db = builder.build();
-        let writer = tmp_db.connect_limbo();
-        let reader = tmp_db.connect_limbo();
+        let writer = tmp_db.connect_zefirdb();
+        let reader = tmp_db.connect_zefirdb();
         writer
             .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
@@ -3688,7 +3696,7 @@ fn test_fts_passive_checkpoint_preserves_pinned_reader() {
 
         reader.execute("BEGIN").unwrap();
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &reader,
                 "SELECT id FROM docs WHERE fts_match(body, 'pinned')"
             ),
@@ -3700,19 +3708,20 @@ fn test_fts_passive_checkpoint_preserves_pinned_reader() {
             .unwrap();
         if let Err(error) = writer.execute("PRAGMA wal_checkpoint(PASSIVE)") {
             assert!(
-                matches!(error, turso_core::LimboError::Busy),
+                matches!(error, zefirdb_core::ZefirError::Busy),
                 "passive checkpoint returned unexpected error in {} mode: {error}",
                 if mvcc { "MVCC" } else { "WAL" }
             );
         }
         assert!(
-            limbo_exec_rows(&reader, "SELECT id FROM docs WHERE fts_match(body, 'new')").is_empty(),
+            zefirdb_exec_rows(&reader, "SELECT id FROM docs WHERE fts_match(body, 'new')")
+                .is_empty(),
             "a checkpoint must not move a pinned reader to the new FTS manifest"
         );
         reader.execute("COMMIT").unwrap();
 
         assert_eq!(
-            limbo_exec_rows(&reader, "SELECT id FROM docs WHERE fts_match(body, 'new')"),
+            zefirdb_exec_rows(&reader, "SELECT id FROM docs WHERE fts_match(body, 'new')"),
             vec![vec![rusqlite::types::Value::Integer(2)]],
             "the next transaction must observe the post-checkpoint manifest"
         );
@@ -3720,9 +3729,9 @@ fn test_fts_passive_checkpoint_preserves_pinned_reader() {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -3732,7 +3741,7 @@ fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
 
     conn.pragma_update("journal_mode", "'mvcc'").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'switch')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'switch')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
 
@@ -3741,7 +3750,7 @@ fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (2, 'inserted after transition')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'transition') ORDER BY id"
         ),
@@ -3751,12 +3760,12 @@ fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
         ]
     );
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'switch')").is_empty()
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'switch')").is_empty()
     );
 
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'transition') ORDER BY id"
         )
@@ -3770,7 +3779,7 @@ fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (3, 'created in wal')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'wal') ORDER BY id"
         ),
@@ -3783,10 +3792,12 @@ fn test_fts_switch_to_mvcc(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")]
+#[zefirdb_macros::test(
+    init_sql = "CREATE TABLE docs(id INTEGER PRIMARY KEY, title TEXT, body TEXT)"
+)]
 fn test_fts_optimize_index(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create FTS index
     conn.execute("CREATE INDEX fts_docs ON docs USING fts (title, body)")
@@ -3801,7 +3812,7 @@ fn test_fts_optimize_index(tmp_db: TempDatabase) {
     }
 
     // Verify documents are searchable
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(title, body, 'Document')",
     );
@@ -3846,7 +3857,7 @@ fn test_fts_optimize_index(tmp_db: TempDatabase) {
     );
 
     // Verify documents are still searchable after optimize
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE (title, body) MATCH 'Document'",
     );
@@ -3857,7 +3868,7 @@ fn test_fts_optimize_index(tmp_db: TempDatabase) {
     );
 
     // Verify content is correct
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE (title, body) MATCH 'topic'",
     );
@@ -3865,10 +3876,10 @@ fn test_fts_optimize_index(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(init_sql = "CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT)")]
+#[zefirdb_macros::test(init_sql = "CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT)")]
 fn test_fts_optimize_all_indexes(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create second table manually
     conn.execute("CREATE TABLE posts(id INTEGER PRIMARY KEY, content TEXT)")
@@ -3894,13 +3905,13 @@ fn test_fts_optimize_all_indexes(tmp_db: TempDatabase) {
     conn.execute("OPTIMIZE INDEX").unwrap();
 
     // Verify all indexes still work
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE fts_match(title, 'Rust')",
     );
     assert_eq!(rows.len(), 1, "Should find Rust article");
 
-    let rows = limbo_exec_rows(&conn, "SELECT id FROM posts WHERE content MATCH 'Rust'");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id FROM posts WHERE content MATCH 'Rust'");
     assert_eq!(rows.len(), 2, "Should find both Rust posts");
 }
 
@@ -3908,10 +3919,10 @@ fn test_fts_optimize_all_indexes(tmp_db: TempDatabase) {
 /// The index is created with columns (title, body), but queries should work
 /// with fts_match(body, title, ...) as well as fts_match(title, body, ...).
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_column_order_agnostic(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create table and FTS index with columns in order (title, body)
     conn.execute("CREATE TABLE articles(id INTEGER PRIMARY KEY, title TEXT, body TEXT)")
@@ -3934,7 +3945,7 @@ fn test_fts_column_order_agnostic(tmp_db: TempDatabase) {
     .unwrap();
 
     // Test standard column order: (title, body)
-    let rows_standard = limbo_exec_rows(
+    let rows_standard = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE (title, body) MATCH 'database'",
     );
@@ -3945,7 +3956,7 @@ fn test_fts_column_order_agnostic(tmp_db: TempDatabase) {
 
     // Test reversed column order: (body, title)
     // This should work with column-order-agnostic matching
-    let rows_reversed = limbo_exec_rows(
+    let rows_reversed = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM articles WHERE (body, title) MATCH 'database'",
     );
@@ -3955,7 +3966,7 @@ fn test_fts_column_order_agnostic(tmp_db: TempDatabase) {
         .contains_exactly_in_any_order([Cell::from(1), Cell::from(3)]);
 
     // Test fts_score with reversed column order
-    let rows_score_reversed = limbo_exec_rows(
+    let rows_score_reversed = zefirdb_exec_rows(
         &conn,
         "SELECT id, fts_score(body, title, 'database') as score FROM articles WHERE (body, title) MATCH 'database' ORDER BY score DESC",
     );
@@ -3965,11 +3976,11 @@ fn test_fts_column_order_agnostic(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_argument_dependencies_own_row(tmp_db: TempDatabase) {
     let conn = fts_argument_dependencies_fixture(&tmp_db);
-    let direct = limbo_exec_rows(&conn, "SELECT id FROM d WHERE fts_match(body, body)");
-    let nested = limbo_exec_rows(
+    let direct = zefirdb_exec_rows(&conn, "SELECT id FROM d WHERE fts_match(body, body)");
+    let nested = zefirdb_exec_rows(
         &conn,
         "SELECT id FROM d WHERE fts_match(body, coalesce(body, 'database'))",
     );
@@ -3980,7 +3991,7 @@ fn fts_argument_dependencies_own_row(tmp_db: TempDatabase) {
     );
     assert_eq!(nested, vec![row![1], row![2], row![3]]);
     for argument in ["body", "coalesce(body, 'database')"] {
-        let plan = limbo_exec_rows(
+        let plan = zefirdb_exec_rows(
             &conn,
             &format!("EXPLAIN QUERY PLAN SELECT id FROM d WHERE fts_match(body, {argument})"),
         );
@@ -3989,13 +4000,13 @@ fn fts_argument_dependencies_own_row(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_argument_dependencies_later_table(tmp_db: TempDatabase) {
     let conn = fts_argument_dependencies_fixture(&tmp_db);
     let query = "SELECT q.rowid, d.id FROM d CROSS JOIN q
                  WHERE fts_match(d.body, q.term) ORDER BY q.rowid, d.id";
     assert_eq!(
-        limbo_exec_rows(&conn, query),
+        zefirdb_exec_rows(&conn, query),
         vec![
             row![1, 1],
             row![1, 3],
@@ -4005,14 +4016,14 @@ fn fts_argument_dependencies_later_table(tmp_db: TempDatabase) {
             row![4, 3]
         ]
     );
-    let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+    let plan = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
     assert_that!(plan).has_step_containing("QUERY INDEX METHOD fts");
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_argument_dependencies_indexed_predicate(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     for sql in [
         "CREATE TABLE d(id INTEGER PRIMARY KEY, body, term)",
         "CREATE INDEX fx ON d USING fts(body)",
@@ -4032,33 +4043,33 @@ fn fts_argument_dependencies_indexed_predicate(tmp_db: TempDatabase) {
     for source in ["d", "d INDEXED BY source"] {
         let query = format!("SELECT id FROM {source} WHERE fts_match(body, term) ORDER BY id");
         assert_eq!(
-            limbo_exec_rows(&conn, &query),
+            zefirdb_exec_rows(&conn, &query),
             vec![row![2], row![4], row![5]]
         );
         assert_fts_indexed_predicate(&conn, &query);
     }
     let query = "SELECT id FROM d WHERE fts_match(body, (SELECT term)) ORDER BY id";
     assert_eq!(
-        limbo_exec_rows(&conn, query),
+        zefirdb_exec_rows(&conn, query),
         vec![row![2], row![4], row![5]]
     );
     assert_fts_indexed_predicate(&conn, query);
     let query = "SELECT id FROM d WHERE fts_match(body, term) ORDER BY id DESC LIMIT 1 OFFSET 1";
-    assert_eq!(limbo_exec_rows(&conn, query), vec![row![4]]);
+    assert_eq!(zefirdb_exec_rows(&conn, query), vec![row![4]]);
     assert_fts_indexed_predicate(&conn, query);
     let query = "SELECT id FROM d WHERE id = 3 AND fts_match(body, term)";
-    assert!(limbo_exec_rows(&conn, query).is_empty());
+    assert!(zefirdb_exec_rows(&conn, query).is_empty());
     assert_fts_indexed_predicate(&conn, query);
 
     conn.execute("INSERT INTO d VALUES(9, 'database NOT sql', 'unused')")
         .unwrap();
     let query = "SELECT id FROM d WHERE id = 9 AND fts_match(body, body)";
-    assert!(limbo_exec_rows(&conn, query).is_empty());
+    assert!(zefirdb_exec_rows(&conn, query).is_empty());
     assert_fts_indexed_predicate(&conn, query);
 
     let query = "SELECT id FROM d WHERE fts_match(body, 'database')
                  AND fts_match(body, term) ORDER BY id";
-    assert_eq!(limbo_exec_rows(&conn, query), vec![row![4], row![5]]);
+    assert_eq!(zefirdb_exec_rows(&conn, query), vec![row![4], row![5]]);
     assert_fts_indexed_predicate(&conn, query);
 
     conn.execute("CREATE TABLE q(id)").unwrap();
@@ -4066,7 +4077,7 @@ fn fts_argument_dependencies_indexed_predicate(tmp_db: TempDatabase) {
     let query = "SELECT q.id, d.id FROM q LEFT JOIN d
                  ON d.id = q.id AND fts_match(d.body, d.term) ORDER BY q.id";
     assert_eq!(
-        limbo_exec_rows(&conn, query),
+        zefirdb_exec_rows(&conn, query),
         vec![row![3, NULL], row![4, 4], row![10, NULL]]
     );
     assert_fts_indexed_predicate(&conn, query);
@@ -4075,7 +4086,7 @@ fn fts_argument_dependencies_indexed_predicate(tmp_db: TempDatabase) {
     conn.execute("UPDATE d SET body = 'changed' WHERE fts_match(body, term)")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM d WHERE body = 'changed' ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM d WHERE body = 'changed' ORDER BY id"),
         vec![row![2], row![4], row![5]]
     );
     conn.execute("ROLLBACK").unwrap();
@@ -4083,16 +4094,16 @@ fn fts_argument_dependencies_indexed_predicate(tmp_db: TempDatabase) {
     conn.execute("DELETE FROM d WHERE fts_match(body, term)")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM d ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM d ORDER BY id"),
         vec![row![1], row![3], row![6], row![7], row![8], row![9]]
     );
     conn.execute("ROLLBACK").unwrap();
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_argument_dependencies_hash_join(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     for sql in [
         "CREATE TABLE d(id INTEGER PRIMARY KEY, body, term)",
         "CREATE INDEX fx ON d USING fts(body)",
@@ -4108,10 +4119,10 @@ fn fts_argument_dependencies_hash_join(tmp_db: TempDatabase) {
     let query = "SELECT d.body, q.term FROM d JOIN q ON d.term = q.term
                  WHERE fts_match(d.body, d.term) ORDER BY d.body";
     assert_eq!(
-        limbo_exec_rows(&conn, query),
+        zefirdb_exec_rows(&conn, query),
         vec![row!["database", "database NOT sql"]]
     );
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         &format!("EXPLAIN QUERY PLAN {query}")
     ))
@@ -4134,8 +4145,8 @@ fn fts_argument_dependencies_hash_join(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-fn assert_fts_indexed_predicate(conn: &Arc<turso_core::Connection>, query: &str) {
-    let bytecode = limbo_exec_rows(conn, &format!("EXPLAIN {query}"));
+fn assert_fts_indexed_predicate(conn: &Arc<zefirdb_core::Connection>, query: &str) {
+    let bytecode = zefirdb_exec_rows(conn, &format!("EXPLAIN {query}"));
     assert!(
         bytecode
             .iter()
@@ -4152,7 +4163,7 @@ fn assert_fts_indexed_predicate(conn: &Arc<turso_core::Connection>, query: &str)
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_argument_dependencies_outer_rows(tmp_db: TempDatabase) {
     let conn = fts_argument_dependencies_fixture(&tmp_db);
     for from in ["q CROSS JOIN d", "d JOIN q"] {
@@ -4162,7 +4173,7 @@ fn fts_argument_dependencies_outer_rows(tmp_db: TempDatabase) {
                              ORDER BY q.rowid, d.id"
         );
         assert_eq!(
-            limbo_exec_rows(&conn, &query),
+            zefirdb_exec_rows(&conn, &query),
             vec![
                 row![1, 1],
                 row![1, 3],
@@ -4173,14 +4184,14 @@ fn fts_argument_dependencies_outer_rows(tmp_db: TempDatabase) {
             ],
             "{from}"
         );
-        let plan = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+        let plan = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
         assert_that!(plan).has_table_access_order(["q", "fts"]);
     }
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-fn fts_argument_dependencies_fixture(tmp_db: &TempDatabase) -> Arc<turso_core::Connection> {
-    let conn = tmp_db.connect_limbo();
+fn fts_argument_dependencies_fixture(tmp_db: &TempDatabase) -> Arc<zefirdb_core::Connection> {
+    let conn = tmp_db.connect_zefirdb();
     for sql in [
         "CREATE TABLE d(id INTEGER PRIMARY KEY, body)",
         "CREATE INDEX fx ON d USING fts(body)",
@@ -4196,10 +4207,10 @@ fn fts_argument_dependencies_fixture(tmp_db: &TempDatabase) -> Arc<turso_core::C
 /// Test that FTS works with JOINS
 /// This tests the removal of the single-table restriction for custom index methods.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_with_join(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create tables
     conn.execute(
@@ -4238,7 +4249,7 @@ fn test_fts_with_join(tmp_db: TempDatabase) {
         .unwrap();
 
     // Test FTS with JOIN - find articles about 'database' with author names
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT a.id, a.title, u.name FROM articles a JOIN authors u ON a.author_id = u.id WHERE (a.title, a.body) MATCH 'database'",
     );
@@ -4252,7 +4263,7 @@ fn test_fts_with_join(tmp_db: TempDatabase) {
         .contains_only([Cell::from("Alice")]);
 
     // Test FTS with JOIN and additional WHERE conditions
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT a.id, a.title, u.name FROM articles a JOIN authors u ON a.author_id = u.id WHERE (a.title, a.body) MATCH 'web' AND u.name = 'Bob'",
     );
@@ -4266,10 +4277,10 @@ fn test_fts_with_join(tmp_db: TempDatabase) {
 
 /// Test FTS with LEFT JOIN to ensure outer joins work correctly with FTS.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_with_left_join(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create tables
     conn.execute(
@@ -4306,7 +4317,7 @@ fn test_fts_with_left_join(tmp_db: TempDatabase) {
     .unwrap();
 
     // Test FTS with LEFT JOIN - should include post without category
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT p.id, p.title, c.name FROM posts p LEFT JOIN categories c ON p.category_id = c.id WHERE fts_match(p.title, p.content, 'Rust')",
     );
@@ -4325,10 +4336,10 @@ fn test_fts_with_left_join(tmp_db: TempDatabase) {
 /// Test that FTS participates in join order optimization.
 /// Uses EXPLAIN QUERY PLAN to verify the actual join order and that FTS is used.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_join_order_optimization(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create a small authors table and a larger articles table
     conn.execute("CREATE TABLE authors(id INTEGER PRIMARY KEY, name TEXT)")
@@ -4372,7 +4383,7 @@ fn test_fts_join_order_optimization(tmp_db: TempDatabase) {
     }
 
     let query = "SELECT a.id, a.title, u.name FROM articles a JOIN authors u ON a.author_id = u.id WHERE fts_match(a.title, a.body, 'database')";
-    let eqp_rows = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
+    let eqp_rows = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query}"));
 
     assert_that!(&eqp_rows)
         .described_as("the FTS index method must drive the join, with authors second")
@@ -4383,7 +4394,7 @@ fn test_fts_join_order_optimization(tmp_db: TempDatabase) {
         .any_satisfies(is_fts_lookup);
 
     // Execute the query and verify results
-    let rows = limbo_exec_rows(&conn, query);
+    let rows = zefirdb_exec_rows(&conn, query);
 
     assert_that!(rows)
         .described_as("every match must carry its author name")
@@ -4394,14 +4405,14 @@ fn test_fts_join_order_optimization(tmp_db: TempDatabase) {
         );
 
     let query2 = "SELECT a.id, a.title, u.name FROM authors u JOIN articles a ON u.id = a.author_id WHERE fts_match(a.title, a.body, 'database')";
-    let eqp_rows2 = limbo_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query2}"));
+    let eqp_rows2 = zefirdb_exec_rows(&conn, &format!("EXPLAIN QUERY PLAN {query2}"));
 
     assert_that!(eqp_rows2)
         .described_as("the FTS index must still be used with the table order reversed")
         .column(3)
         .any_satisfies(is_fts_lookup);
 
-    assert_that!(limbo_exec_rows(&conn, query2))
+    assert_that!(zefirdb_exec_rows(&conn, query2))
         .described_as("the reversed table order must find the same 5 articles")
         .has_length(5);
 }
@@ -4409,10 +4420,10 @@ fn test_fts_join_order_optimization(tmp_db: TempDatabase) {
 /// Test FTS with multiple joins to verify cost-based optimization works
 /// with more complex join patterns.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_multi_table_join(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     // Create three tables: categories, authors, articles
     conn.execute("CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT)")
@@ -4461,7 +4472,7 @@ fn test_fts_multi_table_join(tmp_db: TempDatabase) {
     .unwrap();
 
     // Test three-way join with FTS
-    let rows = limbo_exec_rows(
+    let rows = zefirdb_exec_rows(
         &conn,
         "SELECT a.title, u.name, c.name FROM articles a \
          JOIN authors u ON a.author_id = u.id \
@@ -4489,9 +4500,9 @@ fn test_fts_multi_table_join(tmp_db: TempDatabase) {
 fn fts_rolled_back_optimize_does_not_leak_segment_state() {
     let _ = env_logger::try_init();
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT, f TEXT, b BLOB)")
         .unwrap();
@@ -4513,13 +4524,13 @@ fn fts_rolled_back_optimize_does_not_leak_segment_state() {
     conn.execute("DELETE FROM t WHERE x").unwrap();
 
     // The rolled-back UPDATE must not be searchable; the surviving row is.
-    let hits = limbo_exec_rows(&conn, "SELECT id FROM t WHERE f MATCH 'foo'");
+    let hits = zefirdb_exec_rows(&conn, "SELECT id FROM t WHERE f MATCH 'foo'");
     assert_eq!(
         hits.len(),
         1,
         "pre-transaction document must remain searchable"
     );
-    let rolled_back = limbo_exec_rows(&conn, "SELECT id FROM t WHERE f MATCH 'rollback'");
+    let rolled_back = zefirdb_exec_rows(&conn, "SELECT id FROM t WHERE f MATCH 'rollback'");
     assert!(
         rolled_back.is_empty(),
         "rolled-back document must not be searchable"
@@ -4533,9 +4544,9 @@ fn fts_rolled_back_optimize_does_not_leak_segment_state() {
 #[test]
 fn fts_rolled_back_optimize_restores_segments() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4568,7 +4579,7 @@ fn fts_rolled_back_optimize_restores_segments() {
         Some(7),
         "rollback must restore the seven pre-merge segments"
     );
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(body, 'ephemeralrollbacktoken')"
     )
@@ -4583,7 +4594,7 @@ fn fts_rolled_back_optimize_restores_segments() {
         "a later OPTIMIZE should merge the restored segments"
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").len(),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").len(),
         8
     );
 }
@@ -4594,9 +4605,9 @@ fn fts_rolled_back_optimize_restores_segments() {
 #[test]
 fn fts_insert_statements_never_load_the_index() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4618,7 +4629,7 @@ fn fts_insert_statements_never_load_the_index() {
     );
     assert_eq!(stats.segment_count, Some(2));
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'appended')"
         )
@@ -4633,7 +4644,7 @@ fn fts_insert_statements_never_load_the_index() {
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'appended')"
         )
@@ -4654,9 +4665,9 @@ fn fts_insert_statements_never_load_the_index() {
 #[test]
 fn fts_explicit_transaction_sees_own_writes_before_commit() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4667,7 +4678,7 @@ fn fts_explicit_transaction_sees_own_writes_before_commit() {
     conn.execute("INSERT INTO docs VALUES (1, 'explicit transaction writer')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'transaction')"
         ),
@@ -4677,7 +4688,7 @@ fn fts_explicit_transaction_sees_own_writes_before_commit() {
     conn.execute("INSERT INTO docs VALUES (2, 'newest transaction cursor')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'transaction') ORDER BY id"
         ),
@@ -4689,7 +4700,7 @@ fn fts_explicit_transaction_sees_own_writes_before_commit() {
     conn.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'transaction') ORDER BY id"
         ),
@@ -4704,10 +4715,10 @@ fn fts_explicit_transaction_sees_own_writes_before_commit() {
 #[test]
 fn fts_mvcc_statements_in_one_transaction_publish_independent_segments() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4721,7 +4732,7 @@ fn fts_mvcc_statements_in_one_transaction_publish_independent_segments() {
         .unwrap();
     // Own segments are visible to the transaction before commit.
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'retained') ORDER BY id"
         ),
@@ -4735,7 +4746,7 @@ fn fts_mvcc_statements_in_one_transaction_publish_independent_segments() {
     // The stats probe needs a live MVCC transaction; the SELECT starts it.
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'retained') ORDER BY id"
         ),
@@ -4757,10 +4768,10 @@ fn fts_mvcc_statements_in_one_transaction_publish_independent_segments() {
 #[test]
 fn fts_mvcc_repeated_reads_reuse_the_cached_searcher() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4771,7 +4782,7 @@ fn fts_mvcc_repeated_reads_reuse_the_cached_searcher() {
 
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'first')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'first')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     let after_first = fts_attachment_test_stats(&tmp_db, &conn, "docs", "docs_fts");
@@ -4781,7 +4792,7 @@ fn fts_mvcc_repeated_reads_reuse_the_cached_searcher() {
     // segment set, so it shares the cached searcher instead of rebuilding.
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'first')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'first')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     let after_second = fts_attachment_test_stats(&tmp_db, &conn, "docs", "docs_fts");
@@ -4803,9 +4814,9 @@ fn fts_mvcc_repeated_reads_reuse_the_cached_searcher() {
 #[test]
 fn fts_savepoint_rollback_discards_statement_documents() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -4820,14 +4831,14 @@ fn fts_savepoint_rollback_discards_statement_documents() {
     conn.execute("COMMIT").unwrap();
 
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'rolled')").is_empty(),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'rolled')").is_empty(),
         "ROLLBACK TO must remove the savepoint's segment rows"
     );
 
     conn.execute("INSERT INTO docs VALUES (2, 'surviving writer state')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'surviving')"
         ),
@@ -4839,11 +4850,11 @@ fn fts_savepoint_rollback_discards_statement_documents() {
 #[test]
 fn fts_mvcc_rolled_back_concurrent_writer_leaves_no_trace() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let keeper = tmp_db.connect_limbo();
-    let quitter = tmp_db.connect_limbo();
+    let keeper = tmp_db.connect_zefirdb();
+    let quitter = tmp_db.connect_zefirdb();
 
     keeper
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -4869,7 +4880,7 @@ fn fts_mvcc_rolled_back_concurrent_writer_leaves_no_trace() {
     keeper.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &keeper,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
@@ -4885,7 +4896,7 @@ fn fts_mvcc_rolled_back_concurrent_writer_leaves_no_trace() {
     quitter.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &keeper,
             "SELECT id FROM docs WHERE fts_match(body, 'writer') ORDER BY id"
         ),
@@ -4903,10 +4914,10 @@ fn fts_mvcc_rolled_back_concurrent_writer_leaves_no_trace() {
 #[test]
 fn fts_wal_alternating_connection_writes_stay_searchable() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn_a = tmp_db.connect_limbo();
-    let conn_b = tmp_db.connect_limbo();
+    let conn_a = tmp_db.connect_zefirdb();
+    let conn_b = tmp_db.connect_zefirdb();
 
     conn_a
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -4919,7 +4930,7 @@ fn fts_wal_alternating_connection_writes_stay_searchable() {
         .execute("INSERT INTO docs VALUES (1, 'alpha document')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn_b,
             "SELECT id FROM docs WHERE fts_match(body, 'alpha')"
         ),
@@ -4934,7 +4945,7 @@ fn fts_wal_alternating_connection_writes_stay_searchable() {
 
     for conn in [&conn_a, &conn_b] {
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 conn,
                 "SELECT id FROM docs WHERE fts_match(body, 'document') ORDER BY id"
             ),
@@ -4953,13 +4964,13 @@ fn fts_wal_alternating_connection_writes_stay_searchable() {
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 #[test]
 fn fts_tiny_retained_cache_budget_only_affects_performance() {
-    use turso_core::index_method::fts::set_fts_retained_cache_bytes_for_test;
+    use zefirdb_core::index_method::fts::set_fts_retained_cache_bytes_for_test;
 
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn_a = tmp_db.connect_limbo();
-    let conn_b = tmp_db.connect_limbo();
+    let conn_a = tmp_db.connect_zefirdb();
+    let conn_b = tmp_db.connect_zefirdb();
 
     conn_a
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -4976,7 +4987,7 @@ fn fts_tiny_retained_cache_budget_only_affects_performance() {
         .execute("INSERT INTO docs VALUES (2, 'bravo must survive')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn_a,
             "SELECT id FROM docs WHERE fts_match(body, 'bravo')"
         ),
@@ -4988,7 +4999,7 @@ fn fts_tiny_retained_cache_budget_only_affects_performance() {
     set_fts_retained_cache_bytes_for_test(None);
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn_a,
             "SELECT id FROM docs WHERE fts_match(body, 'bravo') UNION SELECT id FROM docs WHERE fts_match(body, 'charlie') ORDER BY id"
         ),
@@ -5004,9 +5015,9 @@ fn fts_tiny_retained_cache_budget_only_affects_performance() {
 #[test]
 fn fts_create_persists_real_index_incarnation() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5030,9 +5041,9 @@ fn fts_create_persists_real_index_incarnation() {
 #[test]
 fn fts_segment_registry_is_transactional() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5063,7 +5074,7 @@ fn fts_segment_registry_is_transactional() {
     );
     assert_eq!(rolled_back.index_incarnation, created.index_incarnation);
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'rolled')").is_empty()
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'rolled')").is_empty()
     );
 }
 
@@ -5071,10 +5082,10 @@ fn fts_segment_registry_is_transactional() {
 #[test]
 fn fts_mvcc_reuses_snapshot_within_one_read_transaction() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5085,7 +5096,7 @@ fn fts_mvcc_reuses_snapshot_within_one_read_transaction() {
 
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'snapshot')"
         ),
@@ -5094,7 +5105,7 @@ fn fts_mvcc_reuses_snapshot_within_one_read_transaction() {
     let after_first = fts_attachment_test_stats(&tmp_db, &conn, "docs", "docs_fts");
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'snapshot')"
         ),
@@ -5120,9 +5131,9 @@ fn fts_mvcc_reuses_snapshot_within_one_read_transaction() {
 #[test]
 fn fts_wal_reuses_segments_after_unrelated_commit() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5132,7 +5143,7 @@ fn fts_wal_reuses_segments_after_unrelated_commit() {
     conn.execute("INSERT INTO docs VALUES (1, 'stable manifest')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'stable')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'stable')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     let before = fts_attachment_test_stats(&tmp_db, &conn, "docs", "docs_fts");
@@ -5140,7 +5151,7 @@ fn fts_wal_reuses_segments_after_unrelated_commit() {
     conn.execute("INSERT INTO unrelated VALUES ('changes the WAL position')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'stable')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'stable')"),
         vec![vec![rusqlite::types::Value::Integer(1)]]
     );
     let after = fts_attachment_test_stats(&tmp_db, &conn, "docs", "docs_fts");
@@ -5159,10 +5170,10 @@ fn fts_wal_reuses_segments_after_unrelated_commit() {
 #[test]
 fn fts_mvcc_reuses_segments_across_read_transactions() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5172,7 +5183,7 @@ fn fts_mvcc_reuses_segments_across_read_transactions() {
         .unwrap();
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'autocommit')"
         ),
@@ -5183,7 +5194,7 @@ fn fts_mvcc_reuses_segments_across_read_transactions() {
 
     conn.execute("BEGIN").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'autocommit')"
         ),
@@ -5206,10 +5217,10 @@ fn fts_mvcc_reuses_segments_across_read_transactions() {
 #[test]
 fn fts_new_segment_set_invalidates_stale_searcher_once() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let writer = tmp_db.connect_limbo();
-    let reader = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let reader = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -5221,7 +5232,7 @@ fn fts_new_segment_set_invalidates_stale_searcher_once() {
         .execute("INSERT INTO docs VALUES (1, 'first generation')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &reader,
             "SELECT id FROM docs WHERE fts_match(body, 'first')"
         ),
@@ -5233,7 +5244,7 @@ fn fts_new_segment_set_invalidates_stale_searcher_once() {
         .execute("INSERT INTO docs VALUES (2, 'second generation')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &reader,
             "SELECT id FROM docs WHERE fts_match(body, 'second')"
         ),
@@ -5255,7 +5266,7 @@ fn fts_new_segment_set_invalidates_stale_searcher_once() {
     );
 
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &reader,
             "SELECT id FROM docs WHERE fts_match(body, 'second')"
         ),
@@ -5275,10 +5286,10 @@ fn fts_new_segment_set_invalidates_stale_searcher_once() {
 #[test]
 fn fts_uncommitted_changes_are_connection_isolated() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let writer = tmp_db.connect_limbo();
-    let observer = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let observer = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")
@@ -5292,14 +5303,14 @@ fn fts_uncommitted_changes_are_connection_isolated() {
 
     let query = "SELECT id FROM docs WHERE fts_match(content, 'charlie') ORDER BY id";
     assert_eq!(
-        limbo_exec_rows(&observer, query),
+        zefirdb_exec_rows(&observer, query),
         vec![
             vec![rusqlite::types::Value::Integer(10)],
             vec![rusqlite::types::Value::Integer(13)],
         ]
     );
     assert_eq!(
-        limbo_exec_rows(&writer, query),
+        zefirdb_exec_rows(&writer, query),
         vec![
             vec![rusqlite::types::Value::Integer(10)],
             vec![rusqlite::types::Value::Integer(13)],
@@ -5316,14 +5327,14 @@ fn fts_uncommitted_changes_are_connection_isolated() {
         .unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&writer, query),
+        zefirdb_exec_rows(&writer, query),
         vec![
             vec![rusqlite::types::Value::Integer(13)],
             vec![rusqlite::types::Value::Integer(14)],
         ]
     );
     assert_eq!(
-        limbo_exec_rows(&observer, query),
+        zefirdb_exec_rows(&observer, query),
         vec![
             vec![rusqlite::types::Value::Integer(10)],
             vec![rusqlite::types::Value::Integer(13)],
@@ -5333,7 +5344,7 @@ fn fts_uncommitted_changes_are_connection_isolated() {
 
     writer.execute("ROLLBACK").unwrap();
     assert_eq!(
-        limbo_exec_rows(&writer, query),
+        zefirdb_exec_rows(&writer, query),
         vec![
             vec![rusqlite::types::Value::Integer(10)],
             vec![rusqlite::types::Value::Integer(13)],
@@ -5344,7 +5355,7 @@ fn fts_uncommitted_changes_are_connection_isolated() {
         .execute("INSERT INTO docs VALUES (14, 'charlie')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&observer, query),
+        zefirdb_exec_rows(&observer, query),
         vec![
             vec![rusqlite::types::Value::Integer(10)],
             vec![rusqlite::types::Value::Integer(13)],
@@ -5362,9 +5373,9 @@ fn fts_uncommitted_changes_are_connection_isolated() {
 #[test]
 fn fts_read_cache_is_shared_across_connections_and_bounded() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let setup = tmp_db.connect_limbo();
+    let setup = tmp_db.connect_zefirdb();
     setup
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")
         .unwrap();
@@ -5377,7 +5388,7 @@ fn fts_read_cache_is_shared_across_connections_and_bounded() {
 
     let attachment = FtsIndexMethod
         .attach(
-            &turso_sqlite::SqliteDialect,
+            &zefirdb_sqlite::SqliteDialect,
             &IndexMethodConfiguration {
                 table_name: "docs".to_string(),
                 index_name: "docs_fts".to_string(),
@@ -5386,7 +5397,7 @@ fn fts_read_cache_is_shared_across_connections_and_bounded() {
             },
         )
         .unwrap();
-    let readers = (0..5).map(|_| tmp_db.connect_limbo()).collect::<Vec<_>>();
+    let readers = (0..5).map(|_| tmp_db.connect_zefirdb()).collect::<Vec<_>>();
 
     let mut hits_before = 0;
     for (round, reader) in readers.iter().enumerate() {
@@ -5436,9 +5447,9 @@ fn fts_read_cache_is_shared_across_connections_and_bounded() {
 fn fts_mvcc_deferred_autocommit_write_keeps_index_entries() {
     let tmp_db = TempDatabase::builder()
         .with_mvcc(true)
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -5450,8 +5461,8 @@ fn fts_mvcc_deferred_autocommit_write_keeps_index_entries() {
     let mut reader = conn.prepare("SELECT id FROM docs").unwrap();
     loop {
         match reader.step().unwrap() {
-            turso_core::StepResult::Row => break,
-            turso_core::StepResult::IO => reader.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Row => break,
+            zefirdb_core::StepResult::IO => reader.get_pager().io.step().unwrap(),
             other => panic!("expected a row from the held-open reader, got {other:?}"),
         }
     }
@@ -5464,23 +5475,23 @@ fn fts_mvcc_deferred_autocommit_write_keeps_index_entries() {
     // Finish statement A so the shared transaction commits.
     loop {
         match reader.step().unwrap() {
-            turso_core::StepResult::Row => {}
-            turso_core::StepResult::IO => reader.get_pager().io.step().unwrap(),
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::Row => {}
+            zefirdb_core::StepResult::IO => reader.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Done => break,
             other => panic!("expected the reader to finish, got {other:?}"),
         }
     }
     drop(reader);
 
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs ORDER BY id"),
         vec![
             vec![rusqlite::types::Value::Integer(1)],
             vec![rusqlite::types::Value::Integer(2)],
         ]
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'bravo')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'bravo')"),
         vec![vec![rusqlite::types::Value::Integer(2)]],
         "the deferred autocommit write must keep its FTS index entry"
     );
@@ -5490,9 +5501,9 @@ fn fts_mvcc_deferred_autocommit_write_keeps_index_entries() {
 #[test]
 fn fts_streaming_dml_collects_stable_rowids() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(content)")
@@ -5510,13 +5521,13 @@ fn fts_streaming_dml_collects_stable_rowids() {
          WHERE fts_match(content, 'common')",
     )
     .unwrap();
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(content, 'common')"
     )
     .is_empty());
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(content, 'updated')"
         )
@@ -5526,8 +5537,8 @@ fn fts_streaming_dml_collects_stable_rowids() {
 
     conn.execute("DELETE FROM docs WHERE fts_match(content, 'updated')")
         .unwrap();
-    assert!(limbo_exec_rows(&conn, "SELECT id FROM docs").is_empty());
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(&conn, "SELECT id FROM docs").is_empty());
+    assert!(zefirdb_exec_rows(
         &conn,
         "SELECT id FROM docs WHERE fts_match(content, 'updated')"
     )
@@ -5535,10 +5546,10 @@ fn fts_streaming_dml_collects_stable_rowids() {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_fk_cascade_delete_flush(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys=ON").unwrap();
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -5572,10 +5583,10 @@ fn test_fts_fk_cascade_delete_flush(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_trigger_subprogram_flush(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE source(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -5608,10 +5619,10 @@ fn test_fts_trigger_subprogram_flush(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_trigger_update_subprogram_flush(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE message(id INTEGER PRIMARY KEY, tag TEXT)")
         .unwrap();
@@ -5652,10 +5663,10 @@ fn test_fts_trigger_update_subprogram_flush(tmp_db: TempDatabase) {
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fts_trigger_abort_not_flushed(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY)")
         .unwrap();
@@ -5698,7 +5709,7 @@ fn test_fts_trigger_abort_not_flushed(tmp_db: TempDatabase) {
 }
 
 /// A database whose FTS index was written by the pre-registry
-/// implementation (fixture created by tursodb v0.8.0-pre.7: a whole
+/// implementation (fixture created by zefirdb v0.8.0-pre.7: a whole
 /// Tantivy directory stored as `(path, chunk_no, bytes)` rows, including a
 /// `.del` file from a DELETE and an UPDATE) is refused with a rebuild hint
 /// on reads and writes. The base table stays readable, and
@@ -5714,9 +5725,9 @@ fn check_pre_registry_store_is_refused_until_rebuilt(mvcc: bool) {
     std::fs::copy(&fixture, &db_path).unwrap();
     let tmp_db = TempDatabase::builder()
         .with_db_path(&db_path)
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     if mvcc {
         conn.pragma_update("journal_mode", "'mvcc'").unwrap();
     }
@@ -5726,7 +5737,7 @@ fn check_pre_registry_store_is_refused_until_rebuilt(mvcc: bool) {
     // than the old index must all work: the check lives in the cursor open
     // path, not in schema loading, so the database is never bricked.
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT name FROM sqlite_master WHERE name = 'docs_fts'"
         ),
@@ -5734,21 +5745,21 @@ fn check_pre_registry_store_is_refused_until_rebuilt(mvcc: bool) {
         "the catalog must load with the old index in it"
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT count(*) FROM docs"),
+        zefirdb_exec_rows(&conn, "SELECT count(*) FROM docs"),
         vec![vec![Integer(5)]],
         "the base table must not depend on the index's storage format"
     );
     conn.execute("CREATE TABLE unrelated(x)").unwrap();
     conn.execute("INSERT INTO unrelated VALUES (1)").unwrap();
-    let expect_refused = |err: turso_core::LimboError, what: &str| {
+    let expect_refused = |err: zefirdb_core::ZefirError, what: &str| {
         let text = err.to_string();
         assert!(
-            text.contains("older version of Turso") && text.contains("DROP INDEX docs_fts"),
+            text.contains("older version of ZefirDB") && text.contains("DROP INDEX docs_fts"),
             "{what} on a pre-registry store must ask for a rebuild, got: {text}"
         );
     };
     expect_refused(
-        limbo_exec_rows_fallible(
+        zefirdb_exec_rows_fallible(
             &tmp_db,
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'alpha')",
@@ -5762,7 +5773,7 @@ fn check_pre_registry_store_is_refused_until_rebuilt(mvcc: bool) {
         "a write",
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT count(*) FROM docs"),
+        zefirdb_exec_rows(&conn, "SELECT count(*) FROM docs"),
         vec![vec![Integer(5)]],
         "a refused write must not leave a base-table row behind"
     );
@@ -5776,7 +5787,7 @@ fn check_pre_registry_store_is_refused_until_rebuilt(mvcc: bool) {
         .unwrap();
 
     let ids = |term: &str| {
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             &format!("SELECT id FROM docs WHERE fts_match(body, '{term}') ORDER BY id"),
         )
@@ -5825,11 +5836,11 @@ fn fts_pre_registry_store_is_refused_until_rebuilt_under_mvcc() {
 #[test]
 fn fts_mvcc_long_reader_sees_frozen_segments_across_commits_and_merge() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let writer = tmp_db.connect_limbo();
-    let reader = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let reader = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -5851,7 +5862,7 @@ fn fts_mvcc_long_reader_sees_frozen_segments_across_commits_and_merge() {
     ];
 
     reader.execute("BEGIN CONCURRENT").unwrap();
-    assert_eq!(limbo_exec_rows(&reader, query), frozen);
+    assert_eq!(zefirdb_exec_rows(&reader, query), frozen);
 
     // Concurrent commits add a segment, tombstone a document, and a merge
     // retires every segment the reader is pinned to.
@@ -5862,14 +5873,14 @@ fn fts_mvcc_long_reader_sees_frozen_segments_across_commits_and_merge() {
     writer.execute("OPTIMIZE INDEX docs_fts").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&reader, query),
+        zefirdb_exec_rows(&reader, query),
         frozen,
         "the pinned reader must keep seeing its snapshot's segment set"
     );
     reader.execute("COMMIT").unwrap();
 
     assert_eq!(
-        limbo_exec_rows(&reader, query),
+        zefirdb_exec_rows(&reader, query),
         vec![
             vec![rusqlite::types::Value::Integer(2)],
             vec![rusqlite::types::Value::Integer(3)],
@@ -5885,9 +5896,9 @@ fn fts_mvcc_long_reader_sees_frozen_segments_across_commits_and_merge() {
 #[test]
 fn fts_update_then_delete_with_interleaved_reads_keeps_tombstones() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -5898,7 +5909,7 @@ fn fts_update_then_delete_with_interleaved_reads_keeps_tombstones() {
     .unwrap();
     let quick = "SELECT id FROM docs WHERE fts_match(body, 'quick') ORDER BY id";
     assert_eq!(
-        limbo_exec_rows(&conn, quick),
+        zefirdb_exec_rows(&conn, quick),
         vec![
             vec![rusqlite::types::Value::Integer(1)],
             vec![rusqlite::types::Value::Integer(3)],
@@ -5907,12 +5918,12 @@ fn fts_update_then_delete_with_interleaved_reads_keeps_tombstones() {
     conn.execute("UPDATE docs SET body = 'slow green turtle' WHERE id = 1")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, quick),
+        zefirdb_exec_rows(&conn, quick),
         vec![vec![rusqlite::types::Value::Integer(3)]]
     );
     conn.execute("DELETE FROM docs WHERE id = 3").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, quick),
+        zefirdb_exec_rows(&conn, quick),
         Vec::<Vec<rusqlite::types::Value>>::new(),
         "both quick postings are dead: one tombstoned by the UPDATE, one by the DELETE"
     );
@@ -5930,11 +5941,11 @@ fn fts_update_then_delete_with_interleaved_reads_keeps_tombstones() {
 #[test]
 fn fts_mvcc_concurrent_optimize_skips_segments_another_merge_holds() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -5965,14 +5976,14 @@ fn fts_mvcc_concurrent_optimize_skips_segments_another_merge_holds() {
     first.execute("COMMIT").unwrap();
 
     // Exactly one merged segment; every document matches exactly once.
-    let third = tmp_db.connect_limbo();
+    let third = tmp_db.connect_zefirdb();
     assert_eq!(
         fts_stats_in_txn(&tmp_db, &third, "docs", "docs_fts").segment_count,
         Some(1),
         "exactly one merge may retire the eight input segments"
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &third,
             "SELECT id FROM docs WHERE fts_match(body, 'common') ORDER BY id"
         )
@@ -5995,11 +6006,11 @@ fn fts_mvcc_concurrent_optimize_skips_segments_another_merge_holds() {
 #[test]
 fn fts_mvcc_optimize_vs_optimize_across_checkpoint() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let first = tmp_db.connect_limbo();
-    let second = tmp_db.connect_limbo();
+    let first = tmp_db.connect_zefirdb();
+    let second = tmp_db.connect_zefirdb();
 
     first
         .execute("PRAGMA mvcc_checkpoint_threshold = 0")
@@ -6019,7 +6030,7 @@ fn fts_mvcc_optimize_vs_optimize_across_checkpoint() {
     // `second` pins its snapshot before the merge publishes.
     second.execute("BEGIN CONCURRENT").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &second,
             "SELECT id FROM docs WHERE fts_match(body, 'common')"
         )
@@ -6037,13 +6048,13 @@ fn fts_mvcc_optimize_vs_optimize_across_checkpoint() {
         .expect("a stale merge must skip the segments a newer merge took, not fail");
     second.execute("COMMIT").unwrap();
 
-    let third = tmp_db.connect_limbo();
+    let third = tmp_db.connect_zefirdb();
     assert_eq!(
         fts_stats_in_txn(&tmp_db, &third, "docs", "docs_fts").segment_count,
         Some(1)
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &third,
             "SELECT id FROM docs WHERE fts_match(body, 'common') ORDER BY id"
         )
@@ -6064,12 +6075,12 @@ fn fts_mvcc_optimize_vs_optimize_across_checkpoint() {
 #[test]
 fn fts_mvcc_optimize_merges_only_the_segments_no_other_merge_holds() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let writer = tmp_db.connect_limbo();
-    let early_merger = tmp_db.connect_limbo();
-    let late_merger = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let early_merger = tmp_db.connect_zefirdb();
+    let late_merger = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6108,7 +6119,7 @@ fn fts_mvcc_optimize_merges_only_the_segments_no_other_merge_holds() {
     late_merger.execute("COMMIT").unwrap();
     early_merger.execute("COMMIT").unwrap();
 
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     assert_eq!(fts_ids(&fresh, "common"), vec![0, 1, 2, 3, 10, 11, 12, 13]);
     assert_eq!(fts_ids(&fresh, "new"), vec![10, 11, 12, 13]);
     assert_eq!(
@@ -6127,11 +6138,11 @@ fn fts_mvcc_optimize_merges_only_the_segments_no_other_merge_holds() {
 fn fts_mvcc_writer_and_merge_commit_concurrently() {
     for merge_commits_first in [true, false] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(true)
             .build();
-        let writer = tmp_db.connect_limbo();
-        let merger = tmp_db.connect_limbo();
+        let writer = tmp_db.connect_zefirdb();
+        let merger = tmp_db.connect_zefirdb();
 
         writer
             .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6165,9 +6176,9 @@ fn fts_mvcc_writer_and_merge_commit_concurrently() {
             });
         }
 
-        let third = tmp_db.connect_limbo();
+        let third = tmp_db.connect_zefirdb();
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &third,
                 "SELECT id FROM docs WHERE fts_match(body, 'common') ORDER BY id"
             )
@@ -6176,7 +6187,7 @@ fn fts_mvcc_writer_and_merge_commit_concurrently() {
             "all six documents must match exactly once (merge_commits_first={merge_commits_first})"
         );
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &third,
                 "SELECT id FROM docs WHERE fts_match(body, 'fresh') ORDER BY id"
             ),
@@ -6202,11 +6213,11 @@ fn fts_mvcc_same_row_writers_conflict_and_leave_index_clean() {
         ("DELETE FROM docs WHERE id = 1", ""),
     ] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(true)
             .build();
-        let first = tmp_db.connect_limbo();
-        let second = tmp_db.connect_limbo();
+        let first = tmp_db.connect_zefirdb();
+        let second = tmp_db.connect_zefirdb();
 
         first
             .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6239,15 +6250,15 @@ fn fts_mvcc_same_row_writers_conflict_and_leave_index_clean() {
             // The failed COMMIT may already have rolled the transaction back.
         }
 
-        let third = tmp_db.connect_limbo();
-        let assert_clean = |conn: &std::sync::Arc<turso_core::Connection>| {
+        let third = tmp_db.connect_zefirdb();
+        let assert_clean = |conn: &std::sync::Arc<zefirdb_core::Connection>| {
             assert_eq!(
-                limbo_exec_rows(conn, "SELECT id FROM docs WHERE fts_match(body, 'winner')"),
+                zefirdb_exec_rows(conn, "SELECT id FROM docs WHERE fts_match(body, 'winner')"),
                 vec![vec![rusqlite::types::Value::Integer(1)]],
                 "the winner's posting must be searchable"
             );
             assert!(
-                limbo_exec_rows(
+                zefirdb_exec_rows(
                     conn,
                     "SELECT id FROM docs WHERE fts_match(body, 'original')"
                 )
@@ -6256,7 +6267,7 @@ fn fts_mvcc_same_row_writers_conflict_and_leave_index_clean() {
             );
             if !loser_token.is_empty() {
                 assert!(
-                    limbo_exec_rows(
+                    zefirdb_exec_rows(
                         conn,
                         &format!("SELECT id FROM docs WHERE fts_match(body, '{loser_token}')")
                     )
@@ -6269,7 +6280,7 @@ fn fts_mvcc_same_row_writers_conflict_and_leave_index_clean() {
 
         // Nothing half-published from the loser may survive to disk.
         third.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-        let reopened = tmp_db.connect_limbo();
+        let reopened = tmp_db.connect_zefirdb();
         assert_clean(&reopened);
     }
 }
@@ -6280,9 +6291,9 @@ fn fts_mvcc_same_row_writers_conflict_and_leave_index_clean() {
 /// zero-doc descriptor that poisons later merges, and the index must stay
 /// fully usable afterwards.
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -6293,9 +6304,9 @@ fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
     }
     conn.execute("DELETE FROM docs").unwrap();
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty()
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty()
     );
-    assert!(limbo_exec_rows(
+    assert!(zefirdb_exec_rows(
         &conn,
         "SELECT fts_score(body, 'common') FROM docs WHERE fts_match(body, 'common')"
     )
@@ -6303,7 +6314,7 @@ fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
 
     conn.execute("OPTIMIZE INDEX docs_fts").unwrap();
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty(),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty(),
         "tombstoned postings must not resurrect through the merge"
     );
 
@@ -6315,7 +6326,7 @@ fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
     conn.execute("DELETE FROM docs WHERE id = 7").unwrap();
     conn.execute("COMMIT").unwrap();
     assert!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty()
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')").is_empty()
     );
     conn.execute("OPTIMIZE INDEX docs_fts").unwrap();
 
@@ -6323,12 +6334,12 @@ fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
     conn.execute("INSERT INTO docs VALUES (8, 'common survivor')")
         .unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')"),
+        zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'common')"),
         vec![vec![rusqlite::types::Value::Integer(8)]]
     );
     conn.execute("OPTIMIZE INDEX docs_fts").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT id FROM docs WHERE fts_match(body, 'survivor')"
         ),
@@ -6349,11 +6360,11 @@ fn fts_optimize_after_deleting_everything(tmp_db: TempDatabase) {
 #[test]
 fn fts_mvcc_scores_stable_within_snapshot_and_adapt_across() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let reader = tmp_db.connect_limbo();
-    let writer = tmp_db.connect_limbo();
+    let reader = tmp_db.connect_zefirdb();
+    let writer = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6370,7 +6381,7 @@ fn fts_mvcc_scores_stable_within_snapshot_and_adapt_across() {
     let score_query = "SELECT id, fts_score(body, 'shared') AS s FROM docs \
                        WHERE fts_match(body, 'shared') ORDER BY s DESC, id ASC";
     reader.execute("BEGIN CONCURRENT").unwrap();
-    let before = limbo_exec_rows(&reader, score_query);
+    let before = zefirdb_exec_rows(&reader, score_query);
     assert_eq!(before.len(), 4);
 
     // Concurrent churn: more `shared` docs, a delete, and a merge.
@@ -6384,14 +6395,14 @@ fn fts_mvcc_scores_stable_within_snapshot_and_adapt_across() {
     writer.execute("DELETE FROM docs WHERE id = 2").unwrap();
     writer.execute("OPTIMIZE INDEX docs_fts").unwrap();
 
-    let during = limbo_exec_rows(&reader, score_query);
+    let during = zefirdb_exec_rows(&reader, score_query);
     assert_eq!(
         during, before,
         "a pinned snapshot's scores and order must be frozen across concurrent commits and merges"
     );
     reader.execute("COMMIT").unwrap();
 
-    let after = limbo_exec_rows(&reader, score_query);
+    let after = zefirdb_exec_rows(&reader, score_query);
     assert_eq!(
         after.len(),
         23,
@@ -6415,11 +6426,11 @@ fn fts_mvcc_scores_stable_within_snapshot_and_adapt_across() {
 #[test]
 fn fts_mvcc_drop_index_vs_concurrent_writer_stays_consistent() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let writer = tmp_db.connect_limbo();
-    let dropper = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let dropper = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6450,13 +6461,13 @@ fn fts_mvcc_drop_index_vs_concurrent_writer_stays_consistent() {
     let _ = writer.execute("ROLLBACK");
 
     // Whatever happened, the database must stay consistent and rebuildable.
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     let _ = fresh.execute("DROP INDEX docs_fts");
     fresh
         .execute("CREATE INDEX docs_fts ON docs USING fts(body)")
         .unwrap();
-    let expected_rows = limbo_exec_rows(&fresh, "SELECT id FROM docs ORDER BY id");
-    let matched = limbo_exec_rows(
+    let expected_rows = zefirdb_exec_rows(&fresh, "SELECT id FROM docs ORDER BY id");
+    let matched = zefirdb_exec_rows(
         &fresh,
         "SELECT id FROM docs WHERE fts_match(body, 'doc') ORDER BY id",
     );
@@ -6485,11 +6496,11 @@ fn fts_mvcc_drop_index_vs_concurrent_writer_stays_consistent() {
 #[test]
 fn fts_mvcc_stale_snapshot_update_commits_after_merge() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let writer = tmp_db.connect_limbo();
-    let merger = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let merger = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6515,7 +6526,7 @@ fn fts_mvcc_stale_snapshot_update_commits_after_merge() {
         .unwrap();
     writer.execute("COMMIT").unwrap();
 
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     assert_eq!(
         fts_ids(&fresh, "stale"),
         vec![0, 2, 3],
@@ -6548,11 +6559,11 @@ fn fts_mvcc_delete_and_merge_commit_in_either_order() {
             let label =
                 format!("merge_sql={merge_sql:?} delete_commits_first={delete_commits_first}");
             let tmp_db = TempDatabase::builder()
-                .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+                .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
                 .with_mvcc(true)
                 .build();
-            let deleter = tmp_db.connect_limbo();
-            let merger = tmp_db.connect_limbo();
+            let deleter = tmp_db.connect_zefirdb();
+            let merger = tmp_db.connect_zefirdb();
 
             deleter
                 .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6593,7 +6604,7 @@ fn fts_mvcc_delete_and_merge_commit_in_either_order() {
             if auto_merge {
                 expected.push(100);
             }
-            let reader = tmp_db.connect_limbo();
+            let reader = tmp_db.connect_zefirdb();
             assert_eq!(fts_ids(&reader, "common"), expected, "{label}");
             assert_eq!(
                 fts_stats_in_txn(&tmp_db, &reader, "docs", "docs_fts").segment_count,
@@ -6621,11 +6632,11 @@ fn fts_mvcc_delete_and_merge_commit_in_either_order() {
 #[test]
 fn fts_mvcc_merge_at_stale_snapshot_keeps_committed_delete() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let deleter = tmp_db.connect_limbo();
-    let merger = tmp_db.connect_limbo();
+    let deleter = tmp_db.connect_zefirdb();
+    let merger = tmp_db.connect_zefirdb();
 
     deleter
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6647,7 +6658,7 @@ fn fts_mvcc_merge_at_stale_snapshot_keeps_committed_delete() {
     merger.execute("OPTIMIZE INDEX docs_fts").unwrap();
     merger.execute("COMMIT").unwrap();
 
-    let reader = tmp_db.connect_limbo();
+    let reader = tmp_db.connect_zefirdb();
     assert_eq!(fts_ids(&reader, "common"), vec![0, 2, 3]);
     assert_eq!(
         fts_stats_in_txn(&tmp_db, &reader, "docs", "docs_fts").segment_count,
@@ -6671,11 +6682,11 @@ fn fts_mvcc_merge_at_stale_snapshot_keeps_committed_delete() {
 #[test]
 fn fts_mvcc_delete_during_in_flight_merge_commits() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let deleter = tmp_db.connect_limbo();
-    let merger = tmp_db.connect_limbo();
+    let deleter = tmp_db.connect_zefirdb();
+    let merger = tmp_db.connect_zefirdb();
 
     deleter
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6697,7 +6708,7 @@ fn fts_mvcc_delete_during_in_flight_merge_commits() {
     deleter.execute("COMMIT").unwrap();
     merger.execute("COMMIT").unwrap();
 
-    let reader = tmp_db.connect_limbo();
+    let reader = tmp_db.connect_zefirdb();
     assert_eq!(fts_ids(&reader, "common"), vec![0, 2, 3]);
     assert_eq!(
         fts_stats_in_txn(&tmp_db, &reader, "docs", "docs_fts").segment_count,
@@ -6715,11 +6726,11 @@ fn fts_mvcc_delete_during_in_flight_merge_commits() {
 fn fts_mvcc_update_racing_merge_keeps_new_document_visible() {
     for merge_commits_first in [true, false] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(true)
             .build();
-        let updater = tmp_db.connect_limbo();
-        let merger = tmp_db.connect_limbo();
+        let updater = tmp_db.connect_zefirdb();
+        let merger = tmp_db.connect_zefirdb();
 
         updater
             .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6752,7 +6763,7 @@ fn fts_mvcc_update_racing_merge_keeps_new_document_visible() {
             });
         }
 
-        let reader = tmp_db.connect_limbo();
+        let reader = tmp_db.connect_zefirdb();
         assert_eq!(
             fts_ids(&reader, "stale"),
             vec![0, 2, 3],
@@ -6787,12 +6798,12 @@ fn fts_mvcc_update_racing_merge_keeps_new_document_visible() {
 #[test]
 fn fts_merge_deletes_only_tombstones_of_dropped_documents() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let deleter = tmp_db.connect_limbo();
-    let merger = tmp_db.connect_limbo();
-    let reader = tmp_db.connect_limbo();
+    let deleter = tmp_db.connect_zefirdb();
+    let merger = tmp_db.connect_zefirdb();
+    let reader = tmp_db.connect_zefirdb();
 
     deleter
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -6847,11 +6858,11 @@ fn fts_merge_deletes_only_tombstones_of_dropped_documents() {
 #[test]
 fn fts_mvcc_concurrent_deleters_do_not_serialize() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let a = tmp_db.connect_limbo();
-    let b = tmp_db.connect_limbo();
+    let a = tmp_db.connect_zefirdb();
+    let b = tmp_db.connect_zefirdb();
 
     a.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -6867,9 +6878,9 @@ fn fts_mvcc_concurrent_deleters_do_not_serialize() {
     a.execute("COMMIT").unwrap();
     b.execute("COMMIT").unwrap();
 
-    let reader = tmp_db.connect_limbo();
+    let reader = tmp_db.connect_zefirdb();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &reader,
             "SELECT id FROM docs WHERE fts_match(body, 'common')"
         ),
@@ -6877,7 +6888,7 @@ fn fts_mvcc_concurrent_deleters_do_not_serialize() {
     );
     reader.execute("OPTIMIZE INDEX docs_fts").unwrap();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &reader,
             "SELECT id FROM docs WHERE fts_match(body, 'common')"
         ),
@@ -6894,10 +6905,10 @@ fn fts_mvcc_concurrent_deleters_do_not_serialize() {
 fn fts_store_without_control_row_refuses_writes_and_reads_empty() {
     for mvcc in [false, true] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(mvcc)
             .build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
         conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -6912,31 +6923,33 @@ fn fts_store_without_control_row_refuses_writes_and_reads_empty() {
         conn.execute("BEGIN").unwrap();
         conn.execute("INSERT INTO touch VALUES (1)").unwrap();
         let mut wiper =
-            turso_core::index_method::fts::FtsBackingRowWiper::new(&conn, MAIN_DB_ID, "docs_fts")
+            zefirdb_core::index_method::fts::FtsBackingRowWiper::new(&conn, MAIN_DB_ID, "docs_fts")
                 .unwrap();
         run(&tmp_db, || wiper.step()).unwrap();
         drop(wiper);
         conn.execute("COMMIT").unwrap();
 
         assert!(
-            limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'alpha')").is_empty(),
+            zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'alpha')")
+                .is_empty(),
             "a control-less store reads as an empty index (mvcc={mvcc})"
         );
         let refused = conn.execute("INSERT INTO docs VALUES (2, 'beta')");
         assert!(
-            matches!(refused, Err(turso_core::LimboError::Corrupt(_))),
+            matches!(refused, Err(zefirdb_core::ZefirError::Corrupt(_))),
             "a write to a control-less store must be refused, got: {refused:?} (mvcc={mvcc})"
         );
         // Nothing was appended, so the index still opens and reads as empty.
         assert!(
-            limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'beta')").is_empty(),
+            zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'beta')")
+                .is_empty(),
             "the refused write must leave the store readable (mvcc={mvcc})"
         );
         // The store must also refuse a DELETE that finds its rows through the
         // index, although that DELETE reads the store before it writes it.
         let refused = conn.execute("DELETE FROM docs WHERE fts_match(body, 'alpha')");
         assert!(
-            matches!(refused, Err(turso_core::LimboError::Corrupt(_))),
+            matches!(refused, Err(zefirdb_core::ZefirError::Corrupt(_))),
             "a DELETE through a control-less store must be refused, got: {refused:?} (mvcc={mvcc})"
         );
 
@@ -6946,7 +6959,7 @@ fn fts_store_without_control_row_refuses_writes_and_reads_empty() {
             .unwrap();
         conn.execute("INSERT INTO docs VALUES (2, 'beta')").unwrap();
         assert_eq!(
-            limbo_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'beta')"),
+            zefirdb_exec_rows(&conn, "SELECT id FROM docs WHERE fts_match(body, 'beta')"),
             vec![vec![rusqlite::types::Value::Integer(2)]],
             "the rebuilt index is writable and searchable (mvcc={mvcc})"
         );
@@ -6963,10 +6976,10 @@ fn fts_store_without_control_row_refuses_writes_and_reads_empty() {
 fn drop_referenced_table_with_fts_store_without_control_row() {
     for mvcc in [false, true] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(mvcc)
             .build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
         conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -6983,7 +6996,7 @@ fn drop_referenced_table_with_fts_store_without_control_row() {
         conn.execute("BEGIN").unwrap();
         conn.execute("INSERT INTO touch VALUES (1)").unwrap();
         let mut wiper =
-            turso_core::index_method::fts::FtsBackingRowWiper::new(&conn, MAIN_DB_ID, "docs_fts")
+            zefirdb_core::index_method::fts::FtsBackingRowWiper::new(&conn, MAIN_DB_ID, "docs_fts")
                 .unwrap();
         run(&tmp_db, || wiper.step()).unwrap();
         drop(wiper);
@@ -6994,7 +7007,7 @@ fn drop_referenced_table_with_fts_store_without_control_row() {
             panic!("DROP TABLE must not open the FTS store, got: {err} (mvcc={mvcc})");
         }
         assert!(
-            limbo_exec_rows(&conn, "SELECT doc_id FROM kids").is_empty(),
+            zefirdb_exec_rows(&conn, "SELECT doc_id FROM kids").is_empty(),
             "the ON DELETE CASCADE deletes the child row (mvcc={mvcc})"
         );
     }
@@ -7012,15 +7025,18 @@ fn fts_dump_backing_rows_tool() {
     };
     let tmp_db = TempDatabase::builder()
         .with_db_path(std::path::Path::new(&path))
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("BEGIN").unwrap();
-    let _ = limbo_exec_rows(&conn, "SELECT count(*) FROM fts_docs");
-    let mut dumper =
-        turso_core::index_method::fts::FtsBackingRowDumper::new(&conn, MAIN_DB_ID, "fts_docs_fts")
-            .unwrap();
+    let _ = zefirdb_exec_rows(&conn, "SELECT count(*) FROM fts_docs");
+    let mut dumper = zefirdb_core::index_method::fts::FtsBackingRowDumper::new(
+        &conn,
+        MAIN_DB_ID,
+        "fts_docs_fts",
+    )
+    .unwrap();
     run(&tmp_db, || dumper.step()).unwrap();
     let rows = std::mem::take(&mut dumper.rows);
     drop(dumper);
@@ -7080,7 +7096,7 @@ fn fts_dump_backing_rows_tool() {
                   EXCEPT \
                   SELECT id FROM fts_docs WHERE fts_match(body, '{token}')))"
         );
-        let rows = limbo_exec_rows(&conn, &sql);
+        let rows = zefirdb_exec_rows(&conn, &sql);
         println!("differential {token}: {rows:?}");
     }
 }
@@ -7100,13 +7116,13 @@ fn fts_dump_backing_rows_tool() {
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 #[test]
 fn multiprocess_shared_cache_serves_snapshot_consistent_pages() {
-    use turso_core::{Database, DatabaseOpts, OpenFlags};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{Database, DatabaseOpts, OpenFlags};
+    use zefirdb_sqlite::SqliteDialect;
     // Multiprocess WAL needs an IO backend with shared-memory coordination.
     // The default platform IO has it on unix but not on Windows (only the
     // IOCP backend does there), and the open below refuses without it.
     {
-        let probe: Arc<dyn turso_core::IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+        let probe: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         if !probe.supports_shared_wal_coordination() {
             println!("skipping: platform IO does not support multiprocess WAL");
             return;
@@ -7116,7 +7132,7 @@ fn multiprocess_shared_cache_serves_snapshot_consistent_pages() {
     let path = tmp_dir.path().join("torn.db");
     let path = path.to_str().unwrap();
     let open = || {
-        let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         Database::open_file_with_flags(
             io,
             path,
@@ -7149,23 +7165,24 @@ fn multiprocess_shared_cache_serves_snapshot_consistent_pages() {
             .unwrap();
     }
 
-    let run_rows = |conn: &Arc<turso_core::Connection>, sql: &str| -> Vec<Vec<turso_core::Value>> {
-        let mut stmt = conn.prepare(sql).unwrap();
-        let mut rows = Vec::new();
-        loop {
-            match stmt.step().unwrap() {
-                turso_core::StepResult::Row => {
-                    rows.push(stmt.row().unwrap().get_values().cloned().collect());
+    let run_rows =
+        |conn: &Arc<zefirdb_core::Connection>, sql: &str| -> Vec<Vec<zefirdb_core::Value>> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let mut rows = Vec::new();
+            loop {
+                match stmt.step().unwrap() {
+                    zefirdb_core::StepResult::Row => {
+                        rows.push(stmt.row().unwrap().get_values().cloned().collect());
+                    }
+                    zefirdb_core::StepResult::IO => {
+                        stmt._io().step().unwrap();
+                    }
+                    zefirdb_core::StepResult::Done => break,
+                    r => panic!("unexpected step result {r:?}"),
                 }
-                turso_core::StepResult::IO => {
-                    stmt._io().step().unwrap();
-                }
-                turso_core::StepResult::Done => break,
-                r => panic!("unexpected step result {r:?}"),
             }
-        }
-        rows
-    };
+            rows
+        };
 
     // Step 1: "process" 1, connection X pins an old snapshot and warms the
     // shared cache with FTS backing pages at that snapshot.
@@ -7229,7 +7246,7 @@ fn multiprocess_shared_cache_serves_snapshot_consistent_pages() {
         );
         assert_eq!(
             rows,
-            vec![vec![turso_core::Value::from_i64(0)]],
+            vec![vec![zefirdb_core::Value::from_i64(0)]],
             "token {token}: fts_match and the base scan disagree — torn snapshot \
              served from the shared page cache"
         );
@@ -7245,17 +7262,17 @@ fn multiprocess_shared_cache_serves_snapshot_consistent_pages() {
 fn fts_auto_merge_bounds_segment_count() {
     for mvcc in [false, true] {
         let tmp_db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(mvcc)
             .build();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
             .unwrap();
         conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
             .unwrap();
         conn.execute("PRAGMA fts_merge_threshold = 4").unwrap();
         assert_eq!(
-            limbo_exec_rows(&conn, "PRAGMA fts_merge_threshold"),
+            zefirdb_exec_rows(&conn, "PRAGMA fts_merge_threshold"),
             vec![vec![rusqlite::types::Value::Integer(4)]]
         );
 
@@ -7275,7 +7292,7 @@ fn fts_auto_merge_bounds_segment_count() {
 
         // Every document still matches exactly once through the merged view.
         assert_eq!(
-            limbo_exec_rows(
+            zefirdb_exec_rows(
                 &conn,
                 "SELECT count(*) FROM docs WHERE fts_match(body, 'common')"
             ),
@@ -7291,9 +7308,9 @@ fn fts_auto_merge_bounds_segment_count() {
 #[test]
 fn fts_auto_merge_disabled_by_zero_threshold() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -7321,11 +7338,11 @@ fn fts_auto_merge_disabled_by_zero_threshold() {
 #[test]
 fn fts_auto_merge_skips_segments_another_merge_holds() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .with_mvcc(true)
         .build();
-    let writer = tmp_db.connect_limbo();
-    let merger = tmp_db.connect_limbo();
+    let writer = tmp_db.connect_zefirdb();
+    let merger = tmp_db.connect_zefirdb();
 
     writer
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
@@ -7360,7 +7377,7 @@ fn fts_auto_merge_skips_segments_another_merge_holds() {
     writer
         .execute("INSERT INTO docs VALUES (100, 'final doc')")
         .unwrap();
-    let fresh = tmp_db.connect_limbo();
+    let fresh = tmp_db.connect_zefirdb();
     let stats = fts_stats_in_txn(&tmp_db, &fresh, "docs", "docs_fts");
     let segment_count = stats.segment_count.expect("snapshot must be loaded");
     assert!(
@@ -7368,7 +7385,7 @@ fn fts_auto_merge_skips_segments_another_merge_holds() {
         "the deferred merge must collapse the backlog, got {segment_count} segments"
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &fresh,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'doc')"
         ),
@@ -7381,7 +7398,7 @@ fn fts_auto_merge_skips_segments_another_merge_holds() {
 /// with wide vocabulary, then return the connection. The follow-up OPTIMIZE
 /// compacts the batch flushes into a single segment.
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
-fn fts_build_large_segment(conn: &Arc<turso_core::Connection>, rows: usize) {
+fn fts_build_large_segment(conn: &Arc<zefirdb_core::Connection>, rows: usize) {
     conn.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX docs_fts ON docs USING fts(body)")
@@ -7411,9 +7428,9 @@ fn fts_build_large_segment(conn: &Arc<turso_core::Connection>, rows: usize) {
 #[test]
 fn fts_auto_merge_spares_large_segments() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     fts_build_large_segment(&conn, 3000);
     let stats = fts_stats_in_txn(&tmp_db, &conn, "docs", "docs_fts");
     assert_eq!(stats.segment_count, Some(1));
@@ -7437,14 +7454,14 @@ fn fts_auto_merge_spares_large_segments() {
         "the large segment must not be rewritten by the small-tier merge"
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'tiny')"
         ),
         vec![vec![rusqlite::types::Value::Integer(6)]]
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'corpus')"
         ),
@@ -7458,9 +7475,9 @@ fn fts_auto_merge_spares_large_segments() {
 #[test]
 fn fts_auto_merge_rewrites_tombstone_heavy_segments() {
     let tmp_db = TempDatabase::builder()
-        .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+        .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     fts_build_large_segment(&conn, 3000);
     let stats = fts_stats_in_txn(&tmp_db, &conn, "docs", "docs_fts");
     assert!(
@@ -7485,7 +7502,7 @@ fn fts_auto_merge_rewrites_tombstone_heavy_segments() {
         "a >=50% tombstoned segment must be rewritten regardless of its size tier"
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'corpus')"
         ),
@@ -7493,7 +7510,7 @@ fn fts_auto_merge_rewrites_tombstone_heavy_segments() {
         "only the live documents survive the compaction"
     );
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &conn,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'tiny')"
         ),
@@ -7522,11 +7539,11 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
 
     let tmp_db = Arc::new(
         TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .with_mvcc(true)
             .build(),
     );
-    let setup = tmp_db.connect_limbo();
+    let setup = tmp_db.connect_zefirdb();
     setup
         .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
@@ -7547,7 +7564,7 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
         let tmp_db = Arc::clone(&tmp_db);
         let stop = Arc::clone(&stop);
         updaters.push(std::thread::spawn(move || {
-            let conn = tmp_db.connect_limbo();
+            let conn = tmp_db.connect_zefirdb();
             // Keep the churn manual-OPTIMIZE-shaped: no write-path merges.
             conn.execute("PRAGMA fts_merge_threshold = 0").unwrap();
             let mut round = 0i64;
@@ -7562,11 +7579,11 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
                     match run_in_concurrent_transaction(&conn, &update) {
                         Ok(()) => committed += 1,
                         Err(
-                            turso_core::LimboError::Busy
-                            | turso_core::LimboError::BusySnapshot
-                            | turso_core::LimboError::WriteWriteConflict
-                            | turso_core::LimboError::CommitDependencyAborted
-                            | turso_core::LimboError::SchemaUpdated,
+                            zefirdb_core::ZefirError::Busy
+                            | zefirdb_core::ZefirError::BusySnapshot
+                            | zefirdb_core::ZefirError::WriteWriteConflict
+                            | zefirdb_core::ZefirError::CommitDependencyAborted
+                            | zefirdb_core::ZefirError::SchemaUpdated,
                         ) => {}
                         Err(e) => panic!("updater failed abnormally: {e}"),
                     }
@@ -7580,7 +7597,7 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
     // Give the churn a moment to be genuinely concurrent.
     std::thread::sleep(std::time::Duration::from_millis(50));
 
-    let optimizer = tmp_db.connect_limbo();
+    let optimizer = tmp_db.connect_zefirdb();
     const MAX_ATTEMPTS: usize = 500;
     let mut attempts = 0;
     let succeeded = loop {
@@ -7588,11 +7605,11 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
         match run_in_concurrent_transaction(&optimizer, "OPTIMIZE INDEX docs_fts") {
             Ok(()) => break true,
             Err(
-                turso_core::LimboError::Busy
-                | turso_core::LimboError::BusySnapshot
-                | turso_core::LimboError::WriteWriteConflict
-                | turso_core::LimboError::CommitDependencyAborted
-                | turso_core::LimboError::SchemaUpdated,
+                zefirdb_core::ZefirError::Busy
+                | zefirdb_core::ZefirError::BusySnapshot
+                | zefirdb_core::ZefirError::WriteWriteConflict
+                | zefirdb_core::ZefirError::CommitDependencyAborted
+                | zefirdb_core::ZefirError::SchemaUpdated,
             ) => {
                 if attempts >= MAX_ATTEMPTS {
                     break false;
@@ -7621,9 +7638,9 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
     );
 
     // The index is still coherent after the churn + merge.
-    let check = tmp_db.connect_limbo();
+    let check = tmp_db.connect_zefirdb();
     assert_eq!(
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             &check,
             "SELECT count(*) FROM docs WHERE fts_match(body, 'doc')"
         ),
@@ -7636,9 +7653,9 @@ fn fts_optimize_succeeds_under_concurrent_update_churn() {
 /// next attempt.
 #[cfg(all(feature = "fts", feature = "test_helper", not(target_family = "wasm")))]
 fn run_in_concurrent_transaction(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     sql: &str,
-) -> turso_core::Result<()> {
+) -> zefirdb_core::Result<()> {
     conn.execute("BEGIN CONCURRENT")?;
     let result = conn.execute(sql).and_then(|()| conn.execute("COMMIT"));
     if result.is_err() {
@@ -7647,13 +7664,13 @@ fn run_in_concurrent_transaction(
     result
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn rejected_index_method_value_keeps_row_and_index_consistent(tmp_db: TempDatabase) {
     // The index method rejects the new value after the UPDATE already
     // removed the row's old index entries, so the statement needs a
     // statement savepoint: on error the entries come back, the transaction
     // survives, and the index still finds the row.
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE vectors (id INTEGER PRIMARY KEY, embedding)")
         .unwrap();
     conn.execute("CREATE INDEX vectors_idx ON vectors USING toy_vector_sparse_ivf (embedding)")
@@ -7682,9 +7699,9 @@ fn rejected_index_method_value_keeps_row_and_index_consistent(tmp_db: TempDataba
     // integrity_check here too.
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn fts_drop_index_fails_while_an_fts_query_is_reading(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE d(id INTEGER PRIMARY KEY, body TEXT)")
         .unwrap();
     conn.execute("CREATE INDEX fx ON d USING fts(body)")
@@ -7700,18 +7717,18 @@ fn fts_drop_index_fails_while_an_fts_query_is_reading(tmp_db: TempDatabase) {
     let mut rows = 0;
     loop {
         match select.step().unwrap() {
-            turso_core::StepResult::Row => {
+            zefirdb_core::StepResult::Row => {
                 rows += 1;
                 if rows == 1 {
                     let err = conn.execute("DROP INDEX fx").unwrap_err();
                     assert!(
-                        matches!(err, turso_core::LimboError::TableLocked),
+                        matches!(err, zefirdb_core::ZefirError::TableLocked),
                         "{err:?}"
                     );
                 }
             }
-            turso_core::StepResult::IO => select._io().step().unwrap(),
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO => select._io().step().unwrap(),
+            zefirdb_core::StepResult::Done => break,
             r => panic!("unexpected step result: {r:?}"),
         }
     }

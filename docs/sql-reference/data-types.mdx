@@ -1,12 +1,12 @@
 ---
 title: Data Types
-description: Storage classes, type affinity, and STRICT tables in Turso
+description: Storage classes, type affinity, and STRICT tables in ZefirDB
 sidebarTitle: Data Types
 ---
 
 # Data Types
 
-Turso uses the same dynamic type system as SQLite, where values have types but columns do not enforce a single type (unless using STRICT tables). Every value stored in Turso belongs to one of five storage classes.
+ZefirDB uses the same dynamic type system as SQLite, where values have types but columns do not enforce a single type (unless using STRICT tables). Every value stored in ZefirDB belongs to one of five storage classes.
 
 ## Storage Classes
 
@@ -30,14 +30,14 @@ A floating-point NaN is `NULL`. This applies to results
 from arithmetic, functions, and extensions. Positive and negative infinity
 remain REAL values.
 
-Turso and SQLite do not write NaN bits to a REAL field. If another program
-wrote them, Turso reads them as `NULL`, as SQLite does. One NaN bit pattern,
+ZefirDB and SQLite do not write NaN bits to a REAL field. If another program
+wrote them, ZefirDB reads them as `NULL`, as SQLite does. One NaN bit pattern,
 `0x7ff800545552534f`, is reserved for internal use: do not write it to a
 database file.
 
 ## Type Affinity
 
-When a column is declared with a type name, Turso assigns a **type affinity** to that column. Type affinity is a recommendation for how to store values, not a strict constraint (unless using STRICT tables). Turso uses the same affinity rules as SQLite.
+When a column is declared with a type name, ZefirDB assigns a **type affinity** to that column. Type affinity is a recommendation for how to store values, not a strict constraint (unless using STRICT tables). ZefirDB uses the same affinity rules as SQLite.
 
 ### Affinity Determination Rules
 
@@ -67,11 +67,11 @@ SELECT typeof(id), typeof(name), typeof(data) FROM flexible;
 
 ### Type Conversions
 
-When a value is inserted into a column, Turso attempts to convert the value to the column's affinity:
+When a value is inserted into a column, ZefirDB attempts to convert the value to the column's affinity:
 
-- **INTEGER affinity**: If the value is TEXT or REAL that looks like an integer, Turso converts the value to INTEGER
-- **REAL affinity**: If the value is TEXT that looks like a number, Turso converts to REAL. If the value is an integer, Turso converts to REAL
-- **NUMERIC affinity**: Turso tries INTEGER first, then REAL, then keeps as TEXT
+- **INTEGER affinity**: If the value is TEXT or REAL that looks like an integer, ZefirDB converts the value to INTEGER
+- **REAL affinity**: If the value is TEXT that looks like a number, ZefirDB converts to REAL. If the value is an integer, ZefirDB converts to REAL
+- **NUMERIC affinity**: ZefirDB tries INTEGER first, then REAL, then keeps as TEXT
 - **TEXT affinity**: Integer and REAL values are converted to their text representation
 - **BLOB affinity**: No conversion is attempted
 
@@ -109,7 +109,7 @@ STRICT tables only allow these base type names:
 
 ## Comparison and Sorting
 
-Turso uses the same comparison rules as SQLite. Values of different storage classes are ordered as:
+ZefirDB uses the same comparison rules as SQLite. Values of different storage classes are ordered as:
 
 ```
 NULL < INTEGER/REAL < TEXT < BLOB

@@ -1,19 +1,19 @@
 --------------------------- MODULE MultiprocessWal ---------------------------
 (*
-   `^\textbf{\large Turso Multiprocess WAL Coordination Specification}^'
+   `^\textbf{\large ZefirDB Multiprocess WAL Coordination Specification}^'
 
-   This specification models how Turso coordinates readers, the writer, and
+   This specification models how ZefirDB coordinates readers, the writer, and
    checkpoints when several processes open the same database in WAL mode.
    The coordination code is `^{\tt ShmWalCoordination}^' in
-   `^{\tt core/storage/wal.rs}^' and `^{\tt MappedSharedWalCoordination}^'
-   in `^{\tt core/storage/shared\_wal\_coordination.rs}^'.
+   `^{\tt crates/zefirdb-core/storage/wal.rs}^' and `^{\tt MappedSharedWalCoordination}^'
+   in `^{\tt crates/zefirdb-core/storage/shared\_wal\_coordination.rs}^'.
 
    `^\textbf{Two layers of locks.}^' SQLite keeps all WAL locks in the
-   `^{\tt -shm}^' file, so every process sees every lock. Turso keeps the
+   `^{\tt -shm}^' file, so every process sees every lock. ZefirDB keeps the
    read locks inside each process. Read lock 0 and the read marks are
    visible only to connections in the same process. Other processes learn
    about a reader only through the shared reader table in the
-   `^{\tt -tshm}^' file. The writer lock and the checkpoint lock are shared
+   `^{\tt -zshm}^' file. The writer lock and the checkpoint lock are shared
    by all processes.
 
    `^\textbf{Database file readers.}^' A read transaction that begins when

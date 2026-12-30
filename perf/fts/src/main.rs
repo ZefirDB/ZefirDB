@@ -30,7 +30,7 @@ struct Args {
         long,
         value_enum,
         value_delimiter = ',',
-        default_value = "sqlite-wal,turso-wal,turso-mvcc"
+        default_value = "sqlite-wal,zefirdb-wal,zefirdb-mvcc"
     )]
     targets: Vec<Target>,
     #[arg(long, default_value_t = 1)]
@@ -169,7 +169,7 @@ async fn run(mut args: Args) -> Result<()> {
                         profiling::finish(profiler, profile_path.as_deref())?;
                         measured
                     }
-                    Target::TursoWal | Target::TursoMvcc => {
+                    Target::ZefirWal | Target::ZefirMvcc => {
                         let workload = FtsWorkload::prepare(config, &mut ()).await?;
                         #[cfg(all(
                             feature = "flamegraph",
@@ -294,22 +294,22 @@ fn percentile(latencies: &mut [f64], percent: usize) -> String {
 #[derive(Clone, Copy, ValueEnum)]
 enum Target {
     SqliteWal,
-    TursoWal,
-    TursoMvcc,
+    ZefirWal,
+    ZefirMvcc,
 }
 
 impl Target {
     fn mode(self) -> JournalMode {
         match self {
-            Self::SqliteWal | Self::TursoWal => JournalMode::Wal,
-            Self::TursoMvcc => JournalMode::Mvcc,
+            Self::SqliteWal | Self::ZefirWal => JournalMode::Wal,
+            Self::ZefirMvcc => JournalMode::Mvcc,
         }
     }
 
     fn engine(self) -> &'static str {
         match self {
             Self::SqliteWal => "sqlite",
-            Self::TursoWal | Self::TursoMvcc => "turso",
+            Self::ZefirWal | Self::ZefirMvcc => "zefirdb",
         }
     }
 }
@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn sqlite_fts5_matches_turso_wal_and_mvcc() -> Result<()> {
+    async fn sqlite_fts5_matches_zefirdb_wal_and_mvcc() -> Result<()> {
         for (state, connections, execution) in [
             (QueryState::First, 1, Execution::Queries(1)),
             (QueryState::Warm, 1, Execution::Queries(3)),
@@ -474,8 +474,8 @@ mod tests {
                 assert_eq!(expected.transactions, if connections == 2 { 6 } else { 0 });
                 for mode in [JournalMode::Wal, JournalMode::Mvcc] {
                     config.mode = mode;
-                    let turso = FtsWorkload::prepare(config, &mut ()).await?;
-                    let actual = turso.run(&mut ()).await?;
+                    let zefirdb = FtsWorkload::prepare(config, &mut ()).await?;
+                    let actual = zefirdb.run(&mut ()).await?;
                     assert_eq!(actual.queries, expected.queries);
                     assert_eq!(actual.transactions, expected.transactions);
                     assert_eq!(

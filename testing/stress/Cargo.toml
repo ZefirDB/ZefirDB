@@ -1,13 +1,13 @@
-# Copyright 2025 the Limbo authors. All rights reserved. MIT license.
+# Copyright 2025 the ZefirDB authors. All rights reserved. MIT license.
 
 [package]
-name = "turso_stress"
+name = "zefirdb_stress"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Limbo stress tester"
+description = "The ZefirDB stress tester"
 publish = false
 
 [lints]
@@ -17,7 +17,7 @@ workspace = true
 path = "lib.rs"
 
 [[bin]]
-name = "turso_stress"
+name = "zefirdb_stress"
 path = "main.rs"
 
 [features]
@@ -32,9 +32,9 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
-turso = { workspace = true, features = ["io_memory_yield"] }
-turso_core = { workspace = true, features = ["simulator"] }
-turso_macros = { workspace = true }
+zefirdb = { workspace = true, features = ["io_memory_yield"] }
+zefirdb-core = { workspace = true, features = ["simulator"] }
+zefirdb_macros = { workspace = true }
 rusqlite = { workspace = true }
 sql_generation = { workspace = true }
 

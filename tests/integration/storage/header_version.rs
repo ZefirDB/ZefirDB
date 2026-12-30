@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags};
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::common::ExecRows;
 use asserting::prelude::*;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 /// Read header version bytes (write_version at offset 18, read_version at offset 19) from database file
 fn read_header_versions(db_path: &Path) -> (u8, u8) {
@@ -47,9 +47,9 @@ fn create_wal_db(db_path: &Path) {
     assert_that!(read_header_versions(db_path)).is_equal_to((2, 2));
 }
 
-/// Open database with limbo and close it, then check header versions
-fn open_with_limbo_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+/// Open database with zefirdb and close it, then check header versions
+fn open_with_zefirdb_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -60,7 +60,7 @@ fn open_with_limbo_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
         None,
         Arc::new(SqliteDialect),
     )
-    .expect("Failed to open database with limbo");
+    .expect("Failed to open database with zefirdb");
 
     // Connect to ensure initialization is complete
     let conn = db
@@ -82,7 +82,7 @@ fn open_with_limbo_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
     drop(conn);
     drop(db);
 
-    // Read header versions after limbo has closed
+    // Read header versions after zefirdb has closed
     read_header_versions(db_path)
 }
 
@@ -94,8 +94,8 @@ fn test_legacy_db_opened_without_mvcc_converts_to_wal() {
     // Create a Legacy mode database
     create_legacy_db(&db_path);
 
-    // Open with limbo (without MVCC)
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, false);
+    // Open with zefirdb (without MVCC)
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, false);
 
     // Should be converted to WAL mode (version 2)
     assert_eq!(
@@ -116,8 +116,8 @@ fn test_legacy_db_opened_with_mvcc_converts_to_mvcc() {
     // Create a Legacy mode database
     create_legacy_db(&db_path);
 
-    // Open with limbo (with MVCC enabled)
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, true);
+    // Open with zefirdb (with MVCC enabled)
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, true);
 
     // Should be converted to MVCC mode (version 255)
     assert_eq!(
@@ -138,8 +138,8 @@ fn test_wal_db_opened_without_mvcc_stays_wal() {
     // Create a WAL mode database
     create_wal_db(&db_path);
 
-    // Open with limbo (without MVCC)
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, false);
+    // Open with zefirdb (without MVCC)
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, false);
 
     // Should stay WAL mode (version 2)
     assert_eq!(
@@ -160,8 +160,8 @@ fn test_wal_db_opened_with_mvcc_converts_to_mvcc() {
     // Create a WAL mode database
     create_wal_db(&db_path);
 
-    // Open with limbo (with MVCC enabled)
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, true);
+    // Open with zefirdb (with MVCC enabled)
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, true);
 
     // Should be converted to MVCC mode (version 255)
     assert_eq!(
@@ -182,14 +182,14 @@ fn test_mvcc_db_opened_without_mvcc_flag_stays_mvcc() {
     // Create a WAL mode database first
     create_wal_db(&db_path);
 
-    // Open with limbo with MVCC to convert it to MVCC mode
-    let _ = open_with_limbo_and_check(&db_path, true);
+    // Open with zefirdb with MVCC to convert it to MVCC mode
+    let _ = open_with_zefirdb_and_check(&db_path, true);
 
     // Verify it's now MVCC
     assert_that!(read_header_versions(&db_path)).is_equal_to((255, 255));
 
     // Now open WITHOUT MVCC flag - should auto-enable MVCC and stay at version 255
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, false);
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, false);
 
     assert_eq!(
         write_ver, 255,
@@ -209,14 +209,14 @@ fn test_mvcc_db_opened_with_mvcc_stays_mvcc() {
     // Create a WAL mode database first
     create_wal_db(&db_path);
 
-    // Open with limbo with MVCC to convert it to MVCC mode
-    let _ = open_with_limbo_and_check(&db_path, true);
+    // Open with zefirdb with MVCC to convert it to MVCC mode
+    let _ = open_with_zefirdb_and_check(&db_path, true);
 
     // Verify it's now MVCC
     assert_that!(read_header_versions(&db_path)).is_equal_to((255, 255));
 
     // Open again with MVCC flag - should stay MVCC
-    let (write_ver, read_ver) = open_with_limbo_and_check(&db_path, true);
+    let (write_ver, read_ver) = open_with_zefirdb_and_check(&db_path, true);
 
     assert_eq!(
         write_ver, 255,
@@ -289,9 +289,9 @@ fn test_pragma_journal_mode_wal_to_mvcc_with_pending_wal() {
     // Step 1: Create a WAL mode database with rusqlite
     create_wal_db_with_pending_wal(&db_path);
 
-    // Step 2: Open with limbo WITHOUT MVCC to create WAL data, then close without checkpointing
+    // Step 2: Open with zefirdb WITHOUT MVCC to create WAL data, then close without checkpointing
     {
-        let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let opts = DatabaseOpts::new();
 
         let db = Database::open_file_with_flags(
@@ -302,14 +302,14 @@ fn test_pragma_journal_mode_wal_to_mvcc_with_pending_wal() {
             None,
             Arc::new(SqliteDialect),
         )
-        .expect("Failed to open database with limbo (non-MVCC)");
+        .expect("Failed to open database with zefirdb (non-MVCC)");
 
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
         // Insert some data to ensure WAL has content
-        conn.execute("INSERT INTO t (val) VALUES ('limbo_data')")
+        conn.execute("INSERT INTO t (val) VALUES ('zefirdb_data')")
             .expect("INSERT should work");
 
         // Drop without checkpointing - this should leave data in WAL
@@ -321,13 +321,13 @@ fn test_pragma_journal_mode_wal_to_mvcc_with_pending_wal() {
     let wal_path = db_path.with_extension("db-wal");
     assert!(
         wal_path.exists(),
-        "WAL file should exist after limbo operations"
+        "WAL file should exist after zefirdb operations"
     );
     let wal_size = std::fs::metadata(&wal_path).unwrap().len();
     assert!(wal_size > 0, "WAL file should be non-empty");
 
     // Step 3: Reopen with MVCC enabled and try to switch via PRAGMA
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -338,7 +338,7 @@ fn test_pragma_journal_mode_wal_to_mvcc_with_pending_wal() {
         None,
         Arc::new(SqliteDialect),
     )
-    .expect("Failed to open database with limbo (MVCC enabled)");
+    .expect("Failed to open database with zefirdb (MVCC enabled)");
 
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -372,8 +372,8 @@ fn test_pragma_journal_mode_wal_to_mvcc_with_pending_wal() {
         "Should have original test row"
     );
     assert!(
-        rows.contains(&"limbo_data".to_string()),
-        "Should have limbo_data row"
+        rows.contains(&"zefirdb_data".to_string()),
+        "Should have zefirdb_data row"
     );
 
     drop(conn);
@@ -398,7 +398,7 @@ fn test_pragma_journal_mode_mvcc_to_wal() {
 
     // Step 2: Open and switch to MVCC mode via PRAGMA, then add some data
     {
-        let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let opts = DatabaseOpts::new();
 
         let db = Database::open_file_with_flags(
@@ -409,7 +409,7 @@ fn test_pragma_journal_mode_mvcc_to_wal() {
             None,
             Arc::new(SqliteDialect),
         )
-        .expect("Failed to open database with limbo");
+        .expect("Failed to open database with zefirdb");
 
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -431,7 +431,7 @@ fn test_pragma_journal_mode_mvcc_to_wal() {
     assert_that!(read_header_versions(&db_path)).is_equal_to((255, 255));
 
     // Step 3: Reopen and switch to WAL mode via PRAGMA
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     // Open with MVCC true since the file is MVCC, but we'll switch to WAL
     let opts = DatabaseOpts::new();
 
@@ -443,7 +443,7 @@ fn test_pragma_journal_mode_mvcc_to_wal() {
         None,
         Arc::new(SqliteDialect),
     )
-    .expect("Failed to open MVCC database with limbo");
+    .expect("Failed to open MVCC database with zefirdb");
 
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -503,7 +503,7 @@ fn test_pragma_journal_mode_multiple_switches() {
     // Create a WAL mode database
     create_wal_db(&db_path);
 
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -601,7 +601,7 @@ fn test_pragma_journal_mode_query() {
     // Create a WAL mode database
     create_wal_db(&db_path);
 
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -680,7 +680,7 @@ fn test_pragma_journal_mode_data_persistence_after_switch() {
 
     // Open and switch to MVCC, insert data
     {
-        let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let opts = DatabaseOpts::new();
 
         let db = Database::open_file_with_flags(
@@ -711,7 +711,7 @@ fn test_pragma_journal_mode_data_persistence_after_switch() {
 
     // Reopen and verify data persisted
     {
-        let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let opts = DatabaseOpts::new();
 
         let db = Database::open_file_with_flags(
@@ -753,7 +753,7 @@ fn test_pragma_journal_mode_data_persistence_after_switch() {
 fn test_autoincrement_continues_after_switch_to_mvcc_and_reopen() {
     let tmp_dir = TempDir::new().unwrap();
     let db_path = tmp_dir.path().join("test.db");
-    let posts = |conn: &Arc<turso_core::Connection>| -> Vec<(i64, String)> {
+    let posts = |conn: &Arc<zefirdb_core::Connection>| -> Vec<(i64, String)> {
         conn.exec_rows("SELECT id, title FROM posts ORDER BY id")
     };
     let row = |id: i64, title: &str| (id, title.to_string());
@@ -798,7 +798,7 @@ fn test_autoincrement_continues_after_switch_to_mvcc_and_reopen() {
     assert_eq!(log_size(), log_size_before_reopen);
     {
         let db = Database::open_file_with_flags(
-            Arc::new(turso_core::PlatformIO::new().unwrap()),
+            Arc::new(zefirdb_core::PlatformIO::new().unwrap()),
             db_path.to_str().unwrap(),
             OpenFlags::ReadOnly,
             DatabaseOpts::new(),
@@ -907,7 +907,7 @@ fn test_switch_to_mvcc_inside_transaction_is_rejected() {
         conn.execute("BEGIN").unwrap();
         let result = conn.pragma_update("journal_mode", "'mvcc'");
         assert!(
-            matches!(result, Err(turso_core::LimboError::TxError(_))),
+            matches!(result, Err(zefirdb_core::ZefirError::TxError(_))),
             "got: {result:?}"
         );
         conn.execute("COMMIT").unwrap();
@@ -921,7 +921,7 @@ fn test_switch_to_mvcc_inside_transaction_is_rejected() {
 }
 
 fn open_db(db_path: &Path) -> Arc<Database> {
-    let io = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     Database::open_file_with_flags(
         io,
         db_path.to_str().unwrap(),
@@ -933,9 +933,9 @@ fn open_db(db_path: &Path) -> Arc<Database> {
     .expect("Failed to open database")
 }
 
-/// Open database in readonly mode with limbo and check header versions
-fn open_with_limbo_readonly_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+/// Open database in readonly mode with zefirdb and check header versions
+fn open_with_zefirdb_readonly_and_check(db_path: &Path, enable_mvcc: bool) -> (u8, u8) {
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -946,7 +946,7 @@ fn open_with_limbo_readonly_and_check(db_path: &Path, enable_mvcc: bool) -> (u8,
         None,
         Arc::new(SqliteDialect),
     )
-    .expect("Failed to open database with limbo in readonly mode");
+    .expect("Failed to open database with zefirdb in readonly mode");
 
     // Connect to ensure initialization is complete
     let conn = db
@@ -967,7 +967,7 @@ fn open_with_limbo_readonly_and_check(db_path: &Path, enable_mvcc: bool) -> (u8,
     drop(conn);
     drop(db);
 
-    // Read header versions after limbo has closed
+    // Read header versions after zefirdb has closed
     read_header_versions(db_path)
 }
 
@@ -985,8 +985,8 @@ fn test_readonly_legacy_db_header_not_modified() {
     assert_eq!(orig_write_ver, 1, "Original should be Legacy mode");
     assert_eq!(orig_read_ver, 1, "Original should be Legacy mode");
 
-    // Open with limbo in readonly mode (without MVCC)
-    let (write_ver, read_ver) = open_with_limbo_readonly_and_check(&db_path, false);
+    // Open with zefirdb in readonly mode (without MVCC)
+    let (write_ver, read_ver) = open_with_zefirdb_readonly_and_check(&db_path, false);
 
     // Header should NOT be modified - should still be Legacy mode
     assert_eq!(
@@ -1013,8 +1013,8 @@ fn test_readonly_legacy_db_with_mvcc_header_not_modified() {
     assert_eq!(orig_write_ver, 1, "Original should be Legacy mode");
     assert_eq!(orig_read_ver, 1, "Original should be Legacy mode");
 
-    // Open with limbo in readonly mode with MVCC enabled
-    let (write_ver, read_ver) = open_with_limbo_readonly_and_check(&db_path, true);
+    // Open with zefirdb in readonly mode with MVCC enabled
+    let (write_ver, read_ver) = open_with_zefirdb_readonly_and_check(&db_path, true);
 
     // Header should NOT be modified - should still be Legacy mode
     // even though MVCC was requested
@@ -1042,8 +1042,8 @@ fn test_readonly_wal_db_with_mvcc_header_not_modified() {
     assert_eq!(orig_write_ver, 2, "Original should be WAL mode");
     assert_eq!(orig_read_ver, 2, "Original should be WAL mode");
 
-    // Open with limbo in readonly mode with MVCC enabled
-    let (write_ver, read_ver) = open_with_limbo_readonly_and_check(&db_path, true);
+    // Open with zefirdb in readonly mode with MVCC enabled
+    let (write_ver, read_ver) = open_with_zefirdb_readonly_and_check(&db_path, true);
 
     // Header should NOT be modified - should still be WAL mode
     // even though MVCC was requested
@@ -1066,7 +1066,7 @@ fn test_readonly_pragma_journal_mode_cannot_change() {
     // Create a WAL mode database
     create_wal_db(&db_path);
 
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -1089,7 +1089,7 @@ fn test_readonly_pragma_journal_mode_cannot_change() {
 
     // The result should be a ReadOnly error
     assert!(
-        matches!(result, Err(turso_core::LimboError::ReadOnly)),
+        matches!(result, Err(zefirdb_core::ZefirError::ReadOnly)),
         "PRAGMA journal_mode should return ReadOnly error on readonly database, got: {result:?}"
     );
 
@@ -1111,7 +1111,7 @@ fn test_readonly_mvcc_db_can_be_read() {
 
     // First, convert to MVCC by opening in read-write mode and using PRAGMA
     {
-        let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+        let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
         let opts = DatabaseOpts::new();
 
         let db = Database::open_file_with_flags(
@@ -1144,7 +1144,7 @@ fn test_readonly_mvcc_db_can_be_read() {
     assert_that!(read_header_versions(&db_path)).is_equal_to((255, 255));
 
     // Now open in readonly mode - this should work and we should be able to read data
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let db = Database::open_file_with_flags(
@@ -1211,7 +1211,7 @@ fn test_utf16_db_returns_unsupported_encoding_error() {
 
     create_utf16le_db(&db_path);
 
-    let io = std::sync::Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io = std::sync::Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let opts = DatabaseOpts::new();
 
     let result = Database::open_file_with_flags(
@@ -1224,11 +1224,14 @@ fn test_utf16_db_returns_unsupported_encoding_error() {
     );
 
     assert!(
-        matches!(result, Err(turso_core::LimboError::UnsupportedEncoding(_))),
+        matches!(
+            result,
+            Err(zefirdb_core::ZefirError::UnsupportedEncoding(_))
+        ),
         "Opening UTF-16 database should return UnsupportedEncoding error, got: {result:?}"
     );
 
-    if let Err(turso_core::LimboError::UnsupportedEncoding(msg)) = result {
+    if let Err(zefirdb_core::ZefirError::UnsupportedEncoding(msg)) = result {
         assert!(
             msg.contains("UTF-16le"),
             "Error message should mention UTF-16le encoding, got: {msg}"

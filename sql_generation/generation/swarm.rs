@@ -1,4 +1,4 @@
-//! Functions that the swarm testing of whopper and of limbo_sim share. Swarm
+//! Functions that the swarm testing of whopper and of zefirdb_sim share. Swarm
 //! testing picks the workloads, their weights and the faults of a run from
 //! its seed.
 

@@ -573,7 +573,7 @@ expect {
 # A double-quoted name that matches no column is a string in a schema
 # expression. SQLite does this for a stored schema whatever its DQS settings
 # are (resolve.c areDoubleQuotedStringsEnabled), and for a new one when DQS is
-# on for DDL, which is its library default. Turso has no DDL setting, so it
+# on for DDL, which is its library default. ZefirDB has no DDL setting, so it
 # always does it.
 @skip-if sqlite "the sqlite3 CLI turns off double-quoted strings, which the SQLite library allows in DDL by default"
 test check-double-quoted-string {

@@ -20,16 +20,16 @@
 //! Each measurement executes one prepared DROP TABLE on a new WAL database on
 //! `MemoryIO`, including the commit. The setup is not measured.
 //!
-//! Run:  cargo bench -p turso_benches --bench drop_table_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench drop_table_benchmark
 
 use divan::{black_box, Bencher};
 use mimalloc::MiMalloc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
@@ -44,29 +44,29 @@ fn main() {
     divan::main();
 }
 
-#[turso_macros::divan_bench_single_call(args = [1_000, 10_000])]
+#[zefirdb_macros::divan_bench_single_call(args = [1_000, 10_000])]
 fn drop_referenced_table(bencher: Bencher, rows: i64) {
     bench_drop(bencher, rows, ForeignKeys::On, Child::Empty);
 }
 
-#[turso_macros::divan_bench_single_call(args = [1_000, 10_000])]
+#[zefirdb_macros::divan_bench_single_call(args = [1_000, 10_000])]
 fn drop_referenced_table_cascade(bencher: Bencher, rows: i64) {
     bench_drop(bencher, rows, ForeignKeys::On, Child::CascadeRows);
 }
 
 // Smaller sizes, because a check that scans the child table for each row of
 // the dropped table takes time in proportion to the square of the size.
-#[turso_macros::divan_bench_single_call(args = [100, 1_000])]
+#[zefirdb_macros::divan_bench_single_call(args = [100, 1_000])]
 fn drop_referenced_table_null_child_keys(bencher: Bencher, rows: i64) {
     bench_drop(bencher, rows, ForeignKeys::On, Child::NullKeys);
 }
 
-#[turso_macros::divan_bench_single_call(args = [1_000, 10_000])]
+#[zefirdb_macros::divan_bench_single_call(args = [1_000, 10_000])]
 fn drop_referenced_table_fk_off(bencher: Bencher, rows: i64) {
     bench_drop(bencher, rows, ForeignKeys::Off, Child::Empty);
 }
 
-#[turso_macros::divan_bench_single_call(args = [1_000, 10_000])]
+#[zefirdb_macros::divan_bench_single_call(args = [1_000, 10_000])]
 fn drop_unreferenced_table(bencher: Bencher, rows: i64) {
     bench_drop(bencher, rows, ForeignKeys::On, Child::None);
 }

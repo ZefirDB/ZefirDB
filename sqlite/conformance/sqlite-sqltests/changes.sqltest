@@ -31,7 +31,7 @@ expect {
     4
 }
 
-# github.com/tursodatabase/turso/issues/3259
+# github.com/ZefirDB/ZefirDB/issues/3259
 @cross-check-integrity
 test changes-doesnt-track-indexes {
     create table users (id integer primary key, name text, age integer);

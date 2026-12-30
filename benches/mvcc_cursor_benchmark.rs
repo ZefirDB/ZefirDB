@@ -36,16 +36,16 @@
 //!
 //! Only the query is measured. The database is built before the measurement.
 //!
-//! Run:  cargo bench -p turso_benches --bench mvcc_cursor_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench mvcc_cursor_benchmark
 
 use divan::{black_box, Bencher};
 use mimalloc::MiMalloc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult, Value,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
@@ -82,18 +82,18 @@ fn main() {
 
 // --- scan ----------------------------------------------------------------------
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn scan_count(bencher: Bencher, kind: &str) {
     let plan = "SCAN t USING COVERING INDEX t_v";
     bench_scan(bencher, kind, "SELECT count(*) FROM t", plan, VISIBLE);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn scan_table(bencher: Bencher, kind: &str) {
     bench_scan(bencher, kind, "SELECT sum(w) FROM t", "SCAN t", VISIBLE_SUM);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn scan_index(bencher: Bencher, kind: &str) {
     let plan = "SEARCH t USING COVERING INDEX t_k (k>=?)";
     bench_scan(
@@ -105,13 +105,13 @@ fn scan_index(bencher: Bencher, kind: &str) {
     );
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn scan_min_index(bencher: Bencher, kind: &str) {
     let plan = "SCAN t USING COVERING INDEX t_k";
     bench_scan(bencher, kind, "SELECT min(k) FROM t", plan, FIRST_VISIBLE);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn scan_max_index(bencher: Bencher, kind: &str) {
     let plan = "SCAN t USING COVERING INDEX t_v";
     bench_scan(bencher, kind, "SELECT max(v) FROM t", plan, LAST_VISIBLE);
@@ -119,19 +119,19 @@ fn scan_max_index(bencher: Bencher, kind: &str) {
 
 // --- ends ----------------------------------------------------------------------
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn ends_rowid_first(bencher: Bencher, kind: &str) {
     let sql = "SELECT id FROM t ORDER BY id LIMIT 1";
     bench_scan(bencher, kind, sql, "SCAN t", FIRST_VISIBLE);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn ends_rowid_last(bencher: Bencher, kind: &str) {
     let sql = "SELECT id FROM t ORDER BY id DESC LIMIT 1";
     bench_scan(bencher, kind, sql, "SCAN t", LAST_VISIBLE);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn ends_index_first(bencher: Bencher, kind: &str) {
     let sql = "SELECT k FROM t ORDER BY k LIMIT 1";
     bench_scan(
@@ -143,7 +143,7 @@ fn ends_index_first(bencher: Bencher, kind: &str) {
     );
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn ends_index_last(bencher: Bencher, kind: &str) {
     let sql = "SELECT k FROM t ORDER BY k DESC LIMIT 1";
     bench_scan(
@@ -157,28 +157,28 @@ fn ends_index_last(bencher: Bencher, kind: &str) {
 
 // --- range ---------------------------------------------------------------------
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn range_rowid(bencher: Bencher, kind: &str) {
     let sql = format!("SELECT sum(w) FROM t WHERE {}", visible_range("id"));
     let plan = "SEARCH t USING INTEGER PRIMARY KEY (rowid>=? AND rowid<=?)";
     bench_scan(bencher, kind, &sql, plan, VISIBLE_SUM);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn range_index(bencher: Bencher, kind: &str) {
     let sql = format!("SELECT sum(k) FROM t WHERE {}", visible_range("k"));
     let plan = "SEARCH t USING COVERING INDEX t_k (k>=? AND k<=?)";
     bench_scan(bencher, kind, &sql, plan, VISIBLE_SUM);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn range_rowid_all(bencher: Bencher, kind: &str) {
     let sql = format!("SELECT sum(w) FROM t WHERE {}", full_range("id"));
     let plan = "SEARCH t USING INTEGER PRIMARY KEY (rowid>=? AND rowid<=?)";
     bench_scan(bencher, kind, &sql, plan, VISIBLE_SUM);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"])]
 fn range_index_all(bencher: Bencher, kind: &str) {
     let sql = format!("SELECT sum(k) FROM t WHERE {}", full_range("k"));
     let plan = "SEARCH t USING COVERING INDEX t_k (k>=? AND k<=?)";
@@ -240,7 +240,7 @@ fn build_scan_table(bench: &BenchDb, kind: HiddenKind) {
 
 // --- queue ---------------------------------------------------------------------
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn queue_count_equal(bencher: Bencher) {
     bench_queue(
         bencher,
@@ -249,7 +249,7 @@ fn queue_count_equal(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn queue_next_job(bencher: Bencher) {
     bench_queue(
         bencher,
@@ -258,7 +258,7 @@ fn queue_next_job(bencher: Bencher) {
     );
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn queue_count_range(bencher: Bencher) {
     bench_queue(
         bencher,
@@ -293,12 +293,12 @@ fn bench_queue(bencher: Bencher, sql: &str, expected: i64) {
 
 // --- join_probe ----------------------------------------------------------------
 
-#[turso_macros::divan_bench_single_call(args = ["none", "mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["none", "mvstore", "btree"])]
 fn join_probe_in_order(bencher: Bencher, hidden: &str) {
     bench_join(bencher, hidden, false);
 }
 
-#[turso_macros::divan_bench_single_call(args = ["none", "mvstore", "btree"])]
+#[zefirdb_macros::divan_bench_single_call(args = ["none", "mvstore", "btree"])]
 fn join_probe_random(bencher: Bencher, hidden: &str) {
     bench_join(bencher, hidden, true);
 }
@@ -360,7 +360,7 @@ fn bench_join(bencher: Bencher, hidden: &str, random: bool) {
 
 /// `sample_size = 1`, because each call needs its own open Database. If two inputs
 /// were open at the same time, they would share one Database and its rowid allocator.
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"], sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"], sample_size = 1)]
 fn first_rowid(bencher: Bencher, kind: &str) {
     let kind = HiddenKind::parse(kind);
     let bench = BenchDb::new();
@@ -429,7 +429,7 @@ impl Drop for RollbackOnDrop {
 ///
 /// `sample_size = 1`, because each input is a full database, and divan makes all
 /// inputs of a sample before it measures them.
-#[turso_macros::divan_bench_single_call(args = ["mvstore", "btree"], sample_size = 1)]
+#[zefirdb_macros::divan_bench_single_call(args = ["mvstore", "btree"], sample_size = 1)]
 fn scan_with_writes(bencher: Bencher, kind: &str) {
     let kind = HiddenKind::parse(kind);
     bencher

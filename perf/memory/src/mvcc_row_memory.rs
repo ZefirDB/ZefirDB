@@ -3,7 +3,7 @@ use clap::{Parser, ValueEnum};
 use memory_benchmark::workload::JournalMode;
 use serde::Serialize;
 use std::path::PathBuf;
-use turso::{Builder, Connection, Database};
+use zefirdb::{Builder, Connection, Database};
 
 #[cfg(not(clippy))]
 #[global_allocator]
@@ -55,7 +55,7 @@ struct Report {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    let dir = std::env::temp_dir().join(format!("turso-mvcc-row-memory-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("zefirdb-mvcc-row-memory-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let db_path = dir.join("rows.db").to_string_lossy().into_owned();
     prepare_table(&db_path, &args).await?;

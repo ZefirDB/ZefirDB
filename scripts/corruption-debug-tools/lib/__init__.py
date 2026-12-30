@@ -1,5 +1,5 @@
 """
-SQLite/Limbo corruption debugging library.
+SQLite/ZefirDB corruption debugging library.
 
 Provides utilities for parsing WAL files, database pages, and SQLite records.
 """

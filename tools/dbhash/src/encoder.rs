@@ -7,7 +7,7 @@
 //! - '3' + raw UTF-8 bytes = TEXT
 //! - '4' + raw bytes = BLOB
 
-use turso_core::{Numeric, Value};
+use zefirdb_core::{Numeric, Value};
 
 /// Encode a value for hashing with type prefix.
 ///
@@ -41,7 +41,7 @@ pub fn encode_value(value: &Value, output: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use turso_core::types::Text;
+    use zefirdb_core::types::Text;
 
     #[test]
     fn test_null_encoding() {
@@ -218,12 +218,12 @@ mod tests {
     #[test]
     fn test_sqlite_nan_result_encodes_as_null() {
         use std::sync::Arc;
-        use turso_core::{ConnectOpts, Database, MemoryIO, OpenOptions, SessionRole};
+        use zefirdb_core::{ConnectOpts, Database, MemoryIO, OpenOptions, SessionRole};
 
         let db = Database::open(
             Arc::new(MemoryIO::new()),
             ":memory:",
-            OpenOptions::new(Arc::new(turso_sqlite::SqliteDialect)),
+            OpenOptions::new(Arc::new(zefirdb_sqlite::SqliteDialect)),
         )
         .unwrap();
         let conn = db

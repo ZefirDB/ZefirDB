@@ -3,7 +3,7 @@
 # Comparing a TEXT column against a scalar subquery over an INTEGER column
 # uses numeric comparison affinity, so the integer keeps its type and sorts
 # before every text value (SQLite's sqlite3CompareAffinity). When the TEXT
-# column had a UNIQUE index, Turso's index seek ignored the subquery's column
+# column had a UNIQUE index, ZefirDB's index seek ignored the subquery's column
 # affinity, fell back to the TEXT side's affinity, converted the integer to
 # text, and compared '4x' < '602393' as strings — returning rows SQLite does
 # not.

@@ -244,14 +244,14 @@ Create `scripts/python_bridge.py`:
 #!/usr/bin/env python3
 import sys
 import json
-import turso  # or whatever the SDK module is called
+import zefirdb  # or whatever the SDK module is called
 
 def main():
     db_path = sys.argv[1]
     readonly = "--readonly" in sys.argv
 
     # Connect to database
-    conn = turso.connect(db_path, readonly=readonly)
+    conn = zefirdb.connect(db_path, readonly=readonly)
 
     # Process commands from stdin
     for line in sys.stdin:

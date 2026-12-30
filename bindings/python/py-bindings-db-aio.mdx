@@ -2,12 +2,12 @@
 name: 2025-11-26-py-bindings-async
 ---
 
-<Output path="./turso/lib_aio.py">
+<Output path="./zefirdb/lib_aio.py">
 
 <Code model="openai/gpt-5" language="python">
 
-Turso - is the SQLite compatible database written in Rust.
-One of the important features of the Turso - is async IO execution which can be used with modern storage backend like IO uring.
+ZefirDB - is the SQLite compatible database written in Rust.
+One of the important features of the ZefirDB - is async IO execution which can be used with modern storage backend like IO uring.
 
 Your task is to generate ASYNC Python driver with the API similar aiosqlite (which is similar to DB-API 2 of sqlite module) by REUSING current sync driver imiplementation.
 
@@ -64,7 +64,7 @@ queue.put_nowait((future, function))
 - NEVER block main event loop (e.g., do not use Queue with block=True - prefer unbounded SimpleQueue instead)
 - REUSE data structures from lib.py if possible (e.g. exceptions)
 - DO NOT accept extra `loop` parameter - ALWAYS use `asyncio.get_event_loop()`
-- CREATE separate thread to execute Turso request and proxy all methods to these thread in order to not block event loop with database work
+- CREATE separate thread to execute ZefirDB request and proxy all methods to these thread in order to not block event loop with database work
 - DO NOT reimplement logic of the execution - reuse methods and classes from lib.py
 - AVOID cryptic names - prefer short but concise names (wr is BAD, full_write is GOOD)
 - NEVER put import in the middle of a function - always put all necessary immports at the beginning of the file
@@ -84,11 +84,11 @@ class T:
 
 # Blocking driver
 
-For turso db execution you MUST reuse blocking implementation:
+For zefirdb db execution you MUST reuse blocking implementation:
 
-<File path="./turso/lib.py" />
-<File path="./turso/worker.py" />
-<File path="./turso/__init__.py" />
+<File path="./zefirdb/lib.py" />
+<File path="./zefirdb/worker.py" />
+<File path="./zefirdb/__init__.py" />
 
 # SQLite-like DB API
 

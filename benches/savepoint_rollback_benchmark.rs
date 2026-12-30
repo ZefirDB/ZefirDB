@@ -11,17 +11,17 @@
 //! auto-checkpointing, and keeps the full database in cache so the benchmarks
 //! measure CPU work instead of disk I/O.
 //!
-//! Run:  cargo bench -p turso_benches --bench savepoint_rollback_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench savepoint_rollback_benchmark
 
 use divan::{black_box, AllocProfiler};
 use mimalloc::MiMalloc;
 use std::sync::Arc;
-use turso_benches::Bencher;
-use turso_core::{
-    ConnectOpts, Connection, Database, LimboError, MemoryIO, SessionRole, Statement, StepResult,
-    Value,
+use zefirdb_benches::Bencher;
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, MemoryIO, SessionRole, Statement, StepResult, Value,
+    ZefirError,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: AllocProfiler<MiMalloc> = AllocProfiler::new(MiMalloc);
@@ -44,7 +44,7 @@ fn main() {
     divan::main();
 }
 
-#[turso_macros::divan_bench(args = [2_000, 20_000])]
+#[zefirdb_macros::divan_bench(args = [2_000, 20_000])]
 fn savepoint_update_rollback(bencher: Bencher, rows: i64) {
     let (db, conn) = seed_wal_database(rows);
     dirty_half_table(&db, &conn, rows);
@@ -90,7 +90,7 @@ fn savepoint_update_rollback(bencher: Bencher, rows: i64) {
     });
 }
 
-#[turso_macros::divan_bench(args = [2_000, 20_000])]
+#[zefirdb_macros::divan_bench(args = [2_000, 20_000])]
 fn savepoint_grow_rollback(bencher: Bencher, rows: i64) {
     let (db, conn) = seed_wal_database(rows);
     dirty_half_table(&db, &conn, rows);
@@ -131,7 +131,7 @@ fn savepoint_grow_rollback(bencher: Bencher, rows: i64) {
     });
 }
 
-#[turso_macros::divan_bench(args = [2_000, 20_000])]
+#[zefirdb_macros::divan_bench(args = [2_000, 20_000])]
 fn statement_abort_rollback(bencher: Bencher, rows: i64) {
     let (db, conn) = seed_wal_database(rows);
     dirty_half_table(&db, &conn, rows);
@@ -160,7 +160,7 @@ fn statement_abort_rollback(bencher: Bencher, rows: i64) {
     });
 }
 
-#[turso_macros::divan_bench(args = [2_000, 20_000])]
+#[zefirdb_macros::divan_bench(args = [2_000, 20_000])]
 fn tx_rollback_no_spill(bencher: Bencher, rows: i64) {
     let (db, conn) = seed_wal_database(rows);
 
@@ -231,7 +231,7 @@ fn run_expect_constraint(db: &Database, stmt: &mut Statement, new_id: i64, blob:
             }
             Ok(StepResult::Done) => panic!("expected PRIMARY KEY constraint violation"),
             Ok(StepResult::Interrupt | StepResult::Busy) => unreachable!(),
-            Err(LimboError::Constraint(_)) => break,
+            Err(ZefirError::Constraint(_)) => break,
             Err(err) => panic!("unexpected error during statement abort: {err:?}"),
         }
     }

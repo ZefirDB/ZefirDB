@@ -2,7 +2,7 @@
 /**
  * SQLancer ECS Runner
  *
- * Continuously runs SQLancer fuzzing against Turso, detecting:
+ * Continuously runs SQLancer fuzzing against ZefirDB, detecting:
  * - Result mismatches (oracle failures)
  * - Database corruption
  * - Crashes and exceptions
@@ -28,8 +28,8 @@ const LOG_TO_STDOUT = process.env.LOG_TO_STDOUT === "true";
 const GIT_HASH = process.env.GIT_HASH || "unknown";
 
 // SQLancer configuration
-const SQLANCER_DIR = "/tmp/sqlancer-limbo";
-const LIMBO_JAR = process.env.LIMBO_JAR || "/app/turso.jar";
+const SQLANCER_DIR = "/tmp/sqlancer-zefirdb";
+const ZEFIRDB_JAR = process.env.ZEFIRDB_JAR || "/app/zefirdb.jar";
 const NATIVE_LIB_DIR = process.env.NATIVE_LIB_DIR || "/app/native";
 const ANALYSIS_DIR = "/tmp/corruption-analysis";
 
@@ -120,7 +120,7 @@ async function runSqlancer(
 	// Verify prerequisites on first run
 	if (runNumber === 0) {
 		console.log("Verifying SQLancer prerequisites...");
-		console.log(`  LIMBO_JAR: ${LIMBO_JAR} (exists: ${fs.existsSync(LIMBO_JAR)})`);
+		console.log(`  ZEFIRDB_JAR: ${ZEFIRDB_JAR} (exists: ${fs.existsSync(ZEFIRDB_JAR)})`);
 		console.log(`  NATIVE_LIB_DIR: ${NATIVE_LIB_DIR} (exists: ${fs.existsSync(NATIVE_LIB_DIR)})`);
 		if (fs.existsSync(NATIVE_LIB_DIR)) {
 			const libs = fs.readdirSync(NATIVE_LIB_DIR);
@@ -143,7 +143,7 @@ async function runSqlancer(
 	const args = [
 		`-Djava.library.path=${NATIVE_LIB_DIR}`,
 		"-cp",
-		`${sqlancerJarPath}:${LIMBO_JAR}`,
+		`${sqlancerJarPath}:${ZEFIRDB_JAR}`,
 		"sqlancer.Main",
 		"--timeout-seconds",
 		String(timeoutSeconds),
@@ -153,7 +153,7 @@ async function runSqlancer(
 		"true",
 		"--random-seed",
 		String(seed),
-		"limbo",
+		"zefirdb",
 		"--oracle",
 		oracle,
 		// Disable unsupported features
@@ -288,44 +288,44 @@ async function setupSqlancer(): Promise<void> {
 		]);
 	}
 
-	// Copy Limbo provider
-	const providerDir = path.join(SQLANCER_DIR, "src/sqlancer/limbo");
+	// Copy ZefirDB provider
+	const providerDir = path.join(SQLANCER_DIR, "src/sqlancer/zefirdb");
 	if (!fs.existsSync(providerDir)) {
 		fs.mkdirSync(providerDir, { recursive: true });
 	}
 
-	const limboProviderSrc = "/app/LimboProvider.java";
-	if (fs.existsSync(limboProviderSrc)) {
-		fs.copyFileSync(limboProviderSrc, path.join(providerDir, "LimboProvider.java"));
+	const zefirdbProviderSrc = "/app/ZefirProvider.java";
+	if (fs.existsSync(zefirdbProviderSrc)) {
+		fs.copyFileSync(zefirdbProviderSrc, path.join(providerDir, "ZefirProvider.java"));
 	}
 
 	// Apply patches if needed
 	await applyPatches();
 
-	// Patch pom.xml for Limbo JAR
+	// Patch pom.xml for ZefirDB JAR
 	await patchPomXml();
 
 	// Build SQLancer
 	console.log("Building SQLancer...");
 	await runCommandSync("mvn", ["package", "-DskipTests"], { cwd: SQLANCER_DIR });
 
-	// Verify the limbo provider was compiled
-	const limboClassDir = path.join(SQLANCER_DIR, "target/classes/sqlancer/limbo");
-	if (fs.existsSync(limboClassDir)) {
-		const classes = fs.readdirSync(limboClassDir);
-		console.log(`Limbo provider classes: ${classes.join(", ")}`);
+	// Verify the zefirdb provider was compiled
+	const zefirdbClassDir = path.join(SQLANCER_DIR, "target/classes/sqlancer/zefirdb");
+	if (fs.existsSync(zefirdbClassDir)) {
+		const classes = fs.readdirSync(zefirdbClassDir);
+		console.log(`ZefirDB provider classes: ${classes.join(", ")}`);
 	} else {
-		console.log("WARNING: Limbo provider classes not found in target!");
+		console.log("WARNING: ZefirDB provider classes not found in target!");
 	}
 
 	// Check if the service was registered
 	const servicesFile = path.join(SQLANCER_DIR, "target/classes/META-INF/services/sqlancer.DatabaseProvider");
 	if (fs.existsSync(servicesFile)) {
 		const content = fs.readFileSync(servicesFile, "utf-8");
-		if (content.includes("limbo")) {
-			console.log("Limbo provider registered in services file");
+		if (content.includes("zefirdb")) {
+			console.log("ZefirDB provider registered in services file");
 		} else {
-			console.log("WARNING: Limbo provider NOT found in services file!");
+			console.log("WARNING: ZefirDB provider NOT found in services file!");
 			console.log("Services file content:", content);
 		}
 	} else {
@@ -349,12 +349,12 @@ async function applyPatches(): Promise<void> {
 	let content = fs.readFileSync(schemaFile, "utf-8");
 
 	// Check if already patched
-	if (content.includes("Modified for Limbo")) {
+	if (content.includes("Modified for ZefirDB")) {
 		console.log("SQLancer already patched");
 		return;
 	}
 
-	console.log("Patching SQLite3Schema for Limbo compatibility...");
+	console.log("Patching SQLite3Schema for ZefirDB compatibility...");
 
 	// Try to apply the patch file first
 	const patchFile = "/app/SQLite3Schema.patch";
@@ -378,12 +378,12 @@ async function applyPatches(): Promise<void> {
 
 	// Fix 1: Replace the UNION query opening to complete the statement
 	// This closes the executeQuery call early, making the continuation lines orphaned
-	// sed: 's|"SELECT name, type as category, sql FROM sqlite_master UNION "|"SELECT name, type as category, sql FROM sqlite_master GROUP BY name;")) { // Limbo fix|g'
+	// sed: 's|"SELECT name, type as category, sql FROM sqlite_master UNION "|"SELECT name, type as category, sql FROM sqlite_master GROUP BY name;")) { // ZefirDB fix|g'
 	const pattern1 = '"SELECT name, type as category, sql FROM sqlite_master UNION "';
 	if (content.includes(pattern1)) {
 		content = content.replace(
 			pattern1,
-			'"SELECT name, type as category, sql FROM sqlite_master GROUP BY name;")) { // Modified for Limbo'
+			'"SELECT name, type as category, sql FROM sqlite_master GROUP BY name;")) { // Modified for ZefirDB'
 		);
 		console.log("  Applied fix 1: replaced UNION start with complete query");
 		changes++;
@@ -437,20 +437,20 @@ async function applyPatches(): Promise<void> {
 }
 
 /**
- * Patch pom.xml to include Limbo JDBC driver.
+ * Patch pom.xml to include ZefirDB JDBC driver.
  */
 async function patchPomXml(): Promise<void> {
 	const pomFile = path.join(SQLANCER_DIR, "pom.xml");
 	let content = fs.readFileSync(pomFile, "utf-8");
 
-	if (content.includes("turso")) {
+	if (content.includes("zefirdb")) {
 		console.log("pom.xml already patched");
 		return;
 	}
 
-	console.log("Patching pom.xml for Limbo JDBC driver...");
+	console.log("Patching pom.xml for ZefirDB JDBC driver...");
 
-	// Find sqlite-jdbc dependency and add Limbo dependency after it
+	// Find sqlite-jdbc dependency and add ZefirDB dependency after it
 	const sqliteDepIndex = content.indexOf("sqlite-jdbc");
 	if (sqliteDepIndex === -1) {
 		console.log("Could not find sqlite-jdbc in pom.xml");
@@ -465,16 +465,16 @@ async function patchPomXml(): Promise<void> {
 
 	const insertPoint = closeDepIndex + "</dependency>".length;
 
-	const limboDep = `
+	const zefirdbDep = `
     <dependency>
-      <groupId>tech.turso</groupId>
-      <artifactId>turso</artifactId>
+      <groupId>org.zefirdb</groupId>
+      <artifactId>zefirdb</artifactId>
       <version>0.4.0</version>
       <scope>system</scope>
-      <systemPath>${LIMBO_JAR}</systemPath>
+      <systemPath>${ZEFIRDB_JAR}</systemPath>
     </dependency>`;
 
-	content = content.slice(0, insertPoint) + limboDep + content.slice(insertPoint);
+	content = content.slice(0, insertPoint) + zefirdbDep + content.slice(insertPoint);
 	fs.writeFileSync(pomFile, content);
 }
 

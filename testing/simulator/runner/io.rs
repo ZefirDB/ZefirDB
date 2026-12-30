@@ -5,7 +5,7 @@ use std::{
 
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use turso_core::{Clock, IO, MonotonicInstant, OpenFlags, PlatformIO, Result, WallClockInstant};
+use zefirdb_core::{Clock, IO, MonotonicInstant, OpenFlags, PlatformIO, Result, WallClockInstant};
 
 use crate::runner::{SimIO, cli::IoBackend, clock::SimulatorClock, file::SimulatorFile};
 
@@ -32,12 +32,12 @@ impl SimulatorIO {
         max_tick: u64,
         io_backend: IoBackend,
     ) -> Result<Self> {
-        let inner: Box<dyn turso_core::IO> = match io_backend {
+        let inner: Box<dyn zefirdb_core::IO> = match io_backend {
             IoBackend::Default => Box::new(PlatformIO::new()?),
             #[cfg(target_os = "linux")]
-            IoBackend::IoUring => Box::new(turso_core::UringIO::new()?),
+            IoBackend::IoUring => Box::new(zefirdb_core::UringIO::new()?),
             #[cfg(target_os = "windows")]
-            IoBackend::WindowsIOCP => Box::new(turso_core::WindowsIOCP::new()?),
+            IoBackend::WindowsIOCP => Box::new(zefirdb_core::WindowsIOCP::new()?),
             IoBackend::Memory => {
                 panic!("Memory IO has its own impl, is not supported in SimulatorIO");
             }
@@ -111,7 +111,7 @@ impl SimIO for SimulatorIO {
     }
 
     fn power_loss(&self) -> Result<()> {
-        Err(turso_core::LimboError::InvalidArgument(
+        Err(zefirdb_core::ZefirError::InvalidArgument(
             "POWER_LOSS requires --io-backend memory".into(),
         ))
     }
@@ -138,7 +138,7 @@ impl IO for SimulatorIO {
         path: &str,
         flags: OpenFlags,
         _direct: bool,
-    ) -> Result<Arc<dyn turso_core::File>> {
+    ) -> Result<Arc<dyn zefirdb_core::File>> {
         let inner = self.inner.open_file(path, flags, false)?;
         let file = Arc::new(SimulatorFile {
             path: path.to_string(),
@@ -166,7 +166,7 @@ impl IO for SimulatorIO {
         Ok(())
     }
 
-    fn file_id(&self, path: &str) -> Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
 
@@ -191,14 +191,14 @@ impl IO for SimulatorIO {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::sync::Arc;
-    use turso_core::SessionRole;
+    use zefirdb_core::SessionRole;
 
     use anyhow::Result;
-    use turso_core::io::FileSyncType;
-    use turso_core::{
-        Completion, ConnectOpts, Connection, Database, IO, LimboError, OpenFlags, OpenOptions,
+    use zefirdb_core::io::FileSyncType;
+    use zefirdb_core::{
+        Completion, ConnectOpts, Connection, Database, IO, OpenFlags, OpenOptions, ZefirError,
     };
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_sqlite::SqliteDialect;
 
     use super::SimulatorIO;
     use crate::runner::{FAULT_ERROR_MSG, SimIO, cli::IoBackend};
@@ -248,7 +248,7 @@ mod tests {
         assert!(
             matches!(
                 &commit_result,
-                Err(LimboError::InternalError(message)) if message == FAULT_ERROR_MSG
+                Err(ZefirError::InternalError(message)) if message == FAULT_ERROR_MSG
             ),
             "expected the injected fault, got {commit_result:?}"
         );

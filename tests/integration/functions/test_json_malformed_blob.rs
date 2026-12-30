@@ -5,10 +5,10 @@
 //! invalid UTF-8 decoded as `&str`, or a stack overflow.
 //!
 //! Not in the `.sqltest` corpus because SQLite returns the raw bytes of a
-//! key that is not UTF-8, where Turso returns U+FFFD.
+//! key that is not UTF-8, where ZefirDB returns U+FFFD.
 
 use crate::assertions::NULL;
-use crate::common::{limbo_exec_rows, limbo_exec_rows_fallible, TempDatabase};
+use crate::common::{zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase};
 use asserting::prelude::*;
 use std::sync::Arc;
 
@@ -23,18 +23,18 @@ const INVALID_UTF8_KEY: &str = "x'9C79FFFFFFFFFFFFFF00'";
 
 /// Asserts the document is rejected rather than acted upon: the statement
 /// either fails, or evaluates to NULL for the opcodes that discard the error.
-fn assert_rejected(db: &TempDatabase, conn: &Arc<turso_core::Connection>, sql: &str) {
+fn assert_rejected(db: &TempDatabase, conn: &Arc<zefirdb_core::Connection>, sql: &str) {
     // A rejected document is either an error or a NULL result.
-    if let Ok(rows) = limbo_exec_rows_fallible(db, conn, sql) {
+    if let Ok(rows) = zefirdb_exec_rows_fallible(db, conn, sql) {
         assert_that!(rows).is_equal_to(vec![row![NULL]]);
     }
 }
 
-/// Like SQLite, a key that is not UTF-8 is still JSONB. Turso reads each bad
+/// Like SQLite, a key that is not UTF-8 is still JSONB. ZefirDB reads each bad
 /// byte as U+FFFD.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn json_reads_invalid_utf8_object_key_as_replacement_characters(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     for (blob, key) in [
         (TRUNCATED_UTF8_KEY, "aaaaaa\u{FFFD}"),
         (INVALID_UTF8_KEY, &"\u{FFFD}".repeat(7)),
@@ -48,7 +48,7 @@ fn json_reads_invalid_utf8_object_key_as_replacement_characters(tmp_db: TempData
             (format!("SELECT json_replace({blob}, '$.a', 1)"), &doc),
             (format!("SELECT json_remove({blob}, '$.a')"), &doc),
         ] {
-            let result = limbo_exec_rows(&conn, &sql);
+            let result = zefirdb_exec_rows(&conn, &sql);
             assert_that!(result).is_equal_to(vec![row![expected.as_str()]]);
         }
         for sql in [
@@ -56,7 +56,7 @@ fn json_reads_invalid_utf8_object_key_as_replacement_characters(tmp_db: TempData
             format!("SELECT json_type({blob}, '$.a')"),
             format!("SELECT json_array_length({blob}, '$.a')"),
         ] {
-            let result = limbo_exec_rows(&conn, &sql);
+            let result = zefirdb_exec_rows(&conn, &sql);
             assert_that!(result).is_equal_to(vec![row![NULL]]);
         }
     }
@@ -64,9 +64,9 @@ fn json_reads_invalid_utf8_object_key_as_replacement_characters(tmp_db: TempData
 
 /// An 8-byte payload size (header marker 15) makes `offset + header + payload`
 /// overflow `usize` unless the arithmetic is checked.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn json_rejects_element_size_overflowing_usize(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     // ARRAY with a 9-byte payload: a single ARRAY element whose header uses
     // the 15 marker to declare a payload of 0xFFFF_FFFF_FFFF_FFFF bytes.
     let blob = "x'9BFBFFFFFFFFFFFFFFFF'";
@@ -119,38 +119,38 @@ fn nested_arrays(depth: usize) -> String {
     literal
 }
 
-/// Validating blob-sourced JSONB must not reject documents Turso itself emits.
-#[turso_macros::test]
+/// Validating blob-sourced JSONB must not reject documents ZefirDB itself emits.
+#[zefirdb_macros::test]
 fn json_accepts_well_formed_blob(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
-    let result = limbo_exec_rows(
+    let result = zefirdb_exec_rows(
         &conn,
         r#"SELECT json_extract(jsonb('{"a":{"b":[1,2,3]},"c":"é"}'), '$.a.b[1]')"#,
     );
     assert_that!(result).is_equal_to(vec![row![2]]);
 
-    let result = limbo_exec_rows(
+    let result = zefirdb_exec_rows(
         &conn,
         r#"SELECT json(jsonb('{"a":{"b":[1,2,3]},"c":"é"}'))"#,
     );
     assert_that!(result).is_equal_to(vec![row![r#"{"a":{"b":[1,2,3]},"c":"é"}"#]]);
 
-    let result = limbo_exec_rows(
+    let result = zefirdb_exec_rows(
         &conn,
         r#"SELECT json_remove(jsonb('{"a":1,"b":2}'), '$.a')"#,
     );
     assert_that!(result).is_equal_to(vec![row![r#"{"b":2}"#]]);
 
     // Non-ASCII keys and values survive a round trip through a blob.
-    let result = limbo_exec_rows(
+    let result = zefirdb_exec_rows(
         &conn,
         r#"SELECT json_extract(jsonb('{"ключ":"значение"}'), '$."ключ"')"#,
     );
     assert_that!(result).is_equal_to(vec![row!["значение"]]);
 
     // Nesting within the depth limit still round-trips through a blob.
-    let result = limbo_exec_rows(&conn, &format!("SELECT json({})", nested_arrays(100)));
+    let result = zefirdb_exec_rows(&conn, &format!("SELECT json({})", nested_arrays(100)));
     assert_that!(result).is_equal_to(vec![row![format!(
         "{}[]{}",
         "[".repeat(100),

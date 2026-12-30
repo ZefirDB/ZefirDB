@@ -4,7 +4,7 @@
 # Usage:
 #   scripts/stack/stack-profile.sh [-b BINARY] [-s KIB] [-n TOP] SQL_FILE
 #
-#   -b BINARY  tursodb binary to run (default: target/release/tursodb)
+#   -b BINARY  zefirdb binary to run (default: target/release/zefirdb)
 #   -s KIB     stack limit to run with; must be small enough to overflow
 #              (default: the largest limit, in steps of 8 KiB below what
 #              scripts/stack/min-stack.sh finds, that overflows under lldb)
@@ -33,7 +33,7 @@ usage() {
   exit "${1:-0}"
 }
 
-binary=target/release/tursodb
+binary=target/release/zefirdb
 limit=""
 top=25
 while getopts "b:s:n:h" opt; do
@@ -115,7 +115,7 @@ fi
 nm -n "$binary" | awk '$2 ~ /^[tT]$/ { print $1, $3 }' > "$workdir/symbols.txt"
 
 # `image list -o` prints how far the binary was moved from the addresses in
-# its symbol table, e.g. "[  0] 0x0000000000000000 /path/to/tursodb".
+# its symbol table, e.g. "[  0] 0x0000000000000000 /path/to/zefirdb".
 slide=$(awk -v bin="$binary_path" '/^\[ *[0-9]+\] 0x[0-9a-fA-F]+ / && $NF == bin { print $(NF - 1); exit }' \
   "$workdir/lldb.txt")
 if [ -z "$slide" ]; then

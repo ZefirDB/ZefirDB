@@ -2,9 +2,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
-use turso::Builder;
+use zefirdb::Builder;
 
-async fn setup_mvcc_db(schema: &str) -> (turso::Database, tempfile::TempDir) {
+async fn setup_mvcc_db(schema: &str) -> (zefirdb::Database, tempfile::TempDir) {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("test.db");
     let db = Builder::new_local(db_path.to_str().unwrap())

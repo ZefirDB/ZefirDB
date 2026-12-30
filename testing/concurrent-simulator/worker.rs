@@ -8,11 +8,12 @@
 use std::io::{BufRead, BufReader, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
-use turso_core::{
-    CheckpointMode, ConnectOpts, Connection, Database, DatabaseOpts, LimboError, OpenFlags,
+use zefirdb_core::{
+    CheckpointMode, ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags,
     SharedWalCoordinationOpenTelemetryMode, SharedWalTestingSnapshot, StepResult, Value,
+    ZefirError,
 };
 
 use crate::multiprocess_platform_io;
@@ -20,7 +21,7 @@ use crate::protocol::{
     self, WorkerCommand, WorkerCoordinationOpenMode, WorkerResponse, WorkerSharedWalSnapshot,
     WorkerStartupTelemetry,
 };
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 fn worker_trace_enabled() -> bool {
     std::env::var_os("WHOPPER_TRACE_WORKER").is_some()
@@ -74,7 +75,7 @@ pub fn run_worker(
 
     let connections = (0..connections_per_process)
         .map(|_| db.connect(ConnectOpts::new(SessionRole::Superuser)))
-        .collect::<turso_core::Result<Vec<_>>>()?;
+        .collect::<zefirdb_core::Result<Vec<_>>>()?;
 
     if enable_mvcc {
         connections[0].execute("PRAGMA journal_mode = 'mvcc'")?;
@@ -198,9 +199,9 @@ pub fn run_worker(
 fn connection_at(
     connections: &[Arc<Connection>],
     connection_idx: usize,
-) -> turso_core::Result<Arc<Connection>> {
+) -> zefirdb_core::Result<Arc<Connection>> {
     connections.get(connection_idx).cloned().ok_or_else(|| {
-        LimboError::InvalidArgument(format!("invalid connection index {connection_idx}"))
+        ZefirError::InvalidArgument(format!("invalid connection index {connection_idx}"))
     })
 }
 
@@ -298,7 +299,7 @@ fn execute_sql_inner(conn: &Arc<Connection>, sql: &str) -> WorkerResponse {
                 }
                 stmt
             }
-            Err(turso_core::LimboError::SchemaUpdated) => {
+            Err(zefirdb_core::ZefirError::SchemaUpdated) => {
                 if let Err(e) = conn.maybe_reparse_schema() {
                     eprintln!("worker: failed to reparse schema: {e}");
                 }
@@ -306,8 +307,8 @@ fn execute_sql_inner(conn: &Arc<Connection>, sql: &str) -> WorkerResponse {
             }
             Err(e) => {
                 return WorkerResponse::Error {
-                    error_kind: protocol::limbo_error_to_kind(&e).to_string(),
-                    message: protocol::limbo_error_to_message(&e),
+                    error_kind: protocol::zefir_error_to_kind(&e).to_string(),
+                    message: protocol::zefir_error_to_message(&e),
                 };
             }
         };
@@ -375,7 +376,7 @@ fn execute_sql_inner(conn: &Arc<Connection>, sql: &str) -> WorkerResponse {
                         .expect("worker should advance statement IO");
                     continue;
                 }
-                Err(turso_core::LimboError::SchemaUpdated) => {
+                Err(zefirdb_core::ZefirError::SchemaUpdated) => {
                     schema_updated = true;
                     break WorkerResponse::Error {
                         error_kind: "SchemaUpdated".to_string(),
@@ -385,17 +386,17 @@ fn execute_sql_inner(conn: &Arc<Connection>, sql: &str) -> WorkerResponse {
                 Err(e) => {
                     if matches!(
                         e,
-                        turso_core::LimboError::Busy
-                            | turso_core::LimboError::BusySnapshot
-                            | turso_core::LimboError::WriteWriteConflict
-                            | turso_core::LimboError::CommitDependencyAborted
-                            | turso_core::LimboError::OutOfMemory
+                        zefirdb_core::ZefirError::Busy
+                            | zefirdb_core::ZefirError::BusySnapshot
+                            | zefirdb_core::ZefirError::WriteWriteConflict
+                            | zefirdb_core::ZefirError::CommitDependencyAborted
+                            | zefirdb_core::ZefirError::OutOfMemory
                     ) {
                         rollback_autocommit = true;
                     }
                     break WorkerResponse::Error {
-                        error_kind: protocol::limbo_error_to_kind(&e).to_string(),
-                        message: protocol::limbo_error_to_message(&e),
+                        error_kind: protocol::zefir_error_to_kind(&e).to_string(),
+                        message: protocol::zefir_error_to_message(&e),
                     };
                 }
             }

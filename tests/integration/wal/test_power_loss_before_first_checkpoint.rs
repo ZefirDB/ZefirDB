@@ -23,12 +23,12 @@
 use asserting::prelude::*;
 use std::sync::Arc;
 
-use turso_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, IO};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, IO};
+use zefirdb_sqlite::SqliteDialect;
 
-use crate::common::limbo_exec_rows;
+use crate::common::zefirdb_exec_rows;
 use crate::unreliable_io::UnreliableIo;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 /// Committed (fsync-acknowledged) transactions must survive power loss even
 /// when the crash happens before the first checkpoint, i.e. while the data
@@ -47,12 +47,12 @@ fn test_committed_wal_survives_power_loss_before_first_checkpoint() {
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
-        limbo_exec_rows(&conn, "PRAGMA synchronous=FULL");
-        limbo_exec_rows(&conn, "CREATE TABLE t(x)");
+        zefirdb_exec_rows(&conn, "PRAGMA synchronous=FULL");
+        zefirdb_exec_rows(&conn, "CREATE TABLE t(x)");
         for i in 0..10 {
             // Autocommit: each INSERT is its own committed transaction whose
             // WAL frames are fsync'd before the commit returns.
-            limbo_exec_rows(&conn, &format!("INSERT INTO t VALUES ({i})"));
+            zefirdb_exec_rows(&conn, &format!("INSERT INTO t VALUES ({i})"));
         }
         // Crash here: no clean shutdown, no checkpoint. The Database/Connection
         // are intentionally leaked so no close-time cleanup runs.
@@ -80,7 +80,7 @@ fn test_committed_wal_survives_power_loss_before_first_checkpoint() {
         .unwrap();
     // All 10 committed, fsync-acknowledged transactions must come back from
     // the WAL after a crash before the first checkpoint.
-    assert_that!(limbo_exec_rows(&conn, "SELECT count(*) FROM t")).is_equal_to(vec![row![10]]);
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT count(*) FROM t")).is_equal_to(vec![row![10]]);
 }
 
 /// SQLite guarantees that a WAL never exists next to an empty main database
@@ -107,10 +107,10 @@ fn test_page1_is_durable_in_main_file_before_first_wal_commit() {
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
-        limbo_exec_rows(&conn, "PRAGMA synchronous=FULL");
-        limbo_exec_rows(&conn, "CREATE TABLE t(x)");
+        zefirdb_exec_rows(&conn, "PRAGMA synchronous=FULL");
+        zefirdb_exec_rows(&conn, "CREATE TABLE t(x)");
         for i in 0..10 {
-            limbo_exec_rows(&conn, &format!("INSERT INTO t VALUES ({i})"));
+            zefirdb_exec_rows(&conn, &format!("INSERT INTO t VALUES ({i})"));
         }
         std::mem::forget(conn);
         std::mem::forget(db);
@@ -163,9 +163,9 @@ fn test_orphan_wal_of_an_empty_database_is_discarded_like_sqlite() {
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
-        limbo_exec_rows(&conn, "PRAGMA synchronous=FULL");
-        limbo_exec_rows(&conn, "CREATE TABLE t(x)");
-        limbo_exec_rows(&conn, "INSERT INTO t VALUES (1)");
+        zefirdb_exec_rows(&conn, "PRAGMA synchronous=FULL");
+        zefirdb_exec_rows(&conn, "CREATE TABLE t(x)");
+        zefirdb_exec_rows(&conn, "INSERT INTO t VALUES (1)");
         std::mem::forget(conn);
         std::mem::forget(db);
     }
@@ -187,14 +187,14 @@ fn test_orphan_wal_of_an_empty_database_is_discarded_like_sqlite() {
         (db_path.to_str().unwrap().to_string(), wal_path)
     };
 
-    // Turso discards the orphan WAL and opens the database empty.
-    let (turso_db_path, turso_wal_path) = orphan_wal("turso_reset");
+    // ZefirDB discards the orphan WAL and opens the database empty.
+    let (zefirdb_db_path, zefirdb_wal_path) = orphan_wal("zefirdb_reset");
     let io: Arc<dyn IO> = Arc::new(PlatformIO::new().unwrap());
-    let db = Database::open_file(io, &turso_db_path, Arc::new(SqliteDialect)).unwrap();
+    let db = Database::open_file(io, &zefirdb_db_path, Arc::new(SqliteDialect)).unwrap();
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT count(*) FROM sqlite_schema");
+    let rows = zefirdb_exec_rows(&conn, "SELECT count(*) FROM sqlite_schema");
     assert_eq!(
         rows,
         vec![vec![rusqlite::types::Value::Integer(0)]],
@@ -203,14 +203,14 @@ fn test_orphan_wal_of_an_empty_database_is_discarded_like_sqlite() {
     // The orphan frames are gone for good: the WAL file is deleted and
     // immediately recreated empty by the open that follows the deletion.
     assert_eq!(
-        std::fs::metadata(&turso_wal_path).unwrap().len(),
+        std::fs::metadata(&zefirdb_wal_path).unwrap().len(),
         0,
         "the orphan frames must be gone so they cannot come back"
     );
 
     // A read-only open also refuses to replay the orphan WAL, but writes
     // nothing: it leaves both files exactly as they are.
-    let (ro_db_path, ro_wal_path) = orphan_wal("turso_reset_readonly");
+    let (ro_db_path, ro_wal_path) = orphan_wal("zefirdb_reset_readonly");
     std::fs::write(&ro_db_path, b"").unwrap();
     let io: Arc<dyn IO> = Arc::new(PlatformIO::new().unwrap());
     let db = Database::open_file_with_flags(
@@ -225,7 +225,7 @@ fn test_orphan_wal_of_an_empty_database_is_discarded_like_sqlite() {
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT count(*) FROM sqlite_schema");
+    let rows = zefirdb_exec_rows(&conn, "SELECT count(*) FROM sqlite_schema");
     assert_eq!(
         rows,
         vec![vec![rusqlite::types::Value::Integer(0)]],

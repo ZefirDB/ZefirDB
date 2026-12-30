@@ -3,7 +3,7 @@
 //! Spawns N worker processes, each opening the same on-disk database with real
 //! filesystem I/O. Reuses the existing workload generation and property
 //! validation infrastructure while exercising the full multiprocess coordination
-//! stack (shared byte-range locks, .tshm shared memory, WAL reader slots, MVCC
+//! stack (shared byte-range locks, .zshm shared memory, WAL reader slots, MVCC
 //! tx slots).
 
 use serde::Serialize;
@@ -16,13 +16,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sql_generation::generation::Opts;
 use tracing::{debug, error, info};
-use turso_core::{ConnectOpts, Database, DatabaseOpts, LimboError, OpenFlags};
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, ZefirError};
 
 use crate::chaotic_elle::{ChaoticWorkload, ChaoticWorkloadProfile};
 use crate::operations::{FiberState, OpResult, Operation, TxMode};
@@ -35,7 +35,7 @@ use crate::{
     SimulatorState, Stats, StepResult, create_initial_indexes, create_initial_schema,
     multiprocess_platform_io,
 };
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 /// Configuration for the multiprocess simulator.
 pub struct MultiprocessOpts {
@@ -150,7 +150,7 @@ enum HistoryEvent {
 #[derive(Serialize, Debug, Clone)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum HistoryResult {
-    Ok { rows: Vec<Vec<turso_core::Value>> },
+    Ok { rows: Vec<Vec<zefirdb_core::Value>> },
     Err { error_kind: String, message: String },
 }
 
@@ -159,7 +159,7 @@ impl From<&OpResult> for HistoryResult {
         match result {
             Ok(rows) => Self::Ok { rows: rows.clone() },
             Err(error) => Self::Err {
-                error_kind: crate::protocol::limbo_error_to_kind(error).to_string(),
+                error_kind: crate::protocol::zefir_error_to_kind(error).to_string(),
                 message: error.to_string(),
             },
         }
@@ -310,7 +310,7 @@ impl MultiprocessWhopper {
         // Workers will recreate it when they open the database.
         // The WAL and log files contain actual data and must be kept.
         let db_str = db_path.to_str().unwrap_or_default();
-        let _ = std::fs::remove_file(format!("{db_str}-tshm"));
+        let _ = std::fs::remove_file(format!("{db_str}-zshm"));
 
         // Build initial simulator state from the schema we just created
         let mut schema_rng = ChaCha8Rng::seed_from_u64(seed);
@@ -333,7 +333,7 @@ impl MultiprocessWhopper {
             .ok_or_else(|| anyhow::anyhow!("multiprocess connection topology overflow"))?;
 
         // Spawn worker processes one at a time.
-        // Each worker must fully initialize (open DB, create .tshm) before the next
+        // Each worker must fully initialize (open DB, create .zshm) before the next
         // starts, to avoid races on coordination file creation.
         let mut processes = Vec::new();
         let mut connection_states = Vec::with_capacity(total_connections);
@@ -607,17 +607,17 @@ impl MultiprocessWhopper {
                 let op_result = response.into_op_result();
                 match &op_result {
                     Err(
-                        LimboError::SchemaUpdated
-                        | LimboError::SchemaConflict
-                        | LimboError::Busy
-                        | LimboError::BusySnapshot
-                        | LimboError::TableLocked
-                        | LimboError::OutOfMemory,
+                        ZefirError::SchemaUpdated
+                        | ZefirError::SchemaConflict
+                        | ZefirError::Busy
+                        | ZefirError::BusySnapshot
+                        | ZefirError::TableLocked
+                        | ZefirError::OutOfMemory,
                     ) => continue,
                     _ => return Ok(op_result),
                 }
             }
-            Ok(Err(LimboError::Busy))
+            Ok(Err(ZefirError::Busy))
         })();
 
         let _ = send_command(&mut worker, &WorkerCommand::Shutdown);
@@ -627,7 +627,7 @@ impl MultiprocessWhopper {
     }
 
     /// Restart the entire worker cohort while preserving the on-disk database,
-    /// WAL, and tshm artifacts.
+    /// WAL, and zshm artifacts.
     pub fn restart_all_workers_preserve_files(&mut self) -> anyhow::Result<()> {
         info!(
             "restarting all workers while preserving {}",
@@ -1189,7 +1189,7 @@ impl MultiprocessWhopper {
             let db_str = self.db_path.to_str().unwrap_or_default();
             let _ = std::fs::remove_file(&self.db_path);
             let _ = std::fs::remove_file(format!("{db_str}-wal"));
-            let _ = std::fs::remove_file(format!("{db_str}-tshm"));
+            let _ = std::fs::remove_file(format!("{db_str}-zshm"));
             let _ = std::fs::remove_file(format!("{db_str}-log"));
         }
 
@@ -1264,10 +1264,10 @@ fn spawn_worker(
 }
 
 fn worker_executable() -> anyhow::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("TURSO_WHOPPER_WORKER_EXE") {
+    if let Some(path) = std::env::var_os("ZEFIRDB_WHOPPER_WORKER_EXE") {
         return Ok(PathBuf::from(path));
     }
-    if let Some(path) = std::env::var_os("CARGO_BIN_EXE_turso_whopper") {
+    if let Some(path) = std::env::var_os("CARGO_BIN_EXE_zefirdb_whopper") {
         return Ok(PathBuf::from(path));
     }
     Ok(std::env::current_exe()?)
@@ -1404,7 +1404,7 @@ mod tests {
             .unwrap_or("test")
             .replace(':', "_");
         std::env::temp_dir().join(format!(
-            "turso-whopper-history-{label}-{}-{}.jsonl",
+            "zefirdb-whopper-history-{label}-{}-{}.jsonl",
             std::process::id(),
             thread_name,
         ))

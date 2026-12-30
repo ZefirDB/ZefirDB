@@ -2,14 +2,14 @@
 mod tests {
     use std::{collections::BTreeMap, sync::Arc};
 
-    use core_tester::common::{limbo_exec_rows, TempDatabase};
+    use core_tester::common::{zefirdb_exec_rows, TempDatabase};
     use rand::{
         seq::{IndexedRandom, IteratorRandom},
         Rng,
     };
     use rand_chacha::ChaCha8Rng;
     use rusqlite::types::Value;
-    use turso_core::Connection;
+    use zefirdb_core::Connection;
 
     use crate::helpers;
 
@@ -53,7 +53,7 @@ mod tests {
     }
 
     fn actual_ids(conn: &Arc<Connection>, token: &str) -> Vec<i64> {
-        limbo_exec_rows(
+        zefirdb_exec_rows(
             conn,
             &format!("SELECT id FROM docs WHERE fts_match(content, '{token}') ORDER BY id"),
         )
@@ -99,10 +99,10 @@ mod tests {
     fn fts_index_maintenance_model_fuzz() {
         let (mut rng, seed) = helpers::init_fuzz_test_tracing("fts_index_maintenance_model_fuzz");
         let db = TempDatabase::builder()
-            .with_opts(turso_core::DatabaseOpts::new().with_index_method(true))
+            .with_opts(zefirdb_core::DatabaseOpts::new().with_index_method(true))
             .build();
-        let writer = db.connect_limbo();
-        let observer = db.connect_limbo();
+        let writer = db.connect_zefirdb();
+        let observer = db.connect_zefirdb();
 
         writer
             .execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, content TEXT)")

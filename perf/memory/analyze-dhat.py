@@ -14,7 +14,7 @@ Metrics:
 
 Examples:
     python3 analyze-dhat.py dhat-heap.json --top 20 --sort-by gb
-    python3 analyze-dhat.py dhat-heap.json --sort-by eb --filter turso_core
+    python3 analyze-dhat.py dhat-heap.json --sort-by eb --filter zefirdb_core
     python3 analyze-dhat.py dhat-heap.json --sort-by tb --top 30
 """
 
@@ -192,10 +192,10 @@ def print_module_summary(agg: dict, sort_by: str):
     """Aggregate and print stats by top-level module/crate."""
     modules = {}
     for site, stats in agg.items():
-        # Extract module name: "turso_core::vdbe::..." -> "turso_core"
+        # Extract module name: "zefirdb_core::vdbe::..." -> "zefirdb_core"
         if "::" in site:
             mod_name = site.split("::")[0]
-            # Strip leading < for trait impls like "<turso_core::..."
+            # Strip leading < for trait impls like "<zefirdb_core::..."
             mod_name = mod_name.lstrip("<")
         else:
             mod_name = "<other>"
@@ -241,7 +241,7 @@ def main():
         "--filter",
         type=str,
         default=None,
-        help="Filter sites/stacks containing this substring (e.g. 'turso_core', 'btree', 'mvcc')",
+        help="Filter sites/stacks containing this substring (e.g. 'zefirdb_core', 'btree', 'mvcc')",
     )
     parser.add_argument("--stacks", action="store_true", help="Show full callstacks for top allocation sites")
     parser.add_argument("--modules", action="store_true", help="Show per-module/crate summary")

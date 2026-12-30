@@ -25,11 +25,11 @@ pub struct GeneratedStatement {
     /// of an INSERT, UPDATE or DELETE, or the table of a DROP TABLE. The
     /// foreign key coverage report counts these writes.
     pub written_table: Option<String>,
-    /// The known gap that explains an "integer overflow" error of Turso
+    /// The known gap that explains an "integer overflow" error of ZefirDB
     /// alone: [`KnownGap::SubqueryRunsWhereSqliteSkipsIt`] when the statement
     /// contains a subquery expression and the run avoids that gap. The oracle
     /// then accepts the error and does not run the statement on SQLite.
-    pub turso_overflow_gap: Option<KnownGap>,
+    pub zefirdb_overflow_gap: Option<KnownGap>,
 }
 
 impl std::fmt::Display for GeneratedStatement {
@@ -283,7 +283,7 @@ pub(crate) struct SqlGenOptions {
     pub(crate) foreign_keys: bool,
     /// The known gaps that generation steers around.
     pub(crate) avoided_gaps: AvoidedGaps,
-    /// Turso runs in MVCC mode, where some known gaps show.
+    /// ZefirDB runs in MVCC mode, where some known gaps show.
     pub(crate) mvcc: bool,
 }
 
@@ -361,7 +361,7 @@ impl SqlGenBackend {
         let mut stmt_weights = profile.stmt_weights();
         if ivm {
             // Schema changes under a table with dependent materialized views
-            // diverge from SQLite by design: Turso rejects ALTER TABLE
+            // diverge from SQLite by design: ZefirDB rejects ALTER TABLE
             // outright, and DROP TABLE would orphan the view. Disable both so
             // IVM runs exercise maintenance, not that asymmetry.
             stmt_weights.drop_table = 0;
@@ -392,7 +392,7 @@ impl SqlGenBackend {
         policy.update_config.expression_value_probability = 0.0;
         policy.update_config.or_replace_probability = 0.1;
         // If several rows try to set the same UNIQUE value, OR IGNORE keeps
-        // whichever row is visited first. SQLite and Turso may visit the rows
+        // whichever row is visited first. SQLite and ZefirDB may visit the rows
         // in a different order. Both results are allowed, but the final tables
         // do not match.
         policy.update_config.or_ignore_probability = 0.0;
@@ -402,7 +402,7 @@ impl SqlGenBackend {
         // An UPDATE ... FROM whose source matches a target row several times
         // uses one of them, chosen by scan order. For a single source table the
         // generator forces NOT INDEXED so both engines do a rowid-order table
-        // scan and agree. That does not extend to joins: Turso builds an
+        // scan and agree. That does not extend to joins: ZefirDB builds an
         // ephemeral index to evaluate a JOIN while SQLite scans, so the match
         // order still differs and NOT INDEXED (which only pins base-table
         // access) cannot align them. Keep UPDATE FROM to a single real table:
@@ -432,7 +432,7 @@ impl SqlGenerator for SqlGenBackend {
         let revalidates = !schema.triggers.is_empty() || schema_has_a_shadowed_table_name(schema);
         if revalidates {
             // SQLite re-resolves every stored index and trigger during a table
-            // rename, column rename, or column drop. Turso does not, so it may
+            // rename, column rename, or column drop. ZefirDB does not, so it may
             // accept an ALTER that SQLite rejects. Two situations hit this:
             //   - A trigger body refers to a table that was dropped earlier.
             //     The fuzzer records the table a trigger belongs to, but not
@@ -473,7 +473,7 @@ impl SqlGenerator for SqlGenBackend {
         let check_unnesting_invariant = self.ctx.take_generated_correlated_subquery();
         let has_expression_subquery = self.ctx.take_generated_expression_subquery();
         let gap = KnownGap::SubqueryRunsWhereSqliteSkipsIt;
-        let turso_overflow_gap =
+        let zefirdb_overflow_gap =
             (has_expression_subquery && self.policy.avoids(gap)).then_some(gap);
         Ok(GeneratedStatement {
             sql,
@@ -483,7 +483,7 @@ impl SqlGenerator for SqlGenBackend {
             unordered_limit_reason,
             check_unnesting_invariant,
             written_table: stmt.written_table().map(str::to_string),
-            turso_overflow_gap,
+            zefirdb_overflow_gap,
         })
     }
 
@@ -609,7 +609,7 @@ impl SqlGenerator for PropTestBackend {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         })
     }
 }
@@ -718,13 +718,17 @@ mod tests {
             generator.policy.select_config.having_probability = 0.0;
             generator.policy.select_config.join_config.join_probability = 0.0;
             let statement = generator.generate(&schema).unwrap();
-            let (turso, sqlite) = pair.run_both(&statement.sql);
+            let (zefirdb, sqlite) = pair.run_both(&statement.sql);
             assert!(
-                !turso.is_error() && !sqlite.is_error(),
-                "seed {seed}: {}: {turso:?} / {sqlite:?}",
+                !zefirdb.is_error() && !sqlite.is_error(),
+                "seed {seed}: {}: {zefirdb:?} / {sqlite:?}",
                 statement.sql
             );
-            assert!(!query_results_differ(&turso, &sqlite), "{}", statement.sql);
+            assert!(
+                !query_results_differ(&zefirdb, &sqlite),
+                "{}",
+                statement.sql
+            );
         }
     }
 
@@ -770,42 +774,42 @@ mod tests {
             if statement.is_ddl || statement.mutates_data || statement.has_unordered_limit {
                 continue;
             }
-            let (turso, sqlite) = forward.run_both(&statement.sql);
+            let (zefirdb, sqlite) = forward.run_both(&statement.sql);
             if matches!(
-                (&turso, &sqlite),
+                (&zefirdb, &sqlite),
                 (QueryResult::Error(_), QueryResult::Error(_))
             ) {
                 continue;
             }
             assert!(
-                !turso.is_error() && !sqlite.is_error(),
-                "seed {seed}: {}: {turso:?} / {sqlite:?}",
+                !zefirdb.is_error() && !sqlite.is_error(),
+                "seed {seed}: {}: {zefirdb:?} / {sqlite:?}",
                 statement.sql
             );
             assert!(
-                !query_results_differ(&turso, &sqlite),
+                !query_results_differ(&zefirdb, &sqlite),
                 "seed {seed}: {}",
                 statement.sql
             );
-            outcomes.push((seed, statement.sql, turso, sqlite));
+            outcomes.push((seed, statement.sql, zefirdb, sqlite));
         }
         assert!(
             outcomes.len() > 100,
             "only {} successful comparisons",
             outcomes.len()
         );
-        let (turso, sqlite) = forward.run_both("DELETE FROM t");
-        assert!(!turso.is_error() && !sqlite.is_error());
+        let (zefirdb, sqlite) = forward.run_both("DELETE FROM t");
+        assert!(!zefirdb.is_error() && !sqlite.is_error());
         let insert = format!(
             "INSERT INTO t VALUES {}",
             rows.into_iter().rev().collect::<Vec<_>>().join(",")
         );
-        let (turso, sqlite) = forward.run_both(&insert);
-        assert!(!turso.is_error() && !sqlite.is_error());
-        for (seed, sql, turso, sqlite) in outcomes {
-            let (reversed_turso, reversed_sqlite) = forward.run_both(&sql);
+        let (zefirdb, sqlite) = forward.run_both(&insert);
+        assert!(!zefirdb.is_error() && !sqlite.is_error());
+        for (seed, sql, zefirdb, sqlite) in outcomes {
+            let (reversed_zefirdb, reversed_sqlite) = forward.run_both(&sql);
             assert!(
-                !query_results_differ(&turso, &reversed_turso),
+                !query_results_differ(&zefirdb, &reversed_zefirdb),
                 "seed {seed}: {sql}"
             );
             assert!(

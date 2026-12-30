@@ -7,7 +7,7 @@
 //! off by default because it adds ~12 minutes to the run (see `row_counts`);
 //! set `CREATE_INDEX_BENCH_LARGE=1` to include it.
 //!
-//! tursodb runs in MVCC mode (`PRAGMA journal_mode = 'mvcc'`) since that is
+//! zefirdb runs in MVCC mode (`PRAGMA journal_mode = 'mvcc'`) since that is
 //! the production deployment. SQLite stays on WAL — the comparison is not
 //! apples-to-apples but it shows the absolute target the user is hitting.
 //!
@@ -31,7 +31,7 @@
 use criterion::{
     criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -40,7 +40,7 @@ use codspeed_criterion_compat::{
 
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -65,9 +65,9 @@ macro_rules! iter_custom_or_iter {
 
 /// Step a statement to completion, draining IO callbacks.
 fn run_to_completion(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     db: &Arc<Database>,
-) -> turso_core::Result<()> {
+) -> zefirdb_core::Result<()> {
     loop {
         match stmt.step()? {
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => db.io.step()?,
@@ -81,7 +81,7 @@ fn run_to_completion(
     Ok(())
 }
 
-fn exec_turso(conn: &Arc<turso_core::Connection>, db: &Arc<Database>, sql: &str) {
+fn exec_zefirdb(conn: &Arc<zefirdb_core::Connection>, db: &Arc<Database>, sql: &str) {
     let mut stmt = conn.query(sql).unwrap().unwrap();
     run_to_completion(&mut stmt, db).unwrap();
 }
@@ -94,21 +94,21 @@ fn exec_turso(conn: &Arc<turso_core::Connection>, db: &Arc<Database>, sql: &str)
 /// Under CodSpeed the whole closure is what gets measured, so the checkpoint
 /// is skipped there to keep that series comparable; CodSpeed only runs the
 /// 100k-row size for a handful of iterations, so memory is not a concern.
-fn drop_index_untimed(conn: &Arc<turso_core::Connection>, db: &Arc<Database>) {
-    exec_turso(conn, db, "DROP INDEX idx_val");
+fn drop_index_untimed(conn: &Arc<zefirdb_core::Connection>, db: &Arc<Database>) {
+    exec_zefirdb(conn, db, "DROP INDEX idx_val");
     if !cfg!(feature = "codspeed") {
-        exec_turso(conn, db, "PRAGMA wal_checkpoint(TRUNCATE)");
+        exec_zefirdb(conn, db, "PRAGMA wal_checkpoint(TRUNCATE)");
     }
 }
 
-/// Open a fresh turso db in MVCC mode (the production deployment target).
+/// Open a fresh zefirdb db in MVCC mode (the production deployment target).
 /// `PRAGMA journal_mode = 'mvcc'` must be set before any other DML.
 /// Auto-checkpoint is disabled (`mvcc_checkpoint_threshold = -1`) so the
 /// timed CREATE INDEX work doesn't get interleaved with checkpoint flushes;
 /// this isolates the index-build cost from the checkpoint cost. The bench
 /// loops checkpoint explicitly, outside the timed region, after each
 /// DROP INDEX (see `drop_index_untimed`).
-fn open_turso(temp_dir: &TempDir) -> (Arc<Database>, Arc<turso_core::Connection>) {
+fn open_zefirdb(temp_dir: &TempDir) -> (Arc<Database>, Arc<zefirdb_core::Connection>) {
     let db_path = temp_dir.path().join("create_index_bench.db");
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
@@ -116,9 +116,9 @@ fn open_turso(temp_dir: &TempDir) -> (Arc<Database>, Arc<turso_core::Connection>
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
-    exec_turso(&conn, &db, "PRAGMA journal_mode = 'mvcc'");
-    exec_turso(&conn, &db, "PRAGMA mvcc_checkpoint_threshold = -1");
-    exec_turso(&conn, &db, "PRAGMA synchronous = FULL");
+    exec_zefirdb(&conn, &db, "PRAGMA journal_mode = 'mvcc'");
+    exec_zefirdb(&conn, &db, "PRAGMA mvcc_checkpoint_threshold = -1");
+    exec_zefirdb(&conn, &db, "PRAGMA synchronous = FULL");
     assert!(
         db.get_mv_store().is_some(),
         "MVCC store should be initialized after PRAGMA journal_mode = 'mvcc'"
@@ -126,7 +126,7 @@ fn open_turso(temp_dir: &TempDir) -> (Arc<Database>, Arc<turso_core::Connection>
     (db, conn)
 }
 
-/// Open a fresh rusqlite db matching the turso configuration.
+/// Open a fresh rusqlite db matching the zefirdb configuration.
 fn open_rusqlite(temp_dir: &TempDir) -> rusqlite::Connection {
     let db_path = temp_dir.path().join("create_index_bench.db");
     let conn = rusqlite::Connection::open(db_path).unwrap();
@@ -139,8 +139,8 @@ fn open_rusqlite(temp_dir: &TempDir) -> rusqlite::Connection {
 
 /// Build a table with `row_count` rows of `(id INTEGER PK, val INTEGER, payload TEXT)`.
 /// `val` is non-monotonic so that index sort + B-tree fill is not trivial.
-fn populate_turso(db: &Arc<Database>, conn: &Arc<turso_core::Connection>, row_count: usize) {
-    exec_turso(
+fn populate_zefirdb(db: &Arc<Database>, conn: &Arc<zefirdb_core::Connection>, row_count: usize) {
+    exec_zefirdb(
         conn,
         db,
         "CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER, payload TEXT)",
@@ -149,7 +149,7 @@ fn populate_turso(db: &Arc<Database>, conn: &Arc<turso_core::Connection>, row_co
     // Bulk insert in batches inside a single transaction. Smaller batches
     // keep the parser/VDBE work bounded; the surrounding txn amortizes commit.
     let batch_size: usize = 1000;
-    exec_turso(conn, db, "BEGIN");
+    exec_zefirdb(conn, db, "BEGIN");
     let mut i = 0usize;
     while i < row_count {
         let end = (i + batch_size).min(row_count);
@@ -163,10 +163,10 @@ fn populate_turso(db: &Arc<Database>, conn: &Arc<turso_core::Connection>, row_co
             let val = (j as i64).wrapping_mul(2654435761) & 0x7fff_ffff;
             sql.push_str(&format!("({j}, {val}, 'payload_{j}')"));
         }
-        exec_turso(conn, db, &sql);
+        exec_zefirdb(conn, db, &sql);
         i = end;
     }
-    exec_turso(conn, db, "COMMIT");
+    exec_zefirdb(conn, db, "COMMIT");
 }
 
 fn populate_rusqlite(conn: &rusqlite::Connection, row_count: usize) {
@@ -199,7 +199,7 @@ fn populate_rusqlite(conn: &rusqlite::Connection, row_count: usize) {
 /// Sizes to bench.
 ///
 /// The 2M-row size only runs when `CREATE_INDEX_BENCH_LARGE` is set: one
-/// turso sample takes ~25 s, so the size adds ~12 minutes to the run, which
+/// zefirdb sample takes ~25 s, so the size adds ~12 minutes to the run, which
 /// the nightly benchmark job cannot afford. It peaks at ~3.4 GB of RSS.
 fn row_counts() -> Vec<usize> {
     let mut v = vec![100_000, 500_000];
@@ -209,7 +209,7 @@ fn row_counts() -> Vec<usize> {
     v
 }
 
-fn should_bench_create_index_turso(row_count: usize) -> bool {
+fn should_bench_create_index_zefirdb(row_count: usize) -> bool {
     !(cfg!(feature = "codspeed") && row_count > 100_000)
 }
 
@@ -217,7 +217,7 @@ fn should_bench_create_index_turso(row_count: usize) -> bool {
 ///
 /// Indexes the non-monotonic `val` column to force a real sort + B-tree build
 /// rather than the fast-append path that monotonic keys can take.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_create_index(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -256,21 +256,21 @@ fn bench_create_index(criterion: &mut Criterion) {
         group.warm_up_time(warm_up);
         group.measurement_time(measurement);
 
-        if should_bench_create_index_turso(row_count) {
-            // ---- Turso total latency ----
+        if should_bench_create_index_zefirdb(row_count) {
+            // ---- ZefirDB total latency ----
             {
                 let temp_dir = tempfile::tempdir().unwrap();
-                let (db, conn) = open_turso(&temp_dir);
-                populate_turso(&db, &conn, row_count);
+                let (db, conn) = open_zefirdb(&temp_dir);
+                populate_zefirdb(&db, &conn, row_count);
 
-                group.bench_function(BenchmarkId::new("turso_total", row_count), |b| {
+                group.bench_function(BenchmarkId::new("zefirdb_total", row_count), |b| {
                     iter_custom_or_iter!(b, |iters| {
                         let mut total = std::time::Duration::ZERO;
                         for _ in 0..iters {
                             let start = std::time::Instant::now();
-                            exec_turso(&conn, &db, "BEGIN");
-                            exec_turso(&conn, &db, "CREATE INDEX idx_val ON t(val)");
-                            exec_turso(&conn, &db, "COMMIT");
+                            exec_zefirdb(&conn, &db, "BEGIN");
+                            exec_zefirdb(&conn, &db, "CREATE INDEX idx_val ON t(val)");
+                            exec_zefirdb(&conn, &db, "COMMIT");
                             total += start.elapsed();
                             drop_index_untimed(&conn, &db);
                         }
@@ -279,20 +279,20 @@ fn bench_create_index(criterion: &mut Criterion) {
                 });
             }
 
-            // ---- Turso commit latency ----
+            // ---- ZefirDB commit latency ----
             {
                 let temp_dir = tempfile::tempdir().unwrap();
-                let (db, conn) = open_turso(&temp_dir);
-                populate_turso(&db, &conn, row_count);
+                let (db, conn) = open_zefirdb(&temp_dir);
+                populate_zefirdb(&db, &conn, row_count);
 
-                group.bench_function(BenchmarkId::new("turso_commit_only", row_count), |b| {
+                group.bench_function(BenchmarkId::new("zefirdb_commit_only", row_count), |b| {
                     iter_custom_or_iter!(b, |iters| {
                         let mut total = std::time::Duration::ZERO;
                         for _ in 0..iters {
-                            exec_turso(&conn, &db, "BEGIN");
-                            exec_turso(&conn, &db, "CREATE INDEX idx_val ON t(val)");
+                            exec_zefirdb(&conn, &db, "BEGIN");
+                            exec_zefirdb(&conn, &db, "CREATE INDEX idx_val ON t(val)");
                             let start = std::time::Instant::now();
-                            exec_turso(&conn, &db, "COMMIT");
+                            exec_zefirdb(&conn, &db, "COMMIT");
                             total += start.elapsed();
                             drop_index_untimed(&conn, &db);
                         }
@@ -331,7 +331,7 @@ fn bench_create_index(criterion: &mut Criterion) {
 /// Benchmark CREATE INDEX inside an explicit BEGIN/COMMIT, isolating the
 /// commit cost the user is hitting in production.
 #[cfg(feature = "codspeed")]
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_create_index_commit(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -340,7 +340,7 @@ fn bench_create_index_commit(criterion: &mut Criterion) {
     group.sampling_mode(SamplingMode::Flat);
 
     for &row_count in &row_counts() {
-        if !should_bench_create_index_turso(row_count) {
+        if !should_bench_create_index_zefirdb(row_count) {
             continue;
         }
 
@@ -370,19 +370,19 @@ fn bench_create_index_commit(criterion: &mut Criterion) {
 
         {
             let temp_dir = tempfile::tempdir().unwrap();
-            let (db, conn) = open_turso(&temp_dir);
-            populate_turso(&db, &conn, row_count);
+            let (db, conn) = open_zefirdb(&temp_dir);
+            populate_zefirdb(&db, &conn, row_count);
 
             group.bench_function(
-                BenchmarkId::new("turso_create_index_commit", row_count),
+                BenchmarkId::new("zefirdb_create_index_commit", row_count),
                 |b| {
                     iter_custom_or_iter!(b, |iters| {
                         let mut total = std::time::Duration::ZERO;
                         for _ in 0..iters {
                             let start = std::time::Instant::now();
-                            exec_turso(&conn, &db, "BEGIN");
-                            exec_turso(&conn, &db, "CREATE INDEX idx_val ON t(val)");
-                            exec_turso(&conn, &db, "COMMIT");
+                            exec_zefirdb(&conn, &db, "BEGIN");
+                            exec_zefirdb(&conn, &db, "CREATE INDEX idx_val ON t(val)");
+                            exec_zefirdb(&conn, &db, "COMMIT");
                             total += start.elapsed();
                             drop_index_untimed(&conn, &db);
                         }

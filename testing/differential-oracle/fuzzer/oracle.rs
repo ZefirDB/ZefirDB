@@ -1,7 +1,7 @@
 //! Oracle implementations for validating database behavior.
 //!
 //! Oracles are predicates that verify properties of database execution.
-//! The primary oracle is the DifferentialOracle which compares Turso
+//! The primary oracle is the DifferentialOracle which compares ZefirDB
 //! results against SQLite.
 
 use std::sync::{Arc, OnceLock};
@@ -16,13 +16,13 @@ use query_result_oracle::{
 };
 pub use query_result_oracle::{ResultSet, Row, Value as QueryValue};
 use sql_gen::{AvoidedGaps, KnownGap, Schema};
-use turso_core::SubqueryUnnestingMode;
-use turso_core::ast::{
+use zefirdb_core::SubqueryUnnestingMode;
+use zefirdb_core::ast::{
     As, Cmd, CompoundOperator, Expr, FromClause, JoinConstraint, JoinOperator, JoinType, Literal,
     Name, OneSelect, ResultColumn, Select, SelectBody, SelectDistinctness, SelectTable, Stmt,
     UnaryOperator, With,
 };
-use turso_core::{Numeric, Value};
+use zefirdb_core::{Numeric, Value};
 
 use crate::generate::GeneratedStatement;
 use crate::schema::{Keys, SchemaIntrospector};
@@ -36,7 +36,7 @@ pub enum OracleResult {
     PassWithUnnestingInvariant,
     /// EXPLAIN failed in at least one engine, so neither engine ran the statement.
     Skipped(String),
-    /// Turso failed in a way that the known gap explains. SQLite did not run
+    /// ZefirDB failed in a way that the known gap explains. SQLite did not run
     /// the statement, so that both databases stay the same.
     AcceptedGap(KnownGap),
     /// The oracle check passed but with a warning (e.g., LIMIT without ORDER BY).
@@ -75,7 +75,7 @@ pub trait Oracle {
     fn check(
         &self,
         stmt: &GeneratedStatement,
-        turso_result: &QueryResult,
+        zefirdb_result: &QueryResult,
         sqlite_result: &QueryResult,
     ) -> OracleResult;
 }
@@ -97,9 +97,9 @@ impl QueryResult {
     }
 }
 
-/// Differential oracle that compares Turso results with SQLite.
+/// Differential oracle that compares ZefirDB results with SQLite.
 ///
-/// This oracle verifies that Turso produces the same results as SQLite
+/// This oracle verifies that ZefirDB produces the same results as SQLite
 /// for all queries. It's the primary correctness check for the fuzzer.
 pub struct DifferentialOracle;
 
@@ -110,7 +110,7 @@ pub enum HiddenRowids {
     /// Both engines must give every row the same rowid.
     Compare,
     /// Leave the rowids out and compare the rows of a table as a multiset.
-    /// In MVCC mode Turso chooses other rowids than SQLite
+    /// In MVCC mode ZefirDB chooses other rowids than SQLite
     /// ([`KnownGap::MvccAssignsOtherRowids`]). A table with an INTEGER
     /// PRIMARY KEY still shows its rowid in that column, whose values the
     /// generator always writes while the gap is avoided.
@@ -133,10 +133,10 @@ impl Oracle for DifferentialOracle {
     fn check(
         &self,
         stmt: &GeneratedStatement,
-        turso_result: &QueryResult,
+        zefirdb_result: &QueryResult,
         sqlite_result: &QueryResult,
     ) -> OracleResult {
-        self.check_with_chosen_values(stmt, turso_result, sqlite_result, &[])
+        self.check_with_chosen_values(stmt, zefirdb_result, sqlite_result, &[])
     }
 }
 
@@ -147,15 +147,15 @@ impl DifferentialOracle {
     fn check_with_chosen_values(
         &self,
         stmt: &GeneratedStatement,
-        turso_result: &QueryResult,
+        zefirdb_result: &QueryResult,
         sqlite_result: &QueryResult,
         chosen: &[Option<ChosenValue>],
     ) -> OracleResult {
         let has_unordered_limit = stmt.has_unordered_limit;
 
-        match (turso_result, sqlite_result) {
-            (QueryResult::Rows(turso_rows), QueryResult::Rows(sqlite_rows)) => {
-                let diff = diff_result_sets_with_chosen_values(turso_rows, sqlite_rows, chosen);
+        match (zefirdb_result, sqlite_result) {
+            (QueryResult::Rows(zefirdb_rows), QueryResult::Rows(sqlite_rows)) => {
+                let diff = diff_result_sets_with_chosen_values(zefirdb_rows, sqlite_rows, chosen);
                 if !diff.is_empty() {
                     // For non-deterministic LIMIT queries, the result set may legitimately differ
                     // since the chosen rows are not stable across engines. Return a warning instead
@@ -164,7 +164,7 @@ impl DifferentialOracle {
                         return OracleResult::Warning(format_nondet_limit_warning(
                             stmt,
                             "row_set_mismatch",
-                            turso_rows.len(),
+                            zefirdb_rows.len(),
                             sqlite_rows.len(),
                             diff.total_only_in_left as usize,
                             diff.total_only_in_right as usize,
@@ -172,23 +172,23 @@ impl DifferentialOracle {
                     }
                     return OracleResult::Fail(format!(
                         "Row set mismatch:\n  SQL: {stmt}\n{}",
-                        diff.describe("Turso", "SQLite", 20)
+                        diff.describe("ZefirDB", "SQLite", 20)
                     ));
                 }
 
                 OracleResult::Pass
             }
             (QueryResult::Ok, QueryResult::Ok) => OracleResult::Pass,
-            (QueryResult::Error(turso_err), QueryResult::Error(_sqlite_err)) => {
+            (QueryResult::Error(zefirdb_err), QueryResult::Error(_sqlite_err)) => {
                 // Both errored - this is acceptable (both rejected invalid SQL)
-                tracing::debug!("Both databases errored on: {stmt}: {turso_err}");
+                tracing::debug!("Both databases errored on: {stmt}: {zefirdb_err}");
                 OracleResult::Pass
             }
-            (QueryResult::Error(turso_err), _) => OracleResult::Fail(format!(
-                "Turso errored but SQLite succeeded:\n  SQL: {stmt}\n  Error: {turso_err}"
+            (QueryResult::Error(zefirdb_err), _) => OracleResult::Fail(format!(
+                "ZefirDB errored but SQLite succeeded:\n  SQL: {stmt}\n  Error: {zefirdb_err}"
             )),
             (_, QueryResult::Error(sqlite_err)) => OracleResult::Fail(format!(
-                "SQLite errored but Turso succeeded:\n  SQL: {stmt}\n  Error: {sqlite_err}"
+                "SQLite errored but ZefirDB succeeded:\n  SQL: {stmt}\n  Error: {sqlite_err}"
             )),
             (QueryResult::Rows(rows), QueryResult::Ok) => {
                 if stmt.is_ddl && rows.is_empty() {
@@ -207,7 +207,7 @@ impl DifferentialOracle {
                     ))
                 } else {
                     OracleResult::Fail(format!(
-                        "Turso returned a {}-column result with {} rows but SQLite returned no result columns:\n  SQL: {stmt}",
+                        "ZefirDB returned a {}-column result with {} rows but SQLite returned no result columns:\n  SQL: {stmt}",
                         rows.column_count(),
                         rows.len(),
                     ))
@@ -229,7 +229,7 @@ impl DifferentialOracle {
                     ))
                 } else {
                     OracleResult::Fail(format!(
-                        "SQLite returned a {}-column result with {} rows but Turso returned no result columns:\n  SQL: {stmt}",
+                        "SQLite returned a {}-column result with {} rows but ZefirDB returned no result columns:\n  SQL: {stmt}",
                         rows.column_count(),
                         rows.len(),
                     ))
@@ -259,7 +259,7 @@ fn short_sql(sql: &str, max_chars: usize) -> String {
 
 fn format_skipped_statement(
     stmt: &GeneratedStatement,
-    turso_error: Option<&str>,
+    zefirdb_error: Option<&str>,
     sqlite_error: Option<&str>,
 ) -> String {
     let error_prefix = |error: &str| {
@@ -269,10 +269,10 @@ fn format_skipped_statement(
             .unwrap_or(error);
         short_sql(error, 240)
     };
-    let turso_error = turso_error.map(error_prefix);
+    let zefirdb_error = zefirdb_error.map(error_prefix);
     let sqlite_error = sqlite_error.map(error_prefix);
     format!(
-        "Statement skipped because EXPLAIN failed: sql_hash={:016x} Turso error={turso_error:?} SQLite error={sqlite_error:?}\n  SQL: {}",
+        "Statement skipped because EXPLAIN failed: sql_hash={:016x} ZefirDB error={zefirdb_error:?} SQLite error={sqlite_error:?}\n  SQL: {}",
         sql_hash(&stmt.sql),
         short_sql(&stmt.sql, 240),
     )
@@ -281,9 +281,9 @@ fn format_skipped_statement(
 fn format_nondet_limit_warning(
     stmt: &GeneratedStatement,
     kind: &str,
-    turso_rows: usize,
+    zefirdb_rows: usize,
     sqlite_rows: usize,
-    only_in_turso: usize,
+    only_in_zefirdb: usize,
     only_in_sqlite: usize,
 ) -> String {
     let reason = stmt
@@ -291,7 +291,7 @@ fn format_nondet_limit_warning(
         .as_deref()
         .unwrap_or("unordered_limit");
     format!(
-        "NONDET_LIMIT_WARNING reason={reason} kind={kind} sql_hash={:016x} turso_rows={turso_rows} sqlite_rows={sqlite_rows} only_in_turso={only_in_turso} only_in_sqlite={only_in_sqlite}\n  SQL(prefix): {}",
+        "NONDET_LIMIT_WARNING reason={reason} kind={kind} sql_hash={:016x} zefirdb_rows={zefirdb_rows} sqlite_rows={sqlite_rows} only_in_zefirdb={only_in_zefirdb} only_in_sqlite={only_in_sqlite}\n  SQL(prefix): {}",
         sql_hash(&stmt.sql),
         short_sql(&stmt.sql, 240),
     )
@@ -301,7 +301,7 @@ fn format_nondet_limit_warning(
 /// returned as invalid UTF-8. `table` names the table whose snapshot differs,
 /// if any.
 ///
-/// Turso TEXT is always valid UTF-8, so bytes that are not valid UTF-8 (from
+/// ZefirDB TEXT is always valid UTF-8, so bytes that are not valid UTF-8 (from
 /// `char()` with a surrogate, `CAST(blob AS TEXT)` or `blob || text`) become
 /// U+FFFD. SQLite keeps the bytes. This difference is expected, so the oracle
 /// reports it as a warning, not a failure. Any other difference in the same
@@ -320,8 +320,8 @@ fn format_invalid_utf8_warning(
 }
 
 impl DifferentialOracle {
-    /// Execute a query on Turso and return the result.
-    pub fn execute_turso(conn: &Arc<turso_core::Connection>, sql: &str) -> QueryResult {
+    /// Execute a query on ZefirDB and return the result.
+    pub fn execute_zefirdb(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> QueryResult {
         let execute = || {
             let mut stmt = conn.prepare(sql)?;
             let column_count = stmt.num_columns();
@@ -330,7 +330,7 @@ impl DifferentialOracle {
             stmt.run_with_row_callback(|row| {
                 let mut values = Vec::new();
                 for i in 0..row.len() {
-                    let value = Self::convert_turso_value(row.get_value(i).clone());
+                    let value = Self::convert_zefirdb_value(row.get_value(i).clone());
                     values.push(value);
                 }
                 rows.push(Row(values));
@@ -342,12 +342,12 @@ impl DifferentialOracle {
                     QueryResult::Ok
                 } else {
                     QueryResult::Rows(ResultSet::new(column_count, rows).map_err(|error| {
-                        turso_core::LimboError::InternalError(error.to_string())
+                        zefirdb_core::ZefirError::InternalError(error.to_string())
                     })?)
                 };
             Ok(res)
         };
-        let result: Result<QueryResult, turso_core::LimboError> = execute();
+        let result: Result<QueryResult, zefirdb_core::ZefirError> = execute();
         match result {
             Ok(res) => res,
             Err(e) => QueryResult::Error(e.to_string()),
@@ -403,7 +403,7 @@ impl DifferentialOracle {
         (result, invalid_utf8)
     }
 
-    fn convert_turso_value(value: Value) -> QueryValue {
+    fn convert_zefirdb_value(value: Value) -> QueryValue {
         match value {
             Value::Null => QueryValue::Null,
             Value::Numeric(Numeric::Integer(i)) => QueryValue::Integer(i),
@@ -442,7 +442,7 @@ impl DifferentialOracle {
     }
 
     fn verify_table_snapshots(
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
         schema: &Schema,
         stmt: &GeneratedStatement,
@@ -451,15 +451,15 @@ impl DifferentialOracle {
         let mut warning = None;
         for table in &schema.tables {
             let snapshot_sql = Self::snapshot_query(table, rowids);
-            let turso_rows = Self::execute_turso(turso_conn, &snapshot_sql);
+            let zefirdb_rows = Self::execute_zefirdb(zefirdb_conn, &snapshot_sql);
             let (sqlite_rows, sqlite_invalid_utf8) =
                 Self::execute_sqlite_reporting_invalid_utf8(sqlite_conn, &snapshot_sql);
-            match (turso_rows, sqlite_rows) {
-                (QueryResult::Rows(turso_rows), QueryResult::Rows(sqlite_rows)) => {
-                    let diff = diff_result_sets(&turso_rows, &sqlite_rows);
+            match (zefirdb_rows, sqlite_rows) {
+                (QueryResult::Rows(zefirdb_rows), QueryResult::Rows(sqlite_rows)) => {
+                    let diff = diff_result_sets(&zefirdb_rows, &sqlite_rows);
                     let differs_only_in_invalid_utf8 = !diff.is_empty()
                         && sqlite_invalid_utf8
-                        && merge_replacement_runs(&QueryResult::Rows(turso_rows.clone()))
+                        && merge_replacement_runs(&QueryResult::Rows(zefirdb_rows.clone()))
                             == merge_replacement_runs(&QueryResult::Rows(sqlite_rows.clone()));
                     if differs_only_in_invalid_utf8 {
                         // The other tables must still be compared.
@@ -472,20 +472,20 @@ impl DifferentialOracle {
                         return OracleResult::Fail(format!(
                             "Post-DML table snapshot mismatch for {}:\n  SQL: {stmt}\n{}",
                             table.qualified_name(),
-                            diff.describe("Turso", "SQLite", 20),
+                            diff.describe("ZefirDB", "SQLite", 20),
                         ));
                     }
                 }
                 (QueryResult::Ok, QueryResult::Ok) => {}
-                (QueryResult::Error(turso_err), QueryResult::Error(sqlite_err)) => {
+                (QueryResult::Error(zefirdb_err), QueryResult::Error(sqlite_err)) => {
                     return OracleResult::Fail(format!(
-                        "Post-DML snapshot failed on both engines for {}:\n  SQL: {stmt}\n  Turso: {turso_err}\n  SQLite: {sqlite_err}",
+                        "Post-DML snapshot failed on both engines for {}:\n  SQL: {stmt}\n  ZefirDB: {zefirdb_err}\n  SQLite: {sqlite_err}",
                         table.qualified_name()
                     ));
                 }
-                (QueryResult::Error(turso_err), _) => {
+                (QueryResult::Error(zefirdb_err), _) => {
                     return OracleResult::Fail(format!(
-                        "Turso snapshot failed for {} after DML:\n  SQL: {stmt}\n  Error: {turso_err}",
+                        "ZefirDB snapshot failed for {} after DML:\n  SQL: {stmt}\n  Error: {zefirdb_err}",
                         table.qualified_name()
                     ));
                 }
@@ -495,16 +495,16 @@ impl DifferentialOracle {
                         table.qualified_name()
                     ));
                 }
-                (QueryResult::Rows(turso_rows), QueryResult::Ok) => {
+                (QueryResult::Rows(zefirdb_rows), QueryResult::Ok) => {
                     return OracleResult::Fail(format!(
-                        "Turso snapshot returned a {}-column result for {} but SQLite returned no result columns:\n  SQL: {stmt}",
-                        turso_rows.column_count(),
+                        "ZefirDB snapshot returned a {}-column result for {} but SQLite returned no result columns:\n  SQL: {stmt}",
+                        zefirdb_rows.column_count(),
                         table.qualified_name()
                     ));
                 }
                 (QueryResult::Ok, QueryResult::Rows(sqlite_rows)) => {
                     return OracleResult::Fail(format!(
-                        "SQLite snapshot returned a {}-column result for {} but Turso returned no result columns:\n  SQL: {stmt}",
+                        "SQLite snapshot returned a {}-column result for {} but ZefirDB returned no result columns:\n  SQL: {stmt}",
                         sqlite_rows.column_count(),
                         table.qualified_name()
                     ));
@@ -516,7 +516,7 @@ impl DifferentialOracle {
     }
 }
 
-struct RestoreAutomaticUnnesting<'a>(&'a turso_core::Connection);
+struct RestoreAutomaticUnnesting<'a>(&'a zefirdb_core::Connection);
 
 impl Drop for RestoreAutomaticUnnesting<'_> {
     fn drop(&mut self) {
@@ -542,15 +542,15 @@ fn format_explain_query_plan(result: &QueryResult) -> String {
 }
 
 fn check_subquery_unnesting_invariant(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     stmt: &GeneratedStatement,
 ) -> Option<OracleResult> {
     let _restore = RestoreAutomaticUnnesting(conn);
     let explain_sql = format!("EXPLAIN QUERY PLAN {}", stmt.sql);
     conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Forced);
-    let rewritten_plan = DifferentialOracle::execute_turso(conn, &explain_sql);
+    let rewritten_plan = DifferentialOracle::execute_zefirdb(conn, &explain_sql);
     conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Disabled);
-    let correlated_plan = DifferentialOracle::execute_turso(conn, &explain_sql);
+    let correlated_plan = DifferentialOracle::execute_zefirdb(conn, &explain_sql);
     let rewritten_plan_output = format_explain_query_plan(&rewritten_plan);
     let correlated_plan_output = format_explain_query_plan(&correlated_plan);
     if rewritten_plan_output == correlated_plan_output {
@@ -565,9 +565,9 @@ fn check_subquery_unnesting_invariant(
     );
 
     conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Forced);
-    let rewritten = DifferentialOracle::execute_turso(conn, &stmt.sql);
+    let rewritten = DifferentialOracle::execute_zefirdb(conn, &stmt.sql);
     conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Disabled);
-    let correlated = DifferentialOracle::execute_turso(conn, &stmt.sql);
+    let correlated = DifferentialOracle::execute_zefirdb(conn, &stmt.sql);
 
     Some(match (&rewritten, &correlated) {
         (QueryResult::Rows(rewritten), QueryResult::Rows(correlated)) => {
@@ -596,10 +596,10 @@ fn check_subquery_unnesting_invariant(
 
 /// Execute a statement on both databases and check the differential oracle.
 /// With `reexecution_check`, a SELECT that both engines answered is also run
-/// again on Turso by `check_reexecution`. `rowids` says whether the table
+/// again on ZefirDB by `check_reexecution`. `rowids` says whether the table
 /// snapshots after a write compare the hidden rowids.
 pub fn check_differential(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     schema: &Schema,
     stmt: &GeneratedStatement,
@@ -608,7 +608,7 @@ pub fn check_differential(
 ) -> OracleResult {
     let mut invalid_utf8_warning = None;
     let result = check_differential_inner(
-        turso_conn,
+        zefirdb_conn,
         sqlite_conn,
         schema,
         stmt,
@@ -626,7 +626,7 @@ pub fn check_differential(
 /// result rows differ only in text that SQLite returned as invalid UTF-8. The
 /// other checks still run.
 fn check_differential_inner(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     schema: &Schema,
     stmt: &GeneratedStatement,
@@ -635,24 +635,28 @@ fn check_differential_inner(
     invalid_utf8_warning: &mut Option<String>,
 ) -> OracleResult {
     // Generated SQL can contain an error in a branch that never runs. SQLite
-    // may remove that branch before checking it, while Turso may reject it.
+    // may remove that branch before checking it, while ZefirDB may reject it.
     // If the accepted statement writes data, running it in only one database
     // would spoil every comparison that follows. EXPLAIN asks each engine to
     // prepare the statement without changing data. Run it only if both agree
     // that it can run.
     let explain_sql = format!("EXPLAIN {}", stmt.sql);
-    let turso_explain = DifferentialOracle::execute_turso(turso_conn, &explain_sql);
+    let zefirdb_explain = DifferentialOracle::execute_zefirdb(zefirdb_conn, &explain_sql);
     let sqlite_explain = DifferentialOracle::execute_sqlite(sqlite_conn, &explain_sql);
-    match (&turso_explain, &sqlite_explain) {
-        (QueryResult::Error(turso_error), QueryResult::Error(sqlite_error)) => {
+    match (&zefirdb_explain, &sqlite_explain) {
+        (QueryResult::Error(zefirdb_error), QueryResult::Error(sqlite_error)) => {
             return OracleResult::Skipped(format_skipped_statement(
                 stmt,
-                Some(turso_error),
+                Some(zefirdb_error),
                 Some(sqlite_error),
             ));
         }
-        (QueryResult::Error(turso_error), _) => {
-            return OracleResult::Skipped(format_skipped_statement(stmt, Some(turso_error), None));
+        (QueryResult::Error(zefirdb_error), _) => {
+            return OracleResult::Skipped(format_skipped_statement(
+                stmt,
+                Some(zefirdb_error),
+                None,
+            ));
         }
         (_, QueryResult::Error(sqlite_error)) => {
             return OracleResult::Skipped(format_skipped_statement(stmt, None, Some(sqlite_error)));
@@ -660,28 +664,30 @@ fn check_differential_inner(
         _ => {}
     }
 
-    let transaction_was_open = !turso_conn.get_auto_commit();
-    let turso_result = DifferentialOracle::execute_turso(turso_conn, &stmt.sql);
-    if let (QueryResult::Error(turso_error), Some(gap)) = (&turso_result, stmt.turso_overflow_gap) {
-        if *turso_error == turso_core::LimboError::IntegerOverflow.to_string() {
+    let transaction_was_open = !zefirdb_conn.get_auto_commit();
+    let zefirdb_result = DifferentialOracle::execute_zefirdb(zefirdb_conn, &stmt.sql);
+    if let (QueryResult::Error(zefirdb_error), Some(gap)) =
+        (&zefirdb_result, stmt.zefirdb_overflow_gap)
+    {
+        if *zefirdb_error == zefirdb_core::ZefirError::IntegerOverflow.to_string() {
             return OracleResult::AcceptedGap(gap);
         }
     }
     let (sqlite_result, sqlite_invalid_utf8) =
         DifferentialOracle::execute_sqlite_reporting_invalid_utf8(sqlite_conn, &stmt.sql);
 
-    let chosen = match (&turso_result, &sqlite_result) {
+    let chosen = match (&zefirdb_result, &sqlite_result) {
         (QueryResult::Rows(_), QueryResult::Rows(_)) => {
             chosen_value_columns(sqlite_conn, &stmt.sql)
         }
         _ => Vec::new(),
     };
     let mut direct_result =
-        DifferentialOracle.check_with_chosen_values(stmt, &turso_result, &sqlite_result, &chosen);
+        DifferentialOracle.check_with_chosen_values(stmt, &zefirdb_result, &sqlite_result, &chosen);
     if direct_result.is_fail() && sqlite_invalid_utf8 {
         let merged_result = DifferentialOracle.check_with_chosen_values(
             stmt,
-            &merge_replacement_runs(&turso_result),
+            &merge_replacement_runs(&zefirdb_result),
             &merge_replacement_runs(&sqlite_result),
             &chosen,
         );
@@ -699,17 +705,17 @@ fn check_differential_inner(
     // a COMMIT that fails all change whether a transaction is open. The table
     // contents can match while the transaction state differs, and every later
     // statement then runs under different rules on the two engines.
-    let turso_autocommit = turso_conn.get_auto_commit();
+    let zefirdb_autocommit = zefirdb_conn.get_auto_commit();
     let sqlite_autocommit = sqlite_conn.is_autocommit();
-    if turso_autocommit != sqlite_autocommit {
+    if zefirdb_autocommit != sqlite_autocommit {
         return OracleResult::Fail(format!(
-            "Transaction state differs after the statement:\n  SQL: {stmt}\n  Turso autocommit: {turso_autocommit}\n  SQLite autocommit: {sqlite_autocommit}"
+            "Transaction state differs after the statement:\n  SQL: {stmt}\n  ZefirDB autocommit: {zefirdb_autocommit}\n  SQLite autocommit: {sqlite_autocommit}"
         ));
     }
 
     if reexecution_check && !stmt.mutates_data && !stmt.is_ddl && !stmt.has_unordered_limit {
-        if let QueryResult::Rows(turso_rows) = &turso_result {
-            let result = check_reexecution(turso_conn, stmt, turso_rows);
+        if let QueryResult::Rows(zefirdb_rows) = &zefirdb_result {
+            let result = check_reexecution(zefirdb_conn, stmt, zefirdb_rows);
             if !result.is_pass() {
                 return result;
             }
@@ -721,7 +727,7 @@ fn check_differential_inner(
         && !stmt.mutates_data
         && !stmt.has_unordered_limit
     {
-        if let Some(invariant_result) = check_subquery_unnesting_invariant(turso_conn, stmt) {
+        if let Some(invariant_result) = check_subquery_unnesting_invariant(zefirdb_conn, stmt) {
             if !invariant_result.is_pass() {
                 return invariant_result;
             }
@@ -741,29 +747,29 @@ fn check_differential_inner(
     // schema. Then the tables to compare are those of the current schema,
     // not those of the schema the statement was generated for.
     let schema_may_have_changed =
-        stmt.is_ddl || transaction_ended(turso_conn, transaction_was_open);
+        stmt.is_ddl || transaction_ended(zefirdb_conn, transaction_was_open);
     if schema_may_have_changed {
-        return match SchemaIntrospector::from_turso_with_attached(turso_conn, Keys::Skip) {
+        return match SchemaIntrospector::from_zefirdb_with_attached(zefirdb_conn, Keys::Skip) {
             Ok(current_schema) => DifferentialOracle::verify_table_snapshots(
-                turso_conn,
+                zefirdb_conn,
                 sqlite_conn,
                 &current_schema,
                 stmt,
                 rowids,
             ),
             Err(error) => OracleResult::Fail(format!(
-                "Reading the Turso schema after a schema change failed:\n  SQL: {stmt}\n  Error: {error:#}"
+                "Reading the ZefirDB schema after a schema change failed:\n  SQL: {stmt}\n  Error: {error:#}"
             )),
         };
     }
 
-    DifferentialOracle::verify_table_snapshots(turso_conn, sqlite_conn, schema, stmt, rowids)
+    DifferentialOracle::verify_table_snapshots(zefirdb_conn, sqlite_conn, schema, stmt, rowids)
 }
 
 /// `result` with each run of U+FFFD in its TEXT values replaced by one U+FFFD.
 ///
 /// SQLite TEXT that is not valid UTF-8 is read with one U+FFFD for each bad
-/// byte sequence, so `char(55296)` gives three. Turso gives one U+FFFD for the
+/// byte sequence, so `char(55296)` gives three. ZefirDB gives one U+FFFD for the
 /// same SQL. When both sides are merged like this, values that differ only in
 /// such bytes compare equal, and every other difference stays. See
 /// `format_invalid_utf8_warning`.
@@ -799,15 +805,15 @@ fn merge_replacement_runs(result: &QueryResult) -> QueryResult {
     )
 }
 
-/// Whether the last statement on `turso_conn` ended the transaction that was
+/// Whether the last statement on `zefirdb_conn` ended the transaction that was
 /// open before it (`transaction_was_open`). A statement can end a transaction
 /// with a rollback that its text does not show, for example a conflict
 /// resolved with ROLLBACK, and that rollback can undo DDL.
 pub(crate) fn transaction_ended(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     transaction_was_open: bool,
 ) -> bool {
-    transaction_was_open && turso_conn.get_auto_commit()
+    transaction_was_open && zefirdb_conn.get_auto_commit()
 }
 
 /// Run `PRAGMA foreign_key_check` on every database of both engines and
@@ -822,13 +828,13 @@ pub(crate) fn transaction_ended(
 /// fail the check of a database, each of its tables is checked on its own,
 /// so that only the tables with such a foreign key go unchecked.
 pub(crate) fn foreign_key_violations_differ(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     rowids: HiddenRowids,
 ) -> Option<String> {
     for db in ["main", "temp", "aux"] {
         let sql = format!("PRAGMA {db}.foreign_key_check");
-        match compare_violation_checks(turso_conn, sqlite_conn, &sql, rowids) {
+        match compare_violation_checks(zefirdb_conn, sqlite_conn, &sql, rowids) {
             ViolationChecks::Same => {}
             ViolationChecks::Differ(diff) => return Some(diff),
             ViolationChecks::BothFailed => {
@@ -842,7 +848,7 @@ pub(crate) fn foreign_key_violations_differ(
                 for (table, _) in tables {
                     let sql = format!("PRAGMA {db}.foreign_key_check(\"{table}\")");
                     if let ViolationChecks::Differ(diff) =
-                        compare_violation_checks(turso_conn, sqlite_conn, &sql, rowids)
+                        compare_violation_checks(zefirdb_conn, sqlite_conn, &sql, rowids)
                     {
                         return Some(diff);
                     }
@@ -867,18 +873,23 @@ enum ViolationChecks {
 /// Run the foreign key check `sql` on both engines and compare the
 /// violations that they report.
 fn compare_violation_checks(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     sql: &str,
     rowids: HiddenRowids,
 ) -> ViolationChecks {
-    let turso = foreign_key_violations(DifferentialOracle::execute_turso(turso_conn, sql), rowids);
+    let zefirdb = foreign_key_violations(
+        DifferentialOracle::execute_zefirdb(zefirdb_conn, sql),
+        rowids,
+    );
     let sqlite =
         foreign_key_violations(DifferentialOracle::execute_sqlite(sqlite_conn, sql), rowids);
-    match (&turso, &sqlite) {
+    match (&zefirdb, &sqlite) {
         (Err(_), Err(_)) => ViolationChecks::BothFailed,
-        _ if turso == sqlite => ViolationChecks::Same,
-        _ => ViolationChecks::Differ(format!("  {sql}\n  Turso: {turso:?}\n  SQLite: {sqlite:?}")),
+        _ if zefirdb == sqlite => ViolationChecks::Same,
+        _ => ViolationChecks::Differ(format!(
+            "  {sql}\n  ZefirDB: {zefirdb:?}\n  SQLite: {sqlite:?}"
+        )),
     }
 }
 
@@ -1607,7 +1618,7 @@ fn nondeterministic_call_prefixes() -> &'static [String] {
 /// return the rows of the first run: the same sequence when the ORDER BY covers
 /// every result column, otherwise the same multiset.
 fn check_reexecution(
-    turso_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     stmt: &GeneratedStatement,
     first_run: &ResultSet,
 ) -> OracleResult {
@@ -1615,11 +1626,11 @@ fn check_reexecution(
         return OracleResult::Pass;
     }
     let ordered = parse_select(&stmt.sql).is_some_and(|select| order_by_is_total(&select));
-    let mut prepared = match turso_conn.prepare(&stmt.sql) {
+    let mut prepared = match zefirdb_conn.prepare(&stmt.sql) {
         Ok(prepared) => prepared,
         Err(error) => {
             return OracleResult::Fail(format!(
-                "Turso prepared the statement once but not again:\n  SQL: {stmt}\n  Error: {error}"
+                "ZefirDB prepared the statement once but not again:\n  SQL: {stmt}\n  Error: {error}"
             ));
         }
     };
@@ -1667,7 +1678,7 @@ fn is_nondeterministic(sql: &str) -> bool {
 }
 
 fn parse_select(sql: &str) -> Option<Select> {
-    let mut parser = turso_parser::parser::Parser::new(sql.as_bytes());
+    let mut parser = zefirdb_parser::parser::Parser::new(sql.as_bytes());
     match parser.next()?.ok()? {
         Cmd::Stmt(Stmt::Select(select)) => Some(select),
         _ => None,
@@ -1721,7 +1732,7 @@ fn order_by_is_total(select: &Select) -> bool {
 /// Read up to `rows_before_reset` rows, reset the statement, and return every
 /// row of a complete run.
 fn run_partially_then_fully(
-    prepared: &mut turso_core::Statement,
+    prepared: &mut zefirdb_core::Statement,
     rows_before_reset: usize,
     column_count: usize,
 ) -> Result<ResultSet, String> {
@@ -1739,7 +1750,7 @@ fn run_partially_then_fully(
         .run_with_row_callback(|row| {
             rows.push(Row(row
                 .get_values()
-                .map(|value| DifferentialOracle::convert_turso_value(value.clone()))
+                .map(|value| DifferentialOracle::convert_zefirdb_value(value.clone()))
                 .collect()));
             Ok(())
         })
@@ -1750,15 +1761,15 @@ fn run_partially_then_fully(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use turso_core::{ConnectOpts, SessionRole};
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_core::{ConnectOpts, SessionRole};
+    use zefirdb_sqlite::SqliteDialect;
 
     use core::f64;
 
     use super::*;
     use crate::memory::MemorySimIO;
     use sql_gen::{ColumnDef, DataType, SchemaBuilder, Table};
-    use turso_core::Database;
+    use zefirdb_core::Database;
 
     #[test]
     fn test_query_value_equality() {
@@ -1807,15 +1818,15 @@ mod tests {
             unordered_limit_reason: Some("limit_order_by_scalar_subquery".to_string()),
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
-        let turso =
+        let zefirdb =
             QueryResult::Rows(ResultSet::new(1, vec![Row(vec![QueryValue::Integer(1)])]).unwrap());
         let sqlite =
             QueryResult::Rows(ResultSet::new(1, vec![Row(vec![QueryValue::Integer(2)])]).unwrap());
 
         let oracle = DifferentialOracle;
-        let res = oracle.check(&stmt, &turso, &sqlite);
+        let res = oracle.check(&stmt, &zefirdb, &sqlite);
         match res {
             OracleResult::Warning(msg) => {
                 assert!(msg.contains("NONDET_LIMIT_WARNING"));
@@ -1839,7 +1850,7 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
         let oracle = DifferentialOracle;
 
@@ -1871,16 +1882,16 @@ mod tests {
     #[test]
     fn test_check_differential_fails_on_hidden_table_state_mismatch() {
         let io = Arc::new(MemorySimIO::new(123));
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io,
             "oracle-state-mismatch.db",
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let turso_conn = turso_db
+        let zefirdb_conn = zefirdb_db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -1900,7 +1911,7 @@ mod tests {
             "INSERT INTO t VALUES (1, 10)",
         ] {
             assert!(matches!(
-                DifferentialOracle::execute_turso(&turso_conn, sql),
+                DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql),
                 QueryResult::Ok
             ));
             assert!(matches!(
@@ -1910,7 +1921,7 @@ mod tests {
         }
 
         assert!(matches!(
-            DifferentialOracle::execute_turso(&turso_conn, "UPDATE t SET v = 11 WHERE id = 1"),
+            DifferentialOracle::execute_zefirdb(&zefirdb_conn, "UPDATE t SET v = 11 WHERE id = 1"),
             QueryResult::Ok
         ));
 
@@ -1922,11 +1933,11 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
 
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &stmt,
@@ -1939,22 +1950,25 @@ mod tests {
         );
     }
 
-    /// A Turso connection and a SQLite connection, each on an empty database.
-    fn engine_pair(name: &str) -> (Arc<turso_core::Connection>, rusqlite::Connection) {
+    /// A ZefirDB connection and a SQLite connection, each on an empty database.
+    fn engine_pair(name: &str) -> (Arc<zefirdb_core::Connection>, rusqlite::Connection) {
         let io = Arc::new(MemorySimIO::new(123));
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io,
             name,
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let turso_conn = turso_db
+        let zefirdb_conn = zefirdb_db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
-        (turso_conn, rusqlite::Connection::open_in_memory().unwrap())
+        (
+            zefirdb_conn,
+            rusqlite::Connection::open_in_memory().unwrap(),
+        )
     }
 
     fn select_stmt(sql: &str) -> GeneratedStatement {
@@ -1966,13 +1980,13 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         }
     }
 
     #[test]
     fn ignored_hidden_rowids_compare_rows_as_multisets() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-hidden-rowids.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-hidden-rowids.db");
         let schema = SchemaBuilder::new()
             .table(Table::new(
                 "p",
@@ -1990,11 +2004,11 @@ mod tests {
             "CREATE TABLE c(x INTEGER REFERENCES p(id))",
         ];
         for sql in setup {
-            DifferentialOracle::execute_turso(&turso_conn, sql);
+            DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql);
             DifferentialOracle::execute_sqlite(&sqlite_conn, sql);
         }
         // The same orphan row, under another rowid in each engine.
-        DifferentialOracle::execute_turso(&turso_conn, "INSERT INTO c(rowid, x) VALUES (5, 1)");
+        DifferentialOracle::execute_zefirdb(&zefirdb_conn, "INSERT INTO c(rowid, x) VALUES (5, 1)");
         DifferentialOracle::execute_sqlite(&sqlite_conn, "INSERT INTO c(rowid, x) VALUES (1, 1)");
         let write = GeneratedStatement {
             sql: "DELETE FROM c WHERE 0".to_string(),
@@ -2004,21 +2018,22 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
-        let check =
-            |rowids| check_differential(&turso_conn, &sqlite_conn, &schema, &write, false, rowids);
+        let check = |rowids| {
+            check_differential(&zefirdb_conn, &sqlite_conn, &schema, &write, false, rowids)
+        };
         assert!(check(HiddenRowids::Compare).is_fail());
         assert!(check(HiddenRowids::Ignore).is_pass());
         let violations_differ =
-            |rowids| foreign_key_violations_differ(&turso_conn, &sqlite_conn, rowids).is_some();
+            |rowids| foreign_key_violations_differ(&zefirdb_conn, &sqlite_conn, rowids).is_some();
         assert!(violations_differ(HiddenRowids::Compare));
         assert!(!violations_differ(HiddenRowids::Ignore));
     }
 
     #[test]
     fn an_overflow_in_a_subquery_that_sqlite_skips_is_accepted_without_the_write() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-subquery-overflow.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-subquery-overflow.db");
         let schema = SchemaBuilder::new()
             .table(Table::new(
                 "t",
@@ -2036,10 +2051,10 @@ mod tests {
             "INSERT INTO s VALUES (-9223372036854775808)",
         ];
         for sql in setup {
-            DifferentialOracle::execute_turso(&turso_conn, sql);
+            DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql);
             DifferentialOracle::execute_sqlite(&sqlite_conn, sql);
         }
-        // SQLite never runs the subquery, so it updates the row. Turso runs
+        // SQLite never runs the subquery, so it updates the row. ZefirDB runs
         // the subquery, and abs() of the smallest integer overflows.
         let mut write = GeneratedStatement {
             sql: "UPDATE t SET a = 2 WHERE CASE WHEN 1 THEN 1 \
@@ -2051,11 +2066,11 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: Some(KnownGap::SubqueryRunsWhereSqliteSkipsIt),
+            zefirdb_overflow_gap: Some(KnownGap::SubqueryRunsWhereSqliteSkipsIt),
         };
         let check = |stmt: &GeneratedStatement| {
             check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 stmt,
@@ -2075,13 +2090,13 @@ mod tests {
             unchanged
         );
 
-        write.turso_overflow_gap = None;
+        write.zefirdb_overflow_gap = None;
         assert!(check(&write).is_fail());
     }
 
     #[test]
     fn a_foreign_key_mismatch_leaves_the_other_tables_checked() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-fk-mismatch.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-fk-mismatch.db");
         // The key of `c` loses its unique parent key, so the check of the
         // whole database fails on both engines. Foreign keys are off, so
         // that the orphan row below can be written.
@@ -2095,17 +2110,18 @@ mod tests {
             "CREATE TABLE d(y INTEGER REFERENCES q(id))",
         ];
         for sql in setup {
-            DifferentialOracle::execute_turso(&turso_conn, sql);
+            DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql);
             DifferentialOracle::execute_sqlite(&sqlite_conn, sql);
         }
         assert!(
-            foreign_key_violations_differ(&turso_conn, &sqlite_conn, HiddenRowids::Compare)
+            foreign_key_violations_differ(&zefirdb_conn, &sqlite_conn, HiddenRowids::Compare)
                 .is_none()
         );
 
-        // An orphan row in `d`, which only Turso has.
-        DifferentialOracle::execute_turso(&turso_conn, "INSERT INTO d VALUES (1)");
-        let diff = foreign_key_violations_differ(&turso_conn, &sqlite_conn, HiddenRowids::Compare);
+        // An orphan row in `d`, which only ZefirDB has.
+        DifferentialOracle::execute_zefirdb(&zefirdb_conn, "INSERT INTO d VALUES (1)");
+        let diff =
+            foreign_key_violations_differ(&zefirdb_conn, &sqlite_conn, HiddenRowids::Compare);
         assert!(
             diff.as_deref()
                 .is_some_and(|diff| diff.contains("foreign_key_check(\"d\")")),
@@ -2115,7 +2131,7 @@ mod tests {
 
     #[test]
     fn the_tables_that_drop_table_changes_are_compared() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-drop-table-actions.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-drop-table-actions.db");
         // The child's ON DELETE action differs, so DROP TABLE p, which first
         // deletes the rows of `p`, changes `q` differently in each engine.
         // `p` comes first in the schema, so a comparison that used the
@@ -2132,7 +2148,7 @@ mod tests {
             ]
         };
         for sql in setup("CASCADE") {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, &sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, &sql).is_error());
         }
         for sql in setup("SET NULL") {
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, &sql).is_error());
@@ -2147,7 +2163,7 @@ mod tests {
         };
 
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &drop_table,
@@ -2163,20 +2179,20 @@ mod tests {
         }
     }
 
-    /// SQLite returns the bytes of a surrogate code point. Turso returns
+    /// SQLite returns the bytes of a surrogate code point. ZefirDB returns
     /// U+FFFD. The oracle reports this as a warning
     /// (see `format_invalid_utf8_warning`), both for a result row and for a
     /// table snapshot after a write.
     #[test]
     fn sqlite_invalid_utf8_text_is_a_warning() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-invalid-utf8.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-invalid-utf8.db");
         let create = "CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT)";
-        assert!(!DifferentialOracle::execute_turso(&turso_conn, create).is_error());
+        assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, create).is_error());
         assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, create).is_error());
 
         let empty_schema = SchemaBuilder::new().build();
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &empty_schema,
             &select_stmt("SELECT char(55296)"),
@@ -2190,13 +2206,14 @@ mod tests {
             other => panic!("expected warning, got {other:?}"),
         }
 
-        let schema = SchemaIntrospector::from_turso_with_attached(&turso_conn, Keys::Read).unwrap();
+        let schema =
+            SchemaIntrospector::from_zefirdb_with_attached(&zefirdb_conn, Keys::Read).unwrap();
         let insert = GeneratedStatement {
             mutates_data: true,
             ..select_stmt("INSERT INTO t VALUES (1, char(55296))")
         };
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &insert,
@@ -2213,26 +2230,27 @@ mod tests {
     }
 
     /// The warning covers only the bad text. `random()` and a row that only
-    /// Turso has stand in for a Turso bug next to such text: each is still a
+    /// ZefirDB has stand in for a ZefirDB bug next to such text: each is still a
     /// failure, also when the bad text is in RETURNING.
     #[test]
     fn invalid_utf8_text_does_not_hide_other_mismatches() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-invalid-utf8-other.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-invalid-utf8-other.db");
         for sql in [
             "CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT, n INT)",
             "CREATE TABLE u (id INTEGER PRIMARY KEY, n INT)",
             "INSERT INTO t VALUES (1, char(55296), 0)",
         ] {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql).is_error());
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, sql).is_error());
         }
-        let only_turso = "INSERT INTO t VALUES (2, 'a', 5)";
-        assert!(!DifferentialOracle::execute_turso(&turso_conn, only_turso).is_error());
-        let schema = SchemaIntrospector::from_turso_with_attached(&turso_conn, Keys::Read).unwrap();
+        let only_zefirdb = "INSERT INTO t VALUES (2, 'a', 5)";
+        assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, only_zefirdb).is_error());
+        let schema =
+            SchemaIntrospector::from_zefirdb_with_attached(&zefirdb_conn, Keys::Read).unwrap();
 
         for sql in ["SELECT char(55296), random()", "SELECT * FROM t"] {
             let result = check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 &select_stmt(sql),
@@ -2243,13 +2261,13 @@ mod tests {
         }
 
         let delete = "DELETE FROM t WHERE id = 2";
-        assert!(!DifferentialOracle::execute_turso(&turso_conn, delete).is_error());
+        assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, delete).is_error());
         let returning = GeneratedStatement {
             mutates_data: true,
             ..select_stmt("INSERT INTO u VALUES (1, random()) RETURNING char(55296)")
         };
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &returning,
@@ -2273,14 +2291,14 @@ mod tests {
     }
 
     /// DISTINCT keeps one member of each class of equal values and SQL leaves
-    /// open which one. Here Turso reads the rows through an ephemeral index
+    /// open which one. Here ZefirDB reads the rows through an ephemeral index
     /// and SQLite in rowid order, so they keep different members of the RTRIM
     /// class {'x', 'x  '} and, in a column without type affinity, of the
     /// class {2, 2.0}. That is not a mismatch, but keeping one row too many
     /// still is.
     #[test]
     fn distinct_may_keep_any_member_of_a_class_of_equal_values() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-chosen-values.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-chosen-values.db");
         for sql in [
             "CREATE TABLE p (id INTEGER PRIMARY KEY, rtrim_key TEXT COLLATE RTRIM, \
              plain_key TEXT, mix_num BLOB, real_num REAL)",
@@ -2288,7 +2306,7 @@ mod tests {
             "INSERT INTO p VALUES (1, 'x', 'a', 2, 1), (2, 'x  ', 'A', 2.0, 1)",
             "INSERT INTO q VALUES (1)",
         ] {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql).is_error());
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, sql).is_error());
         }
         let schema = SchemaBuilder::new().build();
@@ -2296,17 +2314,17 @@ mod tests {
         let stmt = select_stmt(
             "SELECT DISTINCT p.rtrim_key, p.mix_num FROM q LEFT JOIN p ON 1 <= p.plain_key",
         );
-        let turso_rows = DifferentialOracle::execute_turso(&turso_conn, &stmt.sql);
+        let zefirdb_rows = DifferentialOracle::execute_zefirdb(&zefirdb_conn, &stmt.sql);
         let sqlite_rows = DifferentialOracle::execute_sqlite(&sqlite_conn, &stmt.sql);
         assert!(
             DifferentialOracle
-                .check(&stmt, &turso_rows, &sqlite_rows)
+                .check(&stmt, &zefirdb_rows, &sqlite_rows)
                 .is_fail(),
             "the engines should keep different members, or this test checks nothing: \
-             Turso {turso_rows:?}, SQLite {sqlite_rows:?}"
+             ZefirDB {zefirdb_rows:?}, SQLite {sqlite_rows:?}"
         );
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &stmt,
@@ -2361,7 +2379,7 @@ mod tests {
     /// compare equal, and no query here chooses between them.
     #[test]
     fn a_query_that_chooses_no_value_compares_exactly() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-no-chosen-values.db");
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-no-chosen-values.db");
         let create = "CREATE TABLE t (id INTEGER PRIMARY KEY, a, \
                       b TEXT COLLATE NOCASE, r TEXT COLLATE RTRIM)";
         for (conn_sql, sqlite_sql) in [
@@ -2371,7 +2389,7 @@ mod tests {
                 "INSERT INTO t VALUES (1, 2.0, 'A', 'x   ')",
             ),
         ] {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, conn_sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, conn_sql).is_error());
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, sqlite_sql).is_error());
         }
         let schema = SchemaBuilder::new().build();
@@ -2385,7 +2403,7 @@ mod tests {
             "SELECT id, a, b, r FROM t GROUP BY id",
         ] {
             let result = check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 &select_stmt(sql),
@@ -2458,23 +2476,23 @@ mod tests {
     /// different values, so only there may DISTINCT return either.
     #[test]
     fn distinct_over_a_real_column_does_not_accept_an_integer() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-real-column.db");
-        // Turso's column has no type, so it keeps the integer 2 that a buggy
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-real-column.db");
+        // ZefirDB's column has no type, so it keeps the integer 2 that a buggy
         // engine could return from a REAL column.
-        for (turso_sql, sqlite_sql) in [
+        for (zefirdb_sql, sqlite_sql) in [
             (
                 "CREATE TABLE u (id INTEGER PRIMARY KEY, n)",
                 "CREATE TABLE u (id INTEGER PRIMARY KEY, n REAL)",
             ),
             ("INSERT INTO u VALUES (1, 2)", "INSERT INTO u VALUES (1, 2)"),
         ] {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, turso_sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, zefirdb_sql).is_error());
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, sqlite_sql).is_error());
         }
         let schema = SchemaBuilder::new().build();
         for sql in ["SELECT DISTINCT n FROM u", "SELECT n FROM u GROUP BY n"] {
             let result = check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 &select_stmt(sql),
@@ -2490,15 +2508,15 @@ mod tests {
     /// the same table directly holds the table's value and compares exactly.
     #[test]
     fn a_column_that_reads_the_table_beside_a_choosing_subquery_compares_exactly() {
-        let (turso_conn, sqlite_conn) = engine_pair("oracle-table-beside-subquery.db");
-        for (turso_sql, sqlite_sql) in [
+        let (zefirdb_conn, sqlite_conn) = engine_pair("oracle-table-beside-subquery.db");
+        for (zefirdb_sql, sqlite_sql) in [
             (
                 "CREATE TABLE t (a TEXT COLLATE NOCASE)",
                 "CREATE TABLE t (a TEXT COLLATE NOCASE)",
             ),
             ("INSERT INTO t VALUES ('A')", "INSERT INTO t VALUES ('a')"),
         ] {
-            assert!(!DifferentialOracle::execute_turso(&turso_conn, turso_sql).is_error());
+            assert!(!DifferentialOracle::execute_zefirdb(&zefirdb_conn, zefirdb_sql).is_error());
             assert!(!DifferentialOracle::execute_sqlite(&sqlite_conn, sqlite_sql).is_error());
         }
         let schema = SchemaBuilder::new().build();
@@ -2510,7 +2528,7 @@ mod tests {
             "SELECT a FROM t JOIN (SELECT DISTINCT a FROM t) s USING (a)",
         ] {
             let result = check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 &select_stmt(sql),
@@ -2629,16 +2647,16 @@ mod tests {
     #[test]
     fn statement_rejected_by_one_engine_is_skipped() {
         let io = Arc::new(MemorySimIO::new(456));
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io,
             "oracle-validation-skip.db",
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let turso_conn = turso_db
+        let zefirdb_conn = zefirdb_db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -2651,7 +2669,7 @@ mod tests {
 
         for sql in ["CREATE TABLE t(a)", "INSERT INTO t VALUES (1)"] {
             assert!(matches!(
-                DifferentialOracle::execute_turso(&turso_conn, sql),
+                DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql),
                 QueryResult::Ok
             ));
             assert!(matches!(
@@ -2670,11 +2688,11 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
 
         let result = check_differential(
-            &turso_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &schema,
             &stmt,
@@ -2684,7 +2702,7 @@ mod tests {
         match result {
             OracleResult::Skipped(reason) => {
                 assert!(reason.contains("Statement skipped because EXPLAIN failed"));
-                assert!(reason.contains("Turso error=Some"));
+                assert!(reason.contains("ZefirDB error=Some"));
                 assert!(reason.contains("SQLite error=None"));
             }
             other => panic!("expected skipped statement, got {other:?}"),
@@ -2694,16 +2712,16 @@ mod tests {
     #[test]
     fn every_supported_unnesting_form_returns_the_same_rows() {
         let io = Arc::new(MemorySimIO::new(789));
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io,
             "oracle-subquery-unnesting.db",
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let conn = turso_db
+        let conn = zefirdb_db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
         for sql in [
@@ -2713,7 +2731,7 @@ mod tests {
             "INSERT INTO inner_rows VALUES (1, 7), (1, 8), (2, NULL), (3, 2)",
         ] {
             assert!(matches!(
-                DifferentialOracle::execute_turso(&conn, sql),
+                DifferentialOracle::execute_zefirdb(&conn, sql),
                 QueryResult::Ok
             ));
         }
@@ -2757,7 +2775,7 @@ mod tests {
                 unordered_limit_reason: None,
                 check_unnesting_invariant: true,
                 written_table: None,
-                turso_overflow_gap: None,
+                zefirdb_overflow_gap: None,
             };
             assert!(
                 check_subquery_unnesting_invariant(&conn, &stmt)
@@ -2767,10 +2785,10 @@ mod tests {
 
             conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Forced);
             let forced_plan =
-                DifferentialOracle::execute_turso(&conn, &format!("EXPLAIN QUERY PLAN {sql}"));
+                DifferentialOracle::execute_zefirdb(&conn, &format!("EXPLAIN QUERY PLAN {sql}"));
             conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Disabled);
             let correlated_plan =
-                DifferentialOracle::execute_turso(&conn, &format!("EXPLAIN QUERY PLAN {sql}"));
+                DifferentialOracle::execute_zefirdb(&conn, &format!("EXPLAIN QUERY PLAN {sql}"));
             conn.set_subquery_unnesting_mode(SubqueryUnnestingMode::Auto);
             let forced_plan_output = format_explain_query_plan(&forced_plan);
             let correlated_plan_output = format_explain_query_plan(&correlated_plan);
@@ -2790,7 +2808,7 @@ mod tests {
             unordered_limit_reason: None,
             check_unnesting_invariant: true,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
         assert!(
             check_subquery_unnesting_invariant(&conn, &non_equality).is_none(),
@@ -2856,13 +2874,13 @@ mod tests {
         let db = Database::open_file_with_flags(
             io,
             "oracle-reexecution.db",
-            turso_core::OpenFlags::default(),
-            turso_core::DatabaseOpts::new(),
+            zefirdb_core::OpenFlags::default(),
+            zefirdb_core::DatabaseOpts::new(),
             None,
             Arc::new(SqliteDialect),
         )
         .unwrap();
-        let turso_conn = db
+        let zefirdb_conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -2879,7 +2897,7 @@ mod tests {
             "CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER)",
             "INSERT INTO t VALUES (1, 10), (2, 20), (3, 10)",
         ] {
-            DifferentialOracle::execute_turso(&turso_conn, sql);
+            DifferentialOracle::execute_zefirdb(&zefirdb_conn, sql);
             DifferentialOracle::execute_sqlite(&sqlite_conn, sql);
         }
         for sql in [
@@ -2894,10 +2912,10 @@ mod tests {
                 unordered_limit_reason: None,
                 check_unnesting_invariant: false,
                 written_table: None,
-                turso_overflow_gap: None,
+                zefirdb_overflow_gap: None,
             };
             let result = check_differential(
-                &turso_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &schema,
                 &stmt,

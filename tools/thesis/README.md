@@ -8,7 +8,7 @@ From the repository root:
 $ uv run --group antithesis thesis run testing/antithesis/stress-composer --seed 42 --steps 500
 ```
 
-The `antithesis` dependency group (in the root `pyproject.toml`) installs `thesis`, the Antithesis SDK, and `pyturso`
+The `antithesis` dependency group (in the root `pyproject.toml`) installs `thesis`, the Antithesis SDK, and `zefirdb`
 built from your checkout, so the templates run against your local changes.
 
 `thesis` runs a test template the way Antithesis would run one timeline of it, but on your machine, one command at a
@@ -76,7 +76,7 @@ The workdir's `.thesis/` directory has each command's output (`*.log`), its raw 
 `timeline.jsonl`, which records every command with its seed, exit status and violations.
 
 Commands inherit `thesis`'s environment, including `PATH`, so under `uv run` a template's `#!/usr/bin/env python3`
-resolves to the workspace venv, where `antithesis` and `turso` are importable.
+resolves to the workspace venv, where `antithesis` and `zefirdb` are importable.
 
 ## What a seed does not control
 
@@ -93,4 +93,4 @@ From the repository root:
 $ uv run --package thesis --group dev pytest tools/thesis
 ```
 
-The tests use small fixture templates that call the real Antithesis SDK; they don't need `pyturso`.
+The tests use small fixture templates that call the real Antithesis SDK; they don't need `zefirdb`.

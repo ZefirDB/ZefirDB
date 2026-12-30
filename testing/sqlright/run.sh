@@ -1,5 +1,5 @@
 #!/bin/bash
-# SQLRight fuzzer for Turso.
+# SQLRight fuzzer for ZefirDB.
 # Usage: ./run.sh [OPTIONS]
 #   --oracle NOREC|TLP|INDEX|ROWID  Oracle type (default: NOREC)
 #   --cores N                       Number of parallel instances (default: 1)
@@ -8,7 +8,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-LIMBO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ZEFIRDB_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 ORACLE=NOREC
 CORES=1
@@ -27,7 +27,7 @@ done
 
 BUILD_DIR="$SCRIPT_DIR/build"
 AFL="$BUILD_DIR/afl-fuzz"
-TURSODB="$LIMBO_ROOT/target/fuzzing/tursodb"
+ZEFIRDB="$ZEFIRDB_ROOT/target/fuzzing/zefirdb"
 SEEDS_DIR="$BUILD_DIR/sqlright/SQLite/docker/fuzz_root/inputs"
 RESULTS_DIR="$SCRIPT_DIR/results"
 
@@ -38,9 +38,9 @@ if [ ! -x "$AFL" ]; then
     exit 1
 fi
 
-if [ ! -x "$TURSODB" ]; then
-    echo "Error: tursodb not found at $TURSODB"
-    echo "Build it first: cargo afl build --profile fuzzing --bin tursodb"
+if [ ! -x "$ZEFIRDB" ]; then
+    echo "Error: zefirdb not found at $ZEFIRDB"
+    echo "Build it first: cargo afl build --profile fuzzing --bin zefirdb"
     exit 1
 fi
 
@@ -55,7 +55,7 @@ mkdir -p "$RESULTS_DIR"
 
 AFL_CMD="$AFL -t 1000"  # 1 second timeout (normal queries finish in ~20ms)
 # Enable all experimental features to maximize attack surface
-AFL_TARGET="-- $TURSODB -q -m list --experimental-views --experimental-index-method --experimental-autovacuum --experimental-attach --experimental-encryption"
+AFL_TARGET="-- $ZEFIRDB -q -m list --experimental-views --experimental-index-method --experimental-autovacuum --experimental-attach --experimental-encryption"
 
 # Find the most recent run directory for this oracle (for --resume)
 if [ "$RESUME" = true ]; then
@@ -83,12 +83,12 @@ if [ "$RESUME" = false ]; then
     INPUT_FLAG="$SEEDS_DIR"
 fi
 
-echo "=== SQLRight Turso Fuzzer ==="
+echo "=== SQLRight ZefirDB Fuzzer ==="
 echo "Oracle:   $ORACLE"
 echo "Cores:    $CORES"
 echo "Timeout:  ${TIMEOUT}s (0=forever)"
 echo "Output:   $OUTPUT"
-echo "Binary:   $TURSODB"
+echo "Binary:   $ZEFIRDB"
 echo "Resume:   $RESUME"
 echo ""
 

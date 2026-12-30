@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod mvcc_rowid_allocator_fuzz_tests {
     use crate::helpers;
-    use core_tester::common::{limbo_exec_rows, sqlite_exec_rows, TempDatabase};
+    use core_tester::common::{sqlite_exec_rows, zefirdb_exec_rows, TempDatabase};
     use rand::Rng;
     use rand_chacha::ChaCha8Rng;
     use rusqlite::{params, types::Value};
@@ -74,7 +74,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
         }
     }
 
-    fn create_base_schema(conn: &Arc<turso_core::Connection>, table: &IndexedTable) {
+    fn create_base_schema(conn: &Arc<zefirdb_core::Connection>, table: &IndexedTable) {
         conn.execute(format!(
             "CREATE TABLE {}(id INTEGER PRIMARY KEY, v TEXT NOT NULL, k INTEGER NOT NULL, u INTEGER NOT NULL)",
             table.name
@@ -90,7 +90,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn create_after_indexes(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &mut IndexedTable,
         seed: u64,
         iter: usize,
@@ -122,8 +122,8 @@ mod mvcc_rowid_allocator_fuzz_tests {
         table.after_indexes_created = true;
     }
 
-    fn current_values(conn: &Arc<turso_core::Connection>, table: &str, column: &str) -> Vec<i64> {
-        limbo_exec_rows(
+    fn current_values(conn: &Arc<zefirdb_core::Connection>, table: &str, column: &str) -> Vec<i64> {
+        zefirdb_exec_rows(
             conn,
             &format!("SELECT {column} FROM {table} ORDER BY {column}"),
         )
@@ -132,12 +132,12 @@ mod mvcc_rowid_allocator_fuzz_tests {
         .collect()
     }
 
-    fn current_rowids(conn: &Arc<turso_core::Connection>, table: &str) -> Vec<i64> {
+    fn current_rowids(conn: &Arc<zefirdb_core::Connection>, table: &str) -> Vec<i64> {
         current_values(conn, table, "id")
     }
 
     fn random_existing_rowid(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &str,
         rng: &mut ChaCha8Rng,
     ) -> Option<i64> {
@@ -146,7 +146,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn random_fresh_rowid(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &str,
         rng: &mut ChaCha8Rng,
     ) -> i64 {
@@ -160,8 +160,8 @@ mod mvcc_rowid_allocator_fuzz_tests {
         existing.iter().copied().max().unwrap_or(0) + 1
     }
 
-    fn execute_limbo(
-        conn: &Arc<turso_core::Connection>,
+    fn execute_zefirdb(
+        conn: &Arc<zefirdb_core::Connection>,
         table: &mut IndexedTable,
         stmt: String,
         seed: u64,
@@ -178,13 +178,13 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn verify_mvcc_invariants(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &IndexedTable,
         seed: u64,
         iter: usize,
         step: usize,
     ) {
-        let integrity = limbo_exec_rows(conn, "PRAGMA integrity_check");
+        let integrity = zefirdb_exec_rows(conn, "PRAGMA integrity_check");
         assert_eq!(
             integrity,
             vec![vec![Value::Text("ok".to_string())]],
@@ -193,7 +193,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
             helpers::history_tail(&table.history, 40)
         );
 
-        let duplicate_rowids = limbo_exec_rows(
+        let duplicate_rowids = zefirdb_exec_rows(
             conn,
             &format!(
                 "SELECT id, COUNT(*) FROM {} GROUP BY id HAVING COUNT(*) > 1",
@@ -207,7 +207,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
             helpers::history_tail(&table.history, 40)
         );
 
-        let Some(sample) = limbo_exec_rows(
+        let Some(sample) = zefirdb_exec_rows(
             conn,
             &format!("SELECT id, v, k, u FROM {} ORDER BY id LIMIT 1", table.name),
         )
@@ -263,7 +263,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn assert_index_matches_table(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &IndexedTable,
         index: &str,
         predicate: &str,
@@ -279,8 +279,8 @@ mod mvcc_rowid_allocator_fuzz_tests {
             "SELECT id, v, k, u FROM {} NOT INDEXED WHERE {predicate} ORDER BY id",
             table.name
         );
-        let indexed = limbo_exec_rows(conn, &indexed_query);
-        let table_rows = limbo_exec_rows(conn, &table_query);
+        let indexed = zefirdb_exec_rows(conn, &indexed_query);
+        let table_rows = zefirdb_exec_rows(conn, &table_query);
         assert_eq!(
             indexed,
             table_rows,
@@ -300,7 +300,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn insert_explicit_stmt(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &mut IndexedTable,
         rng: &mut ChaCha8Rng,
     ) -> String {
@@ -315,7 +315,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn delete_stmt(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &IndexedTable,
         rng: &mut ChaCha8Rng,
     ) -> Option<String> {
@@ -332,7 +332,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn update_rowid_stmt(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &mut IndexedTable,
         rng: &mut ChaCha8Rng,
     ) -> Option<String> {
@@ -348,7 +348,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn insert_or_replace_stmt(
-        conn: &Arc<turso_core::Connection>,
+        conn: &Arc<zefirdb_core::Connection>,
         table: &mut IndexedTable,
         rng: &mut ChaCha8Rng,
     ) -> String {
@@ -388,7 +388,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
     }
 
     fn run_negative_rowid_sqlite_parity_case(
-        limbo_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
         name: &str,
         explicit_rowid: i64,
@@ -397,27 +397,27 @@ mod mvcc_rowid_allocator_fuzz_tests {
     ) {
         let create_table = format!("CREATE TABLE {name}(id INTEGER PRIMARY KEY, v TEXT)");
         let create_index = format!("CREATE UNIQUE INDEX {name}_v ON {name}(v)");
-        limbo_conn.execute(&create_table).unwrap();
+        zefirdb_conn.execute(&create_table).unwrap();
         sqlite_conn.execute(&create_table, params![]).unwrap();
-        limbo_conn.execute(&create_index).unwrap();
+        zefirdb_conn.execute(&create_index).unwrap();
         sqlite_conn.execute(&create_index, params![]).unwrap();
 
         let explicit_insert =
             format!("INSERT INTO {name}(id, v) VALUES({explicit_rowid}, 'manual')");
         let auto_insert = format!("INSERT INTO {name}(v) VALUES('auto')");
-        limbo_conn.execute(&explicit_insert).unwrap();
+        zefirdb_conn.execute(&explicit_insert).unwrap();
         sqlite_conn.execute(&explicit_insert, params![]).unwrap();
-        limbo_conn
+        zefirdb_conn
             .execute("PRAGMA wal_checkpoint(TRUNCATE)")
             .unwrap();
-        limbo_conn.execute(&auto_insert).unwrap();
+        zefirdb_conn.execute(&auto_insert).unwrap();
         sqlite_conn.execute(&auto_insert, params![]).unwrap();
 
         let query = format!("SELECT id, v FROM {name} ORDER BY id");
-        let limbo_rows = limbo_exec_rows(limbo_conn, &query);
+        let zefirdb_rows = zefirdb_exec_rows(zefirdb_conn, &query);
         let sqlite_rows = sqlite_exec_rows(sqlite_conn, &query);
         assert_eq!(
-            limbo_rows, sqlite_rows,
+            zefirdb_rows, sqlite_rows,
             "negative rowid allocation mismatch\nseed: {seed}\niter: {iter}\nexplicit_rowid: {explicit_rowid}\nquery: {query}",
         );
     }
@@ -431,7 +431,7 @@ mod mvcc_rowid_allocator_fuzz_tests {
         step: usize,
     ) {
         let mut table = IndexedTable::new(name);
-        let setup = db.connect_limbo();
+        let setup = db.connect_zefirdb();
         create_base_schema(&setup, &table);
 
         let explicit_rowid = positive_explicit_rowid(rng);
@@ -442,8 +442,8 @@ mod mvcc_rowid_allocator_fuzz_tests {
             CommitOrder::AutoFirst
         };
 
-        let conn1 = db.connect_limbo();
-        let conn2 = db.connect_limbo();
+        let conn1 = db.connect_zefirdb();
+        let conn2 = db.connect_zefirdb();
 
         conn1.execute("BEGIN CONCURRENT").unwrap();
         conn1
@@ -496,8 +496,8 @@ mod mvcc_rowid_allocator_fuzz_tests {
             "SELECT id, v, k, u FROM {} INDEXED BY {} WHERE k = {explicit_k}",
             table.name, table.idx_k
         );
-        let table_rows = limbo_exec_rows(&setup, &table_query);
-        let indexed_rows = limbo_exec_rows(&setup, &indexed_query);
+        let table_rows = zefirdb_exec_rows(&setup, &table_query);
+        let indexed_rows = zefirdb_exec_rows(&setup, &indexed_query);
         assert_eq!(
             table_rows,
             vec![vec![
@@ -527,11 +527,11 @@ mod mvcc_rowid_allocator_fuzz_tests {
             helpers::log_progress("mvcc_rowid_allocator_fuzz", iter, iterations, 10);
 
             let db = TempDatabase::builder().with_mvcc(true).build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
             run_negative_rowid_sqlite_parity_case(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &format!("rowid_sqlite_parity_{iter}"),
                 -positive_explicit_rowid(&mut rng),
@@ -540,21 +540,21 @@ mod mvcc_rowid_allocator_fuzz_tests {
             );
 
             let mut table = IndexedTable::new(format!("rowid_fuzz_{iter}"));
-            create_base_schema(&limbo_conn, &table);
+            create_base_schema(&zefirdb_conn, &table);
 
             for step in 0..steps {
                 let stmt = match step {
-                    0 => Some(insert_explicit_stmt(&limbo_conn, &mut table, &mut rng)),
+                    0 => Some(insert_explicit_stmt(&zefirdb_conn, &mut table, &mut rng)),
                     1 => {
-                        limbo_conn
+                        zefirdb_conn
                             .execute("PRAGMA wal_checkpoint(TRUNCATE)")
                             .unwrap();
                         None
                     }
                     2 => Some(insert_auto_stmt(&mut table, &mut rng)),
-                    3 => Some(insert_or_replace_stmt(&limbo_conn, &mut table, &mut rng)),
-                    4 => update_rowid_stmt(&limbo_conn, &mut table, &mut rng),
-                    5 => delete_stmt(&limbo_conn, &table, &mut rng),
+                    3 => Some(insert_or_replace_stmt(&zefirdb_conn, &mut table, &mut rng)),
+                    4 => update_rowid_stmt(&zefirdb_conn, &mut table, &mut rng),
+                    5 => delete_stmt(&zefirdb_conn, &table, &mut rng),
                     6 => {
                         run_concurrent_mini_scenario(
                             &db,
@@ -567,23 +567,25 @@ mod mvcc_rowid_allocator_fuzz_tests {
                         None
                     }
                     7 => {
-                        create_after_indexes(&limbo_conn, &mut table, seed, iter, step);
+                        create_after_indexes(&zefirdb_conn, &mut table, seed, iter, step);
                         None
                     }
                     _ => match rng.random_range(0..100) {
                         0..=24 => Some(insert_auto_stmt(&mut table, &mut rng)),
-                        25..=44 => Some(insert_explicit_stmt(&limbo_conn, &mut table, &mut rng)),
-                        45..=57 => delete_stmt(&limbo_conn, &table, &mut rng),
-                        58..=72 => update_rowid_stmt(&limbo_conn, &mut table, &mut rng),
-                        73..=84 => Some(insert_or_replace_stmt(&limbo_conn, &mut table, &mut rng)),
+                        25..=44 => Some(insert_explicit_stmt(&zefirdb_conn, &mut table, &mut rng)),
+                        45..=57 => delete_stmt(&zefirdb_conn, &table, &mut rng),
+                        58..=72 => update_rowid_stmt(&zefirdb_conn, &mut table, &mut rng),
+                        73..=84 => {
+                            Some(insert_or_replace_stmt(&zefirdb_conn, &mut table, &mut rng))
+                        }
                         85..=89 => {
-                            limbo_conn
+                            zefirdb_conn
                                 .execute("PRAGMA wal_checkpoint(TRUNCATE)")
                                 .unwrap();
                             None
                         }
                         90..=94 => {
-                            create_after_indexes(&limbo_conn, &mut table, seed, iter, step);
+                            create_after_indexes(&zefirdb_conn, &mut table, seed, iter, step);
                             None
                         }
                         95..=99 => {
@@ -602,22 +604,22 @@ mod mvcc_rowid_allocator_fuzz_tests {
                 };
 
                 if let Some(stmt) = stmt {
-                    execute_limbo(&limbo_conn, &mut table, stmt, seed, iter, step);
+                    execute_zefirdb(&zefirdb_conn, &mut table, stmt, seed, iter, step);
                 }
 
                 if step % 7 == 6 {
-                    limbo_conn
+                    zefirdb_conn
                         .execute("PRAGMA wal_checkpoint(TRUNCATE)")
                         .unwrap();
                 }
-                verify_mvcc_invariants(&limbo_conn, &table, seed, iter, step);
+                verify_mvcc_invariants(&zefirdb_conn, &table, seed, iter, step);
             }
 
-            create_after_indexes(&limbo_conn, &mut table, seed, iter, steps);
-            limbo_conn
+            create_after_indexes(&zefirdb_conn, &mut table, seed, iter, steps);
+            zefirdb_conn
                 .execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 .unwrap();
-            verify_mvcc_invariants(&limbo_conn, &table, seed, iter, steps);
+            verify_mvcc_invariants(&zefirdb_conn, &table, seed, iter, steps);
         }
     }
 }

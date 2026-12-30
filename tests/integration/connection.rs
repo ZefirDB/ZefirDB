@@ -1,24 +1,24 @@
 use tempfile::TempDir;
-use turso_core::connection::*;
-use turso_core::dialect::Dialect;
-use turso_core::io::MemoryIO;
-use turso_core::io::IO;
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::database::DatabaseFile;
-use turso_core::sync::Arc;
-use turso_core::ConnectOpts;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::LimboError;
-use turso_core::OpenFlags;
-use turso_core::OpenOptions;
-use turso_core::Result;
-use turso_core::Value;
-use turso_core::MAIN_DB_ID;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::connection::*;
+use zefirdb_core::dialect::Dialect;
+use zefirdb_core::io::MemoryIO;
+use zefirdb_core::io::IO;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::database::DatabaseFile;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::OpenOptions;
+use zefirdb_core::Result;
+use zefirdb_core::Value;
+use zefirdb_core::ZefirError;
+use zefirdb_core::MAIN_DB_ID;
+use zefirdb_sqlite::SqliteDialect;
 
 fn open_connection_with_opts(path: &std::path::Path, opts: DatabaseOpts) -> Arc<Connection> {
-    let io: Arc<dyn IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let db = Database::open_file_with_flags(
         io,
         path.to_str().unwrap(),
@@ -157,7 +157,7 @@ fn test_search_path_decides_where_names_are_looked_up_and_created() {
     conn.set_search_path(Some(vec!["missing".to_string()]));
     let error = conn.execute("CREATE TABLE v(z INTEGER)").unwrap_err();
     assert!(
-        matches!(error, LimboError::NoSchemaToCreateIn),
+        matches!(error, ZefirError::NoSchemaToCreateIn),
         "CREATE without a namespace needs a database in the search path: {error:?}"
     );
     assert_eq!(
@@ -178,22 +178,22 @@ fn test_a_database_that_does_not_store_namespaces_keeps_names_that_look_stored()
     let path = temp_dir.path().join("main.db");
     let conn = open_connection(&path);
     conn.execute(
-        "CREATE TABLE __turso_ns1_t(x INTEGER); INSERT INTO __turso_ns1_t VALUES(7); \
-         CREATE TABLE p(v INTEGER); CREATE INDEX __turso_ns2_i ON p(v); INSERT INTO p VALUES(1); \
-         CREATE VIEW __turso_ns3_v AS SELECT x FROM __turso_ns1_t",
+        "CREATE TABLE __zefirdb_ns1_t(x INTEGER); INSERT INTO __zefirdb_ns1_t VALUES(7); \
+         CREATE TABLE p(v INTEGER); CREATE INDEX __zefirdb_ns2_i ON p(v); INSERT INTO p VALUES(1); \
+         CREATE VIEW __zefirdb_ns3_v AS SELECT x FROM __zefirdb_ns1_t",
     )
     .unwrap();
     assert!(conn.create_namespace("app").is_err());
     drop(conn);
 
     let conn = open_connection(&path);
-    assert_eq!(query_single_i64(&conn, "SELECT x FROM __turso_ns1_t"), 7);
-    assert_eq!(query_single_i64(&conn, "SELECT x FROM __turso_ns3_v"), 7);
+    assert_eq!(query_single_i64(&conn, "SELECT x FROM __zefirdb_ns1_t"), 7);
+    assert_eq!(query_single_i64(&conn, "SELECT x FROM __zefirdb_ns3_v"), 7);
     assert!(conn.execute("DROP INDEX i").is_err());
-    conn.execute("DROP INDEX __turso_ns2_i").unwrap();
-    conn.execute("ALTER TABLE p RENAME TO __turso_ns4_p")
+    conn.execute("DROP INDEX __zefirdb_ns2_i").unwrap();
+    conn.execute("ALTER TABLE p RENAME TO __zefirdb_ns4_p")
         .unwrap();
-    assert_eq!(query_single_i64(&conn, "SELECT v FROM __turso_ns4_p"), 1);
+    assert_eq!(query_single_i64(&conn, "SELECT v FROM __zefirdb_ns4_p"), 1);
     let mut stmt = conn.prepare("PRAGMA integrity_check").unwrap();
     assert!(matches!(stmt.step().unwrap(), StepResult::Row));
     assert_eq!(stmt.row().unwrap().get::<&str>(0).unwrap(), "ok");
@@ -283,7 +283,7 @@ fn test_prepared_statement_reprepares_after_automatic_index_pragma() {
     conn.execute("PRAGMA automatic_index = OFF").unwrap();
     stmt.run_collect_rows().unwrap();
 
-    let reprepares = stmt.stmt_status(turso_core::StatementStatusCounter::Reprepare);
+    let reprepares = stmt.stmt_status(zefirdb_core::StatementStatusCounter::Reprepare);
     assert_eq!(reprepares, 1);
 }
 

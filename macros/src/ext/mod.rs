@@ -92,7 +92,7 @@ pub(crate) fn register_extension(input: TokenStream) -> TokenStream {
     static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
             #[cfg(feature = "static")]
-            pub unsafe extern "C" fn register_extension_static(api: &mut ::turso_ext::ExtensionApi) -> ::turso_ext::ResultCode {
+            pub unsafe extern "C" fn register_extension_static(api: &mut ::zefirdb_ext::ExtensionApi) -> ::zefirdb_ext::ResultCode {
                 #(#static_scalars)*
 
                 #(#static_aggregates)*
@@ -102,12 +102,12 @@ pub(crate) fn register_extension(input: TokenStream) -> TokenStream {
                 #[cfg(not(target_family = "wasm"))]
                 #(#static_vfs)*
 
-                ::turso_ext::ResultCode::OK
+                ::zefirdb_ext::ResultCode::OK
               }
 
             #[cfg(not(feature = "static"))]
             #[no_mangle]
-            pub unsafe extern "C" fn register_extension(api: &::turso_ext::ExtensionApi) -> ::turso_ext::ResultCode {
+            pub unsafe extern "C" fn register_extension(api: &::zefirdb_ext::ExtensionApi) -> ::zefirdb_ext::ResultCode {
                 #(#scalar_calls)*
 
                 #(#aggregate_calls)*
@@ -116,7 +116,7 @@ pub(crate) fn register_extension(input: TokenStream) -> TokenStream {
 
                 #(#vfs_calls)*
 
-                ::turso_ext::ResultCode::OK
+                ::zefirdb_ext::ResultCode::OK
             }
         };
 

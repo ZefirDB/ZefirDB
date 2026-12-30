@@ -10,7 +10,7 @@ rustflags = [
 ]
 
 
-# without these rustflags, cargo test failing because we are using shared napi library (turso_node)
+# without these rustflags, cargo test failing because we are using shared napi library (zefirdb_node)
 # (these settings copied from napi-rs itself, see https://github.com/napi-rs/napi-rs/issues/2130#issuecomment-2239407809)
 
 [target.'cfg(target_vendor = "apple")']

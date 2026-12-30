@@ -74,7 +74,7 @@ def cmd_bugs(db: Database):
             current_category = bug["bug_category"]
             print(f"\n{current_category}:")
 
-        print(f"  Crash #{bug['crash_id']}: {bug['turso_classification']} "
+        print(f"  Crash #{bug['crash_id']}: {bug['zefirdb_classification']} "
               f"(instances: {bug['instance_count']}, size: {bug['sql_length']} bytes)")
 
     print()
@@ -99,11 +99,11 @@ def cmd_show(db: Database, crash_id: int):
     print(f"  First seen:          {crash['first_seen']}")
     print(f"  Last seen:           {crash['last_seen']}")
 
-    print("\nTursodb Test:")
-    print(f"  Classification:      {crash['turso_classification']}")
-    if crash["turso_stderr"]:
-        stderr_preview = crash["turso_stderr"][:200]
-        if len(crash["turso_stderr"]) > 200:
+    print("\nZefirDb Test:")
+    print(f"  Classification:      {crash['zefirdb_classification']}")
+    if crash["zefirdb_stderr"]:
+        stderr_preview = crash["zefirdb_stderr"][:200]
+        if len(crash["zefirdb_stderr"]) > 200:
             stderr_preview += "..."
         print(f"  Stderr:              {stderr_preview}")
 
@@ -152,7 +152,7 @@ def cmd_export(db: Database, crash_id: int, output_file: str):
     output_path.write_text(crash["sql_content"])
 
     print(f"Exported crash #{crash_id} to {output_path}")
-    print(f"  Classification: {crash['turso_classification']}")
+    print(f"  Classification: {crash['zefirdb_classification']}")
     print(f"  Is bug:         {bool(crash['is_bug'])}")
     print(f"  Size:           {len(crash['sql_content'])} bytes")
 

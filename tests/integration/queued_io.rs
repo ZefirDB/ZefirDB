@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use turso_core::{
+use zefirdb_core::{
     io::{FileId, FileSyncType},
     Buffer, Clock, Completion, CompletionError, File, OpenFlags, IO,
 };
@@ -64,7 +64,7 @@ impl QueuedIoRecord {
 struct QueuedIoOp {
     event: QueuedIoEvent,
     completion: Completion,
-    action: Box<dyn FnOnce() -> turso_core::Result<()> + Send>,
+    action: Box<dyn FnOnce() -> zefirdb_core::Result<()> + Send>,
     /// The request was armed to fail when submitted (`fault_after`,
     /// `fail_next_request`).
     armed_fault: bool,
@@ -111,7 +111,7 @@ pub(crate) struct QueuedIo {
 
 impl QueuedIo {
     pub(crate) fn new() -> Self {
-        Self::new_with_io(Arc::new(turso_core::MemoryIO::new()))
+        Self::new_with_io(Arc::new(zefirdb_core::MemoryIO::new()))
     }
 
     pub(crate) fn new_with_io(inner: Arc<dyn IO>) -> Self {
@@ -127,7 +127,7 @@ impl QueuedIo {
         *self.state.wal_read_limit.lock().unwrap() = Some(bytes);
     }
 
-    pub(crate) fn step_one(&self) -> turso_core::Result<Option<QueuedIoEvent>> {
+    pub(crate) fn step_one(&self) -> zefirdb_core::Result<Option<QueuedIoEvent>> {
         self.step_at(0, false)
     }
 
@@ -149,7 +149,7 @@ impl QueuedIo {
         &self,
         index: usize,
         fail: bool,
-    ) -> turso_core::Result<Option<QueuedIoEvent>> {
+    ) -> zefirdb_core::Result<Option<QueuedIoEvent>> {
         self.dispatch(index, fail)
     }
 
@@ -159,7 +159,7 @@ impl QueuedIo {
         &self,
         id: &QueuedIoRequestId,
         fail: bool,
-    ) -> turso_core::Result<Option<QueuedIoEvent>> {
+    ) -> zefirdb_core::Result<Option<QueuedIoEvent>> {
         let index = self
             .state
             .pending
@@ -174,7 +174,7 @@ impl QueuedIo {
     }
 
     /// Runs every queued request, including ones submitted while draining.
-    pub(crate) fn drain_all(&self) -> turso_core::Result<usize> {
+    pub(crate) fn drain_all(&self) -> zefirdb_core::Result<usize> {
         let mut count = 0;
         loop {
             if self.dispatch(0, false)?.is_some() {
@@ -201,7 +201,7 @@ impl QueuedIo {
 
     /// Gives the wrapped backend one chance to deliver completions without
     /// dispatching another queued request.
-    pub(crate) fn step_underlying(&self) -> turso_core::Result<()> {
+    pub(crate) fn step_underlying(&self) -> zefirdb_core::Result<()> {
         self.inner.step()?;
         let mut pending = self.state.underlying_pending.lock().unwrap();
         pending.retain(|completion| !completion.finished());
@@ -214,7 +214,7 @@ impl QueuedIo {
         std::mem::replace(&mut *self.state.owner.lock().unwrap(), owner.into())
     }
 
-    fn dispatch(&self, index: usize, fail: bool) -> turso_core::Result<Option<QueuedIoEvent>> {
+    fn dispatch(&self, index: usize, fail: bool) -> zefirdb_core::Result<Option<QueuedIoEvent>> {
         let Some(op) = self.state.pending.lock().unwrap().remove(index) else {
             return Ok(None);
         };
@@ -280,7 +280,7 @@ impl QueuedIo {
     }
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl Clock for QueuedIo {}
 
 impl IO for QueuedIo {
@@ -289,7 +289,7 @@ impl IO for QueuedIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         let inner = self.inner.open_file(path, flags, direct)?;
         Ok(Arc::new(QueuedFile {
             path: path.to_string(),
@@ -298,18 +298,18 @@ impl IO for QueuedIo {
         }))
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         if self.dispatch(0, false)?.is_none() && self.has_underlying_completions() {
             self.step_underlying()?;
         }
         Ok(())
     }
 
-    fn drain_completions(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn drain_completions(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         while completions.iter().any(|c| !c.finished()) {
             if self.dispatch(0, false)?.is_none() {
                 if self.has_underlying_completions() {
@@ -325,14 +325,14 @@ impl IO for QueuedIo {
     /// Aborts the completions but leaves their queued actions in place: a
     /// cancelled request that has not run yet still performs its read or write
     /// when it is dispatched.
-    fn cancel(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         for completion in completions {
             completion.abort();
         }
         Ok(())
     }
 
-    fn file_id(&self, path: &str) -> turso_core::Result<FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<FileId> {
         self.inner.file_id(path)
     }
 
@@ -358,8 +358,8 @@ impl QueuedFile {
         offset: u64,
         len: usize,
         completion: Completion,
-        action: impl FnOnce() -> turso_core::Result<()> + Send + 'static,
-    ) -> turso_core::Result<Completion> {
+        action: impl FnOnce() -> zefirdb_core::Result<()> + Send + 'static,
+    ) -> zefirdb_core::Result<Completion> {
         let owner = self.state.owner.lock().unwrap().clone();
         let ordinal = {
             let mut ordinals = self.state.ordinals.lock().unwrap();
@@ -398,7 +398,7 @@ impl QueuedFile {
         };
 
         let queued_completion = completion.clone();
-        let queued_action: Box<dyn FnOnce() -> turso_core::Result<()> + Send> = if fault_this_op {
+        let queued_action: Box<dyn FnOnce() -> zefirdb_core::Result<()> + Send> = if fault_this_op {
             Box::new(move || {
                 queued_completion.error(CompletionError::IOError(ErrorKind::Other, "queued_io"));
                 Ok(())
@@ -418,15 +418,15 @@ impl QueuedFile {
 }
 
 impl File for QueuedFile {
-    fn lock_file(&self, exclusive: bool) -> turso_core::Result<()> {
+    fn lock_file(&self, exclusive: bool) -> zefirdb_core::Result<()> {
         self.inner.lock_file(exclusive)
     }
 
-    fn unlock_file(&self) -> turso_core::Result<()> {
+    fn unlock_file(&self) -> zefirdb_core::Result<()> {
         self.inner.unlock_file()
     }
 
-    fn pread(&self, pos: u64, completion: Completion) -> turso_core::Result<Completion> {
+    fn pread(&self, pos: u64, completion: Completion) -> zefirdb_core::Result<Completion> {
         let inner = self.inner.clone();
         let c = completion.clone();
         let limit = if self.path.ends_with("-wal") {
@@ -463,7 +463,7 @@ impl File for QueuedFile {
         pos: u64,
         buffer: Arc<Buffer>,
         completion: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         let inner = self.inner.clone();
         let c = completion.clone();
         let len = buffer.len();
@@ -477,7 +477,7 @@ impl File for QueuedFile {
         &self,
         completion: Completion,
         sync_type: FileSyncType,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         let inner = self.inner.clone();
         let c = completion.clone();
         self.enqueue(QueuedIoOpKind::Sync, 0, 0, completion, move || {
@@ -491,7 +491,7 @@ impl File for QueuedFile {
         pos: u64,
         buffers: Vec<Arc<Buffer>>,
         completion: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         let inner = self.inner.clone();
         let c = completion.clone();
         let len = buffers.iter().map(|buffer| buffer.len()).sum();
@@ -501,11 +501,11 @@ impl File for QueuedFile {
         })
     }
 
-    fn size(&self) -> turso_core::Result<u64> {
+    fn size(&self) -> zefirdb_core::Result<u64> {
         self.inner.size()
     }
 
-    fn truncate(&self, len: u64, completion: Completion) -> turso_core::Result<Completion> {
+    fn truncate(&self, len: u64, completion: Completion) -> zefirdb_core::Result<Completion> {
         let inner = self.inner.clone();
         let c = completion.clone();
         self.enqueue(QueuedIoOpKind::Truncate, len, 0, completion, move || {
@@ -573,7 +573,7 @@ mod tests {
     #[cfg(feature = "io_memory_yield")]
     #[test]
     fn queued_io_schedules_dispatch_and_underlying_completion_separately() {
-        let io = QueuedIo::new_with_io(Arc::new(turso_core::MemoryYieldIO::new()));
+        let io = QueuedIo::new_with_io(Arc::new(zefirdb_core::MemoryYieldIO::new()));
         let file = io
             .open_file("two-stage-completion", OpenFlags::Create, false)
             .unwrap();
@@ -607,7 +607,7 @@ mod tests {
         let completion = file
             .sync(
                 Completion::new_sync(|_| {}),
-                turso_core::io::FileSyncType::Fsync,
+                zefirdb_core::io::FileSyncType::Fsync,
             )
             .unwrap();
         io.drain_all().unwrap();

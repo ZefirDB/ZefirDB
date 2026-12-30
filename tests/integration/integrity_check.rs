@@ -17,7 +17,7 @@ use std::fs::OpenOptions;
 #[cfg(not(feature = "checksum"))]
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
-use turso_core::{Numeric, Value};
+use zefirdb_core::{Numeric, Value};
 
 // SQLite treats every NaN encoding in a REAL field as NULL, including index keys.
 #[test]
@@ -61,7 +61,7 @@ fn check_indexed_real_nan(mvcc: bool) {
                 }
                 std::fs::write(&path, bytes).unwrap();
                 let mut db = TempDatabase::new_with_existent(&path);
-                let mut conn = db.connect_limbo();
+                let mut conn = db.connect_zefirdb();
                 if mvcc {
                     conn.execute("PRAGMA journal_mode = mvcc").unwrap();
                 }
@@ -72,7 +72,7 @@ fn check_indexed_real_nan(mvcc: bool) {
                     "INDEXED BY t_ba",
                     "INDEXED BY t_ca",
                 ] {
-                    let rows = crate::common::limbo_exec_rows(
+                    let rows = crate::common::zefirdb_exec_rows(
                         &conn,
                         &format!("SELECT b FROM t {access} WHERE a IS NULL AND b = 1"),
                     );
@@ -85,13 +85,13 @@ fn check_indexed_real_nan(mvcc: bool) {
                     drop(conn);
                     drop(db);
                     db = TempDatabase::new_with_existent(&path);
-                    conn = db.connect_limbo();
+                    conn = db.connect_zefirdb();
                     assert_indexed_nan_row(&conn, 2);
                     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
                     drop(conn);
                     drop(db);
                     db = TempDatabase::new_with_existent(&path);
-                    conn = db.connect_limbo();
+                    conn = db.connect_zefirdb();
                     assert_indexed_nan_row(&conn, 2);
                 }
                 conn.execute(if update {
@@ -102,7 +102,7 @@ fn check_indexed_real_nan(mvcc: bool) {
                 .unwrap();
                 assert_eq!(run_integrity_check(&conn), "ok");
                 assert_eq!(
-                    crate::common::limbo_exec_rows(&conn, "SELECT count(*) FROM t"),
+                    crate::common::zefirdb_exec_rows(&conn, "SELECT count(*) FROM t"),
                     vec![vec![rusqlite::types::Value::Integer(0)]]
                 );
             }
@@ -111,7 +111,7 @@ fn check_indexed_real_nan(mvcc: bool) {
 }
 
 #[cfg(not(feature = "checksum"))]
-fn assert_indexed_nan_row(conn: &Arc<turso_core::Connection>, b: i64) {
+fn assert_indexed_nan_row(conn: &Arc<zefirdb_core::Connection>, b: i64) {
     assert_eq!(run_integrity_check(conn), "ok");
     for access in [
         "NOT INDEXED",
@@ -120,7 +120,7 @@ fn assert_indexed_nan_row(conn: &Arc<turso_core::Connection>, b: i64) {
         "INDEXED BY t_ca",
     ] {
         assert_eq!(
-            crate::common::limbo_exec_rows(
+            crate::common::zefirdb_exec_rows(
                 conn,
                 &format!("SELECT b FROM t {access} WHERE a IS NULL AND b = {b}")
             ),
@@ -203,7 +203,7 @@ fn check_strict_nan(mvcc: bool) {
             drop(sqlite_conn);
 
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             if mvcc {
                 conn.execute("PRAGMA journal_mode = mvcc").unwrap();
             }
@@ -252,7 +252,7 @@ fn test_integrity_check_strict_generated_types() {
 #[test]
 fn test_integrity_check_healthy_strict_table() {
     let db = TempDatabase::new_empty();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, a ANY, b INT AS(a) NOT NULL, c REAL, d TEXT, e BLOB) STRICT").unwrap();
     conn.execute(
         "INSERT INTO t(a,c,d,e) VALUES ('123', 42, 'text', x'0102'), (456, 1.5, NULL, NULL)",
@@ -292,17 +292,17 @@ fn test_delete_reports_missing_partial_index_entry() {
     drop(sqlite_conn);
 
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let result = conn.execute("DELETE FROM t WHERE id = 1");
     assert!(
-        matches!(result, Err(turso_core::LimboError::Corrupt(_))),
+        matches!(result, Err(zefirdb_core::ZefirError::Corrupt(_))),
         "{result:?}"
     );
 }
 
 fn check_strict_column(schema: &str, ty: &str, value: &str, generated: bool, expected: &str) {
     let db = TempDatabase::new_empty();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(schema).unwrap();
     let insert = if generated {
         format!("INSERT INTO t(a) VALUES ({value})")
@@ -314,7 +314,7 @@ fn check_strict_column(schema: &str, ty: &str, value: &str, generated: bool, exp
     let update_schema = format!(
         "UPDATE sqlite_schema SET sql = 'CREATE TABLE t(a ANY, b {ty}{generated_sql}) STRICT' WHERE name = 't'"
     );
-    // Turso has no writable_schema pragma. Use the same schema-write bypass as
+    // ZefirDB has no writable_schema pragma. Use the same schema-write bypass as
     // VACUUM during prepare, then execute normally so the write is committed.
     conn.start_nested();
     let stmt = conn.prepare(&update_schema);
@@ -326,7 +326,7 @@ fn check_strict_column(schema: &str, ty: &str, value: &str, generated: bool, exp
     drop(db);
 
     let reopened = TempDatabase::new_with_existent(&path);
-    let conn = reopened.connect_limbo();
+    let conn = reopened.connect_zefirdb();
     assert_eq!(run_integrity_check(&conn), expected, "{ty}, {value}");
     assert_eq!(run_quick_check(&conn), expected, "{ty}, {value}");
 
@@ -358,7 +358,7 @@ fn check_strict_column(schema: &str, ty: &str, value: &str, generated: bool, exp
 const PAGE_SIZE: usize = 4096;
 
 /// Helper to run integrity_check and return the result string
-fn run_integrity_check(conn: &Arc<turso_core::Connection>) -> String {
+fn run_integrity_check(conn: &Arc<zefirdb_core::Connection>) -> String {
     let rows = conn
         .pragma_query("integrity_check")
         .expect("integrity_check should succeed");
@@ -378,7 +378,7 @@ fn run_integrity_check(conn: &Arc<turso_core::Connection>) -> String {
 }
 
 /// Helper to run quick_check and return the result string
-fn run_quick_check(conn: &Arc<turso_core::Connection>) -> String {
+fn run_quick_check(conn: &Arc<zefirdb_core::Connection>) -> String {
     let rows = conn
         .pragma_query("quick_check")
         .expect("quick_check should succeed");
@@ -398,7 +398,7 @@ fn run_quick_check(conn: &Arc<turso_core::Connection>) -> String {
 }
 
 /// Helper to checkpoint the database (flush WAL to main db file)
-fn checkpoint_database(conn: &Arc<turso_core::Connection>) {
+fn checkpoint_database(conn: &Arc<zefirdb_core::Connection>) {
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
 }
 
@@ -406,7 +406,7 @@ fn checkpoint_database(conn: &Arc<turso_core::Connection>) {
 /// Returns Ok(result_string) or Err(panic_message)
 #[cfg(not(feature = "checksum"))]
 fn run_integrity_check_catching_panic(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
 ) -> Result<String, String> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_integrity_check_or_error(conn)
@@ -428,7 +428,7 @@ fn run_integrity_check_catching_panic(
 
 /// Helper that returns Ok(result_string) or Err(error_string) instead of panicking
 #[cfg(not(feature = "checksum"))]
-fn run_integrity_check_or_error(conn: &Arc<turso_core::Connection>) -> Result<String, String> {
+fn run_integrity_check_or_error(conn: &Arc<zefirdb_core::Connection>) -> Result<String, String> {
     match conn.pragma_query("integrity_check") {
         Ok(rows) => {
             let msg = rows
@@ -469,9 +469,9 @@ fn write_u16_be(buf: &mut [u8], offset: usize, value: u16) {
 // =============================================================================
 
 /// Test that integrity_check returns "ok" for a valid database
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_valid_database(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, name TEXT, value INTEGER);")
         .unwrap();
@@ -490,9 +490,9 @@ fn test_integrity_check_valid_database(db: TempDatabase) {
 }
 
 /// Test that quick_check returns "ok" for a valid database
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_quick_check_valid_database(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, name TEXT);")
         .unwrap();
@@ -506,9 +506,9 @@ fn test_quick_check_valid_database(db: TempDatabase) {
 }
 
 /// Test that database with multiple indexes validates correctly
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_multiple_indexes(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(a INTEGER PRIMARY KEY, b TEXT, c REAL, d BLOB);")
         .unwrap();
@@ -533,9 +533,9 @@ fn test_integrity_check_multiple_indexes(db: TempDatabase) {
 }
 
 /// Test that integrity_check with max_errors parameter works
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_max_errors(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY);")
         .unwrap();
@@ -573,10 +573,10 @@ fn test_integrity_check_max_errors(db: TempDatabase) {
 
 /// Regression test for issue #5124:
 /// PRAGMA freelist_count must not mark page 1 dirty outside a write transaction.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_freelist_count_does_not_dirty_read_txn(db: TempDatabase) {
     {
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, data TEXT);")
             .unwrap();
         for i in 0..200 {
@@ -592,7 +592,7 @@ fn test_freelist_count_does_not_dirty_read_txn(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let rows = conn.pragma_query("freelist_count").unwrap();
     let count = match rows.as_slice() {
@@ -615,9 +615,9 @@ fn test_freelist_count_does_not_dirty_read_txn(db: TempDatabase) {
 /// Test detection of CellOutOfRange error
 /// Corrupts a cell pointer to point before the content area
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_cell_out_of_range(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with enough data to have content in page 2
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
@@ -684,7 +684,7 @@ fn test_integrity_check_cell_out_of_range(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -698,9 +698,9 @@ fn test_integrity_check_cell_out_of_range(db: TempDatabase) {
 /// Test detection of FreelistCountMismatch error
 /// Creates a database with freelist pages, then corrupts the count
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_freelist_count_mismatch(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a table with data
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
@@ -754,7 +754,7 @@ fn test_integrity_check_freelist_count_mismatch(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -769,9 +769,9 @@ fn test_integrity_check_freelist_count_mismatch(db: TempDatabase) {
 /// Test detection of IndexEntryCountMismatch error
 /// Creates a table with an index, then truncates the index page to have fewer cells
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_index_entry_count_mismatch(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a table with an index
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, name TEXT);")
@@ -827,7 +827,7 @@ fn test_integrity_check_index_entry_count_mismatch(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -841,9 +841,9 @@ fn test_integrity_check_index_entry_count_mismatch(db: TempDatabase) {
 /// Test detection of NotNullViolation error
 /// Creates a NOT NULL column, then corrupts a record's serial type to NULL
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_not_null_violation(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with NOT NULL constraint
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, value INTEGER NOT NULL);")
@@ -925,7 +925,7 @@ fn test_integrity_check_not_null_violation(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -940,9 +940,9 @@ fn test_integrity_check_not_null_violation(db: TempDatabase) {
 /// Creates a B-tree with multiple pages, then corrupts a child pointer to reference
 /// an already-referenced page
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_page_referenced_multiple_times(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create enough data to have multiple pages in the B-tree
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
@@ -1020,7 +1020,7 @@ fn test_integrity_check_page_referenced_multiple_times(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1034,9 +1034,9 @@ fn test_integrity_check_page_referenced_multiple_times(db: TempDatabase) {
 /// Test detection of CellOverlap error
 /// Corrupts cell pointers to make two cells overlap
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_cell_overlap(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1087,7 +1087,7 @@ fn test_integrity_check_cell_overlap(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1101,9 +1101,9 @@ fn test_integrity_check_cell_overlap(db: TempDatabase) {
 /// Test detection of UnexpectedFragmentation error
 /// Corrupts the fragmented bytes count in the page header to not match actual fragmentation
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_unexpected_fragmentation(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1145,7 +1145,7 @@ fn test_integrity_check_unexpected_fragmentation(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1159,9 +1159,9 @@ fn test_integrity_check_unexpected_fragmentation(db: TempDatabase) {
 /// Test detection of PageNeverUsed error
 /// Corrupts the database size in header to claim more pages exist than are referenced
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_page_never_used(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY);")
         .unwrap();
@@ -1190,7 +1190,7 @@ fn test_integrity_check_page_never_used(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1204,9 +1204,9 @@ fn test_integrity_check_page_never_used(db: TempDatabase) {
 /// Test detection of UniqueViolation error
 /// Creates a UNIQUE index, then corrupts it to have duplicate key entries
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_unique_violation(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with UNIQUE constraint on name column
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, name TEXT UNIQUE);")
@@ -1276,7 +1276,7 @@ fn test_integrity_check_unique_violation(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1290,9 +1290,9 @@ fn test_integrity_check_unique_violation(db: TempDatabase) {
 /// Test detection of CellOverflowsPage error
 /// Corrupts a cell to extend beyond the page boundary
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_cell_overflows_page(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1346,7 +1346,7 @@ fn test_integrity_check_cell_overflows_page(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1360,9 +1360,9 @@ fn test_integrity_check_cell_overflows_page(db: TempDatabase) {
 /// Test that corrupt cell pointers pointing beyond the page do not cause a panic.
 /// Instead, the error should be returned gracefully as a Corrupt error.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_corrupt_cell_pointer_beyond_page(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1405,7 +1405,7 @@ fn test_corrupt_cell_pointer_beyond_page(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1414,9 +1414,9 @@ fn test_corrupt_cell_pointer_beyond_page(db: TempDatabase) {
 
 /// Test that corrupt cell pointers on interior pages do not cause a panic.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_corrupt_cell_pointer_interior_page(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Insert enough data to create interior pages in the B-tree
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
@@ -1478,7 +1478,7 @@ fn test_corrupt_cell_pointer_interior_page(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1487,9 +1487,9 @@ fn test_corrupt_cell_pointer_interior_page(db: TempDatabase) {
 
 /// Test that a SELECT on a table with a corrupt cell pointer does not panic.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_select_with_corrupt_cell_pointer_no_panic(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, val TEXT);")
         .unwrap();
@@ -1522,7 +1522,7 @@ fn test_select_with_corrupt_cell_pointer_no_panic(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // A SELECT should return an error, not panic
     assert_that!(conn.execute("SELECT * FROM t1;")).is_err();
@@ -1535,9 +1535,9 @@ fn test_select_with_corrupt_cell_pointer_no_panic(db: TempDatabase) {
 /// Test detection of CellRowidOutOfRange error
 /// Corrupts a cell's rowid to violate the monotonically increasing rowid invariant
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_cell_rowid_out_of_range(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a table with small payloads so payload_size fits in 1 byte
     // This makes the cell format predictable: payload_size (1 byte), rowid (1 byte for small rowids)
@@ -1595,7 +1595,7 @@ fn test_integrity_check_cell_rowid_out_of_range(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1613,9 +1613,9 @@ fn test_integrity_check_cell_rowid_out_of_range(db: TempDatabase) {
 /// FIXME: The pager may panic on this corruption instead of returning an error.
 /// We should handle invalid freeblock pointers gracefully.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_freeblock_out_of_range(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1666,7 +1666,7 @@ fn test_integrity_check_freeblock_out_of_range(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1674,9 +1674,9 @@ fn test_integrity_check_freeblock_out_of_range(db: TempDatabase) {
 }
 
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_freeblock_loop(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, data TEXT);")
         .unwrap();
@@ -1714,7 +1714,7 @@ fn test_integrity_check_freeblock_loop(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     assert_that!(run_integrity_check_catching_panic(&conn))
         .ok()
@@ -1729,9 +1729,9 @@ fn test_integrity_check_freeblock_loop(db: TempDatabase) {
 /// Creates a table with index, then corrupts the index to remove an entry
 /// while keeping the table row.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_row_missing_from_index(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with an index
     conn.execute("CREATE TABLE t1(id INTEGER PRIMARY KEY, name TEXT);")
@@ -1782,7 +1782,7 @@ fn test_integrity_check_row_missing_from_index(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Should detect both: wrong count AND row missing from index
     assert_that!(run_integrity_check_catching_panic(&conn))
@@ -1802,9 +1802,9 @@ fn test_integrity_check_row_missing_from_index(db: TempDatabase) {
 /// 2. When CREATE INDEX builds the index, it uses the DEFAULT value for these rows
 /// 3. But integrity_check was using NULL when reading these rows to verify the index
 /// 4. This caused a seek mismatch: index has (DEFAULT, rowid), but check looked for (NULL, rowid)
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_index_on_column_with_default(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table and insert rows BEFORE adding the column with DEFAULT
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT);")
@@ -1834,9 +1834,9 @@ fn test_integrity_check_index_on_column_with_default(db: TempDatabase) {
 
 /// More complex test: multiple tables, multiple columns with different DEFAULT types,
 /// composite indexes, and a mix of rows inserted before and after ALTER TABLE.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_integrity_check_multiple_tables_with_defaults(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Table 1: Will have INTEGER and TEXT defaults
     conn.execute("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT);")
@@ -1893,7 +1893,7 @@ fn test_integrity_check_multiple_tables_with_defaults(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_reserved_bytes_set_before_page_allocation(db: TempDatabase) {
     /// bug: previously, `set_reserved_bytes()` only updated the pager's cache, but
     /// `allocate_page1()` read from IOContext which returned 0, causing pages to be
@@ -1905,7 +1905,7 @@ fn test_reserved_bytes_set_before_page_allocation(db: TempDatabase) {
     // offset of reserved_space field in SQLite database header
     const RESERVED_SPACE_OFFSET: u64 = 20;
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // set reserved_bytes BEFORE any page allocation
     // This is what the sync engine does for encrypted remotes
@@ -1949,7 +1949,7 @@ fn test_reserved_bytes_set_before_page_allocation(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_reserved_bytes_default(db: TempDatabase) {
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom};
@@ -1962,7 +1962,7 @@ fn test_reserved_bytes_default(db: TempDatabase) {
     #[cfg(not(feature = "checksum"))]
     const EXPECTED_RESERVED_BYTES: u8 = 0;
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("BEGIN IMMEDIATE").unwrap();
     conn.execute("COMMIT").unwrap();
     conn.execute("CREATE TABLE test_table (id INTEGER PRIMARY KEY, data TEXT)")
@@ -2021,9 +2021,9 @@ fn test_reserved_bytes_default(db: TempDatabase) {
 /// 3. Creating another table (should reuse the freelist trunk)
 ///
 /// The freelist_count should be 0 (trunk was properly reused), not 1.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_freelist_trunk_page_reuse(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a table with some data to occupy a data page (page 2)
     conn.execute("CREATE TABLE t1(x INTEGER PRIMARY KEY, y TEXT);")
@@ -2044,11 +2044,11 @@ fn test_freelist_trunk_page_reuse(db: TempDatabase) {
     checkpoint_database(&conn);
 
     // After dropping, freelist should have exactly 1 page (the trunk)
-    let freelist_after_drop: Vec<Vec<turso_core::Value>> = conn
+    let freelist_after_drop: Vec<Vec<zefirdb_core::Value>> = conn
         .pragma_query("freelist_count")
         .expect("freelist_count should work");
     let freelist_count_after_drop = match &freelist_after_drop[0][0] {
-        turso_core::Value::Numeric(turso_core::Numeric::Integer(n)) => *n,
+        zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(n)) => *n,
         _ => panic!("Expected integer from freelist_count"),
     };
     assert_eq!(
@@ -2073,11 +2073,11 @@ fn test_freelist_trunk_page_reuse(db: TempDatabase) {
     // After creating t2, the freelist trunk should have been reused.
     // With the fix: freelist_count = 0 (trunk reused).
     // With the bug: freelist_count = 1 (trunk never reused).
-    let freelist_after_create: Vec<Vec<turso_core::Value>> = conn
+    let freelist_after_create: Vec<Vec<zefirdb_core::Value>> = conn
         .pragma_query("freelist_count")
         .expect("freelist_count should work");
     let freelist_count_after_create = match &freelist_after_create[0][0] {
-        turso_core::Value::Numeric(turso_core::Numeric::Integer(n)) => *n,
+        zefirdb_core::Value::Numeric(zefirdb_core::Numeric::Integer(n)) => *n,
         _ => panic!("Expected integer from freelist_count"),
     };
 
@@ -2099,9 +2099,9 @@ fn test_freelist_trunk_page_reuse(db: TempDatabase) {
 /// still claims a size that needs a later overflow page, then read that far in
 /// through sqlite3_blob_read's engine path.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_blob_read_corrupt_overflow_chain_no_panic(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, data BLOB);")
         .unwrap();
     // ~12000 bytes needs two overflow pages, so the first overflow page has a
@@ -2136,7 +2136,7 @@ fn test_blob_read_corrupt_overflow_chain_no_panic(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let mut blob = conn.blob_open("t", "data", 1, false).unwrap();
     let mut buf = [0u8; 64];
     // Offset 9000 lives on the (now missing) second overflow page.
@@ -2148,9 +2148,9 @@ fn test_blob_read_corrupt_overflow_chain_no_panic(db: TempDatabase) {
 /// column is read on its own. Here `a` claims 8185 bytes instead of 100, which
 /// pushes the end of `big` past the end of the record.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_overflow_column_after_corrupt_header_entry_errors(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a TEXT, big BLOB, c INTEGER);")
         .unwrap();
     conn.execute("INSERT INTO t VALUES (printf('%0100d', 0), zeroblob(12000), 7);")
@@ -2184,7 +2184,7 @@ fn test_overflow_column_after_corrupt_header_entry_errors(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let read_column_after_corruption = conn
         .prepare("SELECT c FROM t")
         .and_then(|mut stmt| stmt.run_ignore_rows());
@@ -2194,9 +2194,9 @@ fn test_overflow_column_after_corrupt_header_entry_errors(db: TempDatabase) {
 /// An index entry has no rowid if its header is larger than the entry, or if its
 /// last value is not an integer. The read of its rowid must fail, as in SQLite.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_rowid_of_corrupt_index_entry_errors(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(a TEXT);").unwrap();
     conn.execute("CREATE INDEX i ON t(a);").unwrap();
     conn.execute("INSERT INTO t VALUES ('index key');").unwrap();
@@ -2221,7 +2221,7 @@ fn test_rowid_of_corrupt_index_entry_errors(db: TempDatabase) {
         std::fs::write(&db.path, corrupt_file).unwrap();
 
         let db = TempDatabase::new_with_existent(&db.path);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         let read_rowid = conn
             .prepare("SELECT rowid FROM t INDEXED BY i")
             .and_then(|mut stmt| stmt.run_ignore_rows());
@@ -2235,9 +2235,9 @@ fn test_rowid_of_corrupt_index_entry_errors(db: TempDatabase) {
 /// a column stored on that first overflow page read back, and only reading
 /// the value that reaches past the cut fails.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_columns_before_cut_in_overflow_chain_are_readable(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(
         "CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b TEXT, mid BLOB, tail TEXT, data BLOB);",
     )
@@ -2272,7 +2272,7 @@ fn test_columns_before_cut_in_overflow_chain_are_readable(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let rows: Vec<(i64, String)> = conn.exec_rows("SELECT a, b FROM t");
     assert_eq!(rows, vec![(7, "small".to_string())]);
     let rows: Vec<(i64, i64, String)> = conn.exec_rows("SELECT id, a, tail FROM t");
@@ -2289,10 +2289,10 @@ fn test_columns_before_cut_in_overflow_chain_are_readable(db: TempDatabase) {
 /// header's overflow chain must surface as an error, never a panic — exercising the
 /// header-parse path inside `blob_ensure_column` rather than the value-read path.
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_blob_read_corrupt_spilled_header_overflow_no_panic(db: TempDatabase) {
     const PS: usize = 512;
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA page_size = 512;").unwrap();
     // Many columns so the record header alone spans several overflow pages (with
     // 512-byte pages the local payload holds only a few hundred bytes). Integer values
@@ -2346,7 +2346,7 @@ fn test_blob_read_corrupt_spilled_header_overflow_no_panic(db: TempDatabase) {
     }
 
     let db = TempDatabase::new_with_existent(&db.path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     // Reaching the last column (`data`) forces parsing the full, now-broken header.
     let read_result = conn.blob_open("t", "data", 1, false).and_then(|mut blob| {
         let mut buf = [0u8; 8];
@@ -2360,9 +2360,9 @@ fn test_blob_read_corrupt_spilled_header_overflow_no_panic(db: TempDatabase) {
 /// already part of a b-tree. The pager used to assert on the page's state;
 /// the statement must fail with a corruption error instead (corrupt9.test).
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_duplicate_freelist_leaf_returns_error(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(x);").unwrap();
     conn.execute(
         "WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<5000) \
@@ -2394,12 +2394,12 @@ fn test_duplicate_freelist_leaf_returns_error(db: TempDatabase) {
     write_page(&path, trunk_no, &trunk);
 
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         conn.execute("CREATE INDEX i2 ON t2(b, a);")
             .and_then(|_| conn.execute("REINDEX;"))
             .and_then(|_| {
-                run_integrity_check_or_error(&conn).map_err(turso_core::LimboError::Corrupt)
+                run_integrity_check_or_error(&conn).map_err(zefirdb_core::ZefirError::Corrupt)
             })
     }));
     match outcome {
@@ -2439,9 +2439,9 @@ fn write_page(path: &std::path::Path, page_no: u64, page: &[u8; PAGE_SIZE]) {
 /// any process using the C API on a merely corrupt file (corruptJ.test
 /// and corrupt4.test).
 #[cfg(not(feature = "checksum"))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_child_pointer_back_to_root_returns_error(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t1(a, b);").unwrap();
     conn.execute(
         "WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<100) \
@@ -2462,18 +2462,22 @@ fn test_child_pointer_back_to_root_returns_error(db: TempDatabase) {
     write_page(&path, 2, &page);
 
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     for sql in ["SELECT count(*) FROM t1;", "DROP TABLE t1;"] {
         assert_statement_fails_without_panic(&conn, sql, "a tree whose child points at its root");
     }
 }
 
 #[cfg(not(feature = "checksum"))]
-fn assert_statement_fails_without_panic(conn: &Arc<turso_core::Connection>, sql: &str, what: &str) {
+fn assert_statement_fails_without_panic(
+    conn: &Arc<zefirdb_core::Connection>,
+    sql: &str,
+    what: &str,
+) {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut stmt = conn.prepare(sql)?;
         stmt.run_with_row_callback(|_| Ok(()))?;
-        Ok::<(), turso_core::LimboError>(())
+        Ok::<(), zefirdb_core::ZefirError>(())
     }));
     match result {
         Ok(Ok(())) => panic!("{sql} succeeded on {what}"),

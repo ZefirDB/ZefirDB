@@ -1,4 +1,4 @@
-use turso::{transaction::Transaction, Builder, Connection, Error};
+use zefirdb::{transaction::Transaction, Builder, Connection, Error};
 
 #[derive(Debug)]
 struct User {
@@ -46,7 +46,7 @@ async fn main() -> Result<(), Error> {
     let db = Builder::new_local(":memory:")
         .build()
         .await
-        .expect("Turso Failed to Build memory db");
+        .expect("ZefirDB Failed to Build memory db");
 
     let mut conn = db.connect()?;
 

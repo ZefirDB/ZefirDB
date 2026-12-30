@@ -1,32 +1,32 @@
-use crate::common::limbo_exec_rows;
+use crate::common::zefirdb_exec_rows;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::database::DatabaseFile;
-use turso_core::storage::sqlite3_ondisk::DatabaseHeader;
-use turso_core::CompletionError;
-use turso_core::ConnectOpts;
-use turso_core::Connection;
-use turso_core::Database;
-use turso_core::DatabaseOpts;
-use turso_core::DatabaseStorage;
-use turso_core::EncryptionKey;
-use turso_core::EncryptionOpts;
-use turso_core::IOResult;
-use turso_core::LimboError;
-use turso_core::OpenDbAsyncState;
-use turso_core::OpenFlags;
-use turso_core::OpenOptions;
-use turso_core::PageCodec;
-use turso_core::PageCodecContext;
-use turso_core::PageCodecHeaderInfo;
-use turso_core::PageCodecId;
-use turso_core::PageLocation;
-use turso_core::PlatformIO;
-use turso_core::IO;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::database::DatabaseFile;
+use zefirdb_core::storage::sqlite3_ondisk::DatabaseHeader;
+use zefirdb_core::CompletionError;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::Connection;
+use zefirdb_core::Database;
+use zefirdb_core::DatabaseOpts;
+use zefirdb_core::DatabaseStorage;
+use zefirdb_core::EncryptionKey;
+use zefirdb_core::EncryptionOpts;
+use zefirdb_core::IOResult;
+use zefirdb_core::OpenDbAsyncState;
+use zefirdb_core::OpenFlags;
+use zefirdb_core::OpenOptions;
+use zefirdb_core::PageCodec;
+use zefirdb_core::PageCodecContext;
+use zefirdb_core::PageCodecHeaderInfo;
+use zefirdb_core::PageCodecId;
+use zefirdb_core::PageLocation;
+use zefirdb_core::PlatformIO;
+use zefirdb_core::ZefirError;
+use zefirdb_core::IO;
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Debug)]
 struct IdentityPageCodec;
@@ -45,7 +45,7 @@ impl PageCodec for IdentityPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         output.copy_from_slice(input);
         Ok(())
     }
@@ -55,7 +55,7 @@ impl PageCodec for IdentityPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         output.copy_from_slice(input);
         Ok(())
     }
@@ -75,7 +75,7 @@ impl PageCodec for InvalidHeaderPageCodec {
     fn bootstrap_page_info(
         &self,
         _raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         Ok(PageCodecHeaderInfo {
             page_size: self.page_size,
             reserved_space: self.reserved_space,
@@ -91,7 +91,7 @@ impl PageCodec for InvalidHeaderPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         output.copy_from_slice(input);
         Ok(())
     }
@@ -101,7 +101,7 @@ impl PageCodec for InvalidHeaderPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         output.copy_from_slice(input);
         Ok(())
     }
@@ -132,9 +132,9 @@ impl PageCodec for XorPageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         if raw_page1_prefix.len() < 21 {
-            return Err(LimboError::NotADB);
+            return Err(ZefirError::NotADB);
         }
 
         let decoded_magic = raw_page1_prefix[..16]
@@ -142,7 +142,7 @@ impl PageCodec for XorPageCodec {
             .map(|byte| byte ^ self.mask)
             .collect::<Vec<_>>();
         if decoded_magic.as_slice() != b"SQLite format 3\0" {
-            return Err(LimboError::NotADB);
+            return Err(ZefirError::NotADB);
         }
 
         let ps_raw = u16::from_be_bytes([
@@ -165,7 +165,7 @@ impl PageCodec for XorPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.transform(input, output);
         Ok(())
     }
@@ -175,7 +175,7 @@ impl PageCodec for XorPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.transform(input, output);
         Ok(())
     }
@@ -195,7 +195,7 @@ impl PageCodec for CountingPageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         self.inner.bootstrap_page_info(raw_page1_prefix)
     }
 
@@ -208,7 +208,7 @@ impl PageCodec for CountingPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.inner.encode_page(context, input, output)
     }
 
@@ -217,7 +217,7 @@ impl PageCodec for CountingPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         if context.page_no == DatabaseHeader::PAGE_ID as u32
             && context.location == PageLocation::Database
         {
@@ -242,7 +242,7 @@ impl PageCodec for FailOncePageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         self.inner.bootstrap_page_info(raw_page1_prefix)
     }
 
@@ -255,7 +255,7 @@ impl PageCodec for FailOncePageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.inner.encode_page(context, input, output)
     }
 
@@ -264,9 +264,9 @@ impl PageCodec for FailOncePageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         if context == self.fail_context && self.fail_decode.swap(false, Ordering::Relaxed) {
-            return Err(LimboError::InternalError(
+            return Err(ZefirError::InternalError(
                 "injected page decode failure".into(),
             ));
         }
@@ -307,9 +307,9 @@ impl PageCodec for LocationPageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         if raw_page1_prefix.len() < 21 {
-            return Err(LimboError::NotADB);
+            return Err(ZefirError::NotADB);
         }
         if !raw_page1_prefix[..16]
             .iter()
@@ -325,7 +325,7 @@ impl PageCodec for LocationPageCodec {
                     == *expected
             })
         {
-            return Err(LimboError::NotADB);
+            return Err(ZefirError::NotADB);
         }
 
         let page_size = u16::from_be_bytes([
@@ -354,7 +354,7 @@ impl PageCodec for LocationPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         Self::transform(input, output, context);
         Ok(())
     }
@@ -364,7 +364,7 @@ impl PageCodec for LocationPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         Self::transform(input, output, context);
         Ok(())
     }
@@ -392,7 +392,7 @@ impl PageCodec for FailOnceTransformPageCodec {
     fn bootstrap_page_info(
         &self,
         raw_page1_prefix: &[u8],
-    ) -> turso_core::Result<PageCodecHeaderInfo> {
+    ) -> zefirdb_core::Result<PageCodecHeaderInfo> {
         self.inner.bootstrap_page_info(raw_page1_prefix)
     }
 
@@ -405,13 +405,13 @@ impl PageCodec for FailOnceTransformPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         let failure = match context.location {
             PageLocation::Database => &self.failures.database_encode,
             PageLocation::Wal => &self.failures.wal_encode,
         };
         if failure.swap(false, Ordering::Relaxed) {
-            return Err(LimboError::InternalError(format!(
+            return Err(ZefirError::InternalError(format!(
                 "injected {:?} encode failure",
                 context.location
             )));
@@ -424,7 +424,7 @@ impl PageCodec for FailOnceTransformPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         let fail = match context.location {
             PageLocation::Database => self
                 .failures
@@ -442,7 +442,7 @@ impl PageCodec for FailOnceTransformPageCodec {
             if let (Some(input), Some(output)) = (input.first(), output.first_mut()) {
                 *output = *input;
             }
-            return Err(LimboError::InternalError(format!(
+            return Err(ZefirError::InternalError(format!(
                 "injected {:?} decode failure",
                 context.location
             )));
@@ -485,9 +485,9 @@ impl PageCodec for TaggedPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         if input.len() != output.len() || input.len() < Self::TAG_BYTES {
-            return Err(LimboError::InvalidArgument(
+            return Err(ZefirError::InvalidArgument(
                 "tagged codec requires equal page-sized buffers".into(),
             ));
         }
@@ -502,9 +502,9 @@ impl PageCodec for TaggedPageCodec {
         context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         if input.len() != output.len() || input.len() < Self::TAG_BYTES {
-            return Err(LimboError::InvalidArgument(
+            return Err(ZefirError::InvalidArgument(
                 "tagged codec requires equal page-sized buffers".into(),
             ));
         }
@@ -516,7 +516,7 @@ impl PageCodec for TaggedPageCodec {
         );
         let expected = Self::tag(context, &input[..data_len]);
         if stored != expected {
-            return Err(LimboError::Corrupt(format!(
+            return Err(ZefirError::Corrupt(format!(
                 "invalid page tag for page {} at {:?}",
                 context.page_no, context.location
             )));
@@ -558,7 +558,7 @@ impl PageCodec for XorDefaultBootstrapPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.transform(input, output);
         Ok(())
     }
@@ -568,7 +568,7 @@ impl PageCodec for XorDefaultBootstrapPageCodec {
         _context: PageCodecContext,
         input: &[u8],
         output: &mut [u8],
-    ) -> turso_core::Result<()> {
+    ) -> zefirdb_core::Result<()> {
         self.transform(input, output);
         Ok(())
     }
@@ -579,7 +579,7 @@ fn open_with_page_codec_result(
     io: Arc<dyn IO>,
     path: &str,
     codec: Arc<dyn PageCodec>,
-) -> turso_core::Result<Arc<Database>> {
+) -> zefirdb_core::Result<Arc<Database>> {
     open_with_page_codec_with_opts_result(io, path, codec, DatabaseOpts::new())
 }
 
@@ -589,7 +589,7 @@ fn open_with_page_codec_with_opts_result(
     path: &str,
     codec: Arc<dyn PageCodec>,
     opts: DatabaseOpts,
-) -> turso_core::Result<Arc<Database>> {
+) -> zefirdb_core::Result<Arc<Database>> {
     let file = io.open_file(path, OpenFlags::Create, true).unwrap();
     let db_file: Arc<dyn DatabaseStorage> = Arc::new(DatabaseFile::new(file));
     let mut state = OpenDbAsyncState::new();
@@ -624,7 +624,7 @@ fn count_test_rows(conn: &Arc<Connection>) -> i64 {
     count
 }
 
-fn try_count_test_rows(conn: &Arc<Connection>) -> turso_core::Result<i64> {
+fn try_count_test_rows(conn: &Arc<Connection>) -> zefirdb_core::Result<i64> {
     let mut stmt = conn.prepare("select count(*) from test")?;
     let mut count = 0;
     stmt.run_with_row_callback(|row| {
@@ -635,7 +635,7 @@ fn try_count_test_rows(conn: &Arc<Connection>) -> turso_core::Result<i64> {
 }
 
 #[cfg(feature = "fs")]
-fn passive_checkpoint_busy(conn: &Arc<Connection>) -> turso_core::Result<i64> {
+fn passive_checkpoint_busy(conn: &Arc<Connection>) -> zefirdb_core::Result<i64> {
     let mut stmt = conn.prepare("PRAGMA wal_checkpoint(PASSIVE)")?;
     let mut busy = None;
     stmt.run_with_row_callback(|row| {
@@ -643,7 +643,7 @@ fn passive_checkpoint_busy(conn: &Arc<Connection>) -> turso_core::Result<i64> {
         Ok(())
     })?;
     busy.ok_or_else(|| {
-        LimboError::InternalError("wal_checkpoint did not return a result row".to_owned())
+        ZefirError::InternalError("wal_checkpoint did not return a result row".to_owned())
     })
 }
 
@@ -776,7 +776,7 @@ fn external_page_codec_rejects_multiprocess_wal_before_opening_file() {
 
     assert!(matches!(
         err,
-        LimboError::InvalidArgument(ref message)
+        ZefirError::InvalidArgument(ref message)
             if message
                 == "external page codecs are not supported with experimental multiprocess WAL"
     ));
@@ -806,7 +806,7 @@ fn bypass_registry_page_codec_open_rejects_multiprocess_wal() {
 
     assert!(matches!(
         *err,
-        LimboError::InvalidArgument(ref message)
+        ZefirError::InvalidArgument(ref message)
             if message
                 == "external page codecs are not supported with experimental multiprocess WAL"
     ));
@@ -885,7 +885,7 @@ fn authenticated_wal_import_uses_the_target_page_codec() {
         .unwrap();
     importer.execute("CREATE TABLE old(value)").unwrap();
     importer
-        .checkpoint(turso_core::CheckpointMode::Truncate {
+        .checkpoint(zefirdb_core::CheckpointMode::Truncate {
             upper_bound_inclusive: None,
         })
         .unwrap();
@@ -915,7 +915,7 @@ fn authenticated_wal_import_uses_the_target_page_codec() {
         .unwrap();
     assert_eq!(
         rows,
-        vec![vec![turso_core::Value::Text(
+        vec![vec![zefirdb_core::Value::Text(
             "imported through codec".into()
         )]]
     );
@@ -932,7 +932,7 @@ fn authenticated_wal_import_uses_the_target_page_codec() {
         .unwrap();
     assert_eq!(
         rows,
-        vec![vec![turso_core::Value::Text(
+        vec![vec![zefirdb_core::Value::Text(
             "imported through codec".into()
         )]]
     );
@@ -970,7 +970,7 @@ fn page_codec_transaction_recovers_after_wal_encode_failure() {
     conn.execute("insert into test(value) values ('committed')")
         .unwrap();
     assert_eq!(count_test_rows(&conn), 1);
-    conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+    conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
     drop(conn);
     drop(db);
 
@@ -1018,7 +1018,7 @@ fn page_codec_pager_read_recovers_after_decode_failure() {
     let err = try_count_test_rows(&conn).unwrap_err();
     assert!(matches!(
         err,
-        LimboError::CompletionError(CompletionError::PageCodecError { page_idx: 2 })
+        ZefirError::CompletionError(CompletionError::PageCodecError { page_idx: 2 })
     ));
 
     assert_eq!(try_count_test_rows(&conn).unwrap(), 1);
@@ -1056,24 +1056,24 @@ fn page_codec_checkpoint_recovers_after_backfill_transform_failures() {
     conn.get_pager().clear_page_cache(false);
     failures.wal_decode.store(true, Ordering::Relaxed);
     let err = conn
-        .checkpoint(turso_core::CheckpointMode::Full)
+        .checkpoint(zefirdb_core::CheckpointMode::Full)
         .unwrap_err();
     assert!(matches!(
         err,
-        LimboError::CompletionError(CompletionError::PageCodecError { .. })
+        ZefirError::CompletionError(CompletionError::PageCodecError { .. })
     ));
     assert_eq!(count_test_rows(&conn), 1);
-    conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+    conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
 
     conn.execute("insert into test(value) values ('second')")
         .unwrap();
     failures.database_encode.store(true, Ordering::Relaxed);
     let err = conn
-        .checkpoint(turso_core::CheckpointMode::Full)
+        .checkpoint(zefirdb_core::CheckpointMode::Full)
         .unwrap_err();
     assert!(err.to_string().contains("injected Database encode failure"));
     assert_eq!(count_test_rows(&conn), 2);
-    conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+    conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
     drop(conn);
     drop(db);
 
@@ -1294,7 +1294,7 @@ fn page_codec_connection_rejects_builtin_encryption_settings() {
         .unwrap_err();
     assert!(matches!(
         err,
-        LimboError::InvalidArgument(message)
+        ZefirError::InvalidArgument(message)
             if message
                 == "encryption must be configured when opening the database"
     ));
@@ -1418,7 +1418,7 @@ fn page_codec_vacuum_into_refuses_built_in_encryption() {
     assert!(
         matches!(
             err,
-            LimboError::InvalidArgument(ref message)
+            ZefirError::InvalidArgument(ref message)
                 if message == "built-in encryption cannot be combined with an external page codec"
         ),
         "{err}"
@@ -1509,7 +1509,7 @@ fn page_codec_connections_preserve_old_reader_snapshot_during_checkpoint() {
         .unwrap();
     assert_eq!(count_test_rows(&new_reader), 2);
     let passive = writer
-        .checkpoint(turso_core::CheckpointMode::Passive {
+        .checkpoint(zefirdb_core::CheckpointMode::Passive {
             upper_bound_inclusive: None,
         })
         .unwrap();
@@ -1518,7 +1518,9 @@ fn page_codec_connections_preserve_old_reader_snapshot_during_checkpoint() {
     assert_eq!(count_test_rows(&new_reader), 2);
 
     old_reader.execute("COMMIT").unwrap();
-    writer.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+    writer
+        .checkpoint(zefirdb_core::CheckpointMode::Full)
+        .unwrap();
     drop(new_reader);
     drop(old_reader);
     drop(writer);
@@ -1615,7 +1617,7 @@ fn page_codec_reserved_tail_detects_persistent_page_corruption() {
         let err = try_count_test_rows(&conn).unwrap_err();
         assert!(matches!(
             err,
-            LimboError::CompletionError(CompletionError::PageCodecError { page_idx: 2 })
+            ZefirError::CompletionError(CompletionError::PageCodecError { page_idx: 2 })
         ));
     }
 
@@ -1792,11 +1794,11 @@ fn page_codec_checkpoint_decodes_database_page1_for_identity() {
          insert into test(value) values ('alpha');",
     )
     .unwrap();
-    conn.set_sync_mode(turso_core::SyncMode::Full);
+    conn.set_sync_mode(zefirdb_core::SyncMode::Full);
 
     database_page1_decodes.store(0, Ordering::Relaxed);
     let checkpoint = conn
-        .checkpoint(turso_core::CheckpointMode::Passive {
+        .checkpoint(zefirdb_core::CheckpointMode::Passive {
             upper_bound_inclusive: None,
         })
         .unwrap();
@@ -1835,21 +1837,21 @@ fn page_codec_checkpoint_recovers_after_page1_decode_failure() {
          insert into test(value) values ('alpha');",
     )
     .unwrap();
-    conn.set_sync_mode(turso_core::SyncMode::Full);
+    conn.set_sync_mode(zefirdb_core::SyncMode::Full);
 
     fail_database_page1_decode.store(true, Ordering::Relaxed);
     let err = conn
-        .checkpoint(turso_core::CheckpointMode::Passive {
+        .checkpoint(zefirdb_core::CheckpointMode::Passive {
             upper_bound_inclusive: None,
         })
         .unwrap_err();
     assert!(matches!(
         err,
-        LimboError::CompletionError(CompletionError::PageCodecError { page_idx: 1 })
+        ZefirError::CompletionError(CompletionError::PageCodecError { page_idx: 1 })
     ));
 
     let checkpoint = conn
-        .checkpoint(turso_core::CheckpointMode::Passive {
+        .checkpoint(zefirdb_core::CheckpointMode::Passive {
             upper_bound_inclusive: None,
         })
         .unwrap();
@@ -1907,7 +1909,7 @@ fn pragma_checkpoint_codec_error_releases_checkpoint_lock() {
     assert!(first.get_pager().wal().is_some());
     fail_wal_page2_decode.store(true, Ordering::Relaxed);
     let first_error = passive_checkpoint_busy(&first).unwrap_err();
-    assert!(matches!(first_error, LimboError::CheckpointFailed(_)));
+    assert!(matches!(first_error, ZefirError::CheckpointFailed(_)));
     assert!(!fail_wal_page2_decode.load(Ordering::Relaxed));
 
     let second = db
@@ -1947,9 +1949,9 @@ fn page_codec_round_trips_wal_and_checkpointed_database_with_bootstrap_header() 
         )
         .unwrap();
         assert_eq!(count_test_rows(&conn), 2);
-        conn.set_sync_mode(turso_core::SyncMode::Full);
+        conn.set_sync_mode(zefirdb_core::SyncMode::Full);
         let passive = conn
-            .checkpoint(turso_core::CheckpointMode::Passive {
+            .checkpoint(zefirdb_core::CheckpointMode::Passive {
                 upper_bound_inclusive: None,
             })
             .unwrap();
@@ -1959,7 +1961,7 @@ fn page_codec_round_trips_wal_and_checkpointed_database_with_bootstrap_header() 
         );
         conn.execute("insert into test(value) values ('charlie')")
             .unwrap();
-        let full = conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+        let full = conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
         assert!(
             full.wal_checkpoint_backfilled > 0,
             "FULL checkpoint must backfill codec-transformed pages"
@@ -2011,7 +2013,7 @@ fn page_codec_reopens_live_wal_then_checkpointed_database() {
             .connect(ConnectOpts::new(SessionRole::Superuser).with_page_codec(codec.clone()))
             .unwrap();
         assert_eq!(count_test_rows(&conn), 3);
-        let checkpoint = conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+        let checkpoint = conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
         assert!(
             checkpoint.wal_checkpoint_backfilled > 0,
             "the recovery checkpoint must backfill codec-transformed WAL frames"
@@ -2100,7 +2102,7 @@ fn location_page_codec_round_trips_wal_checkpoint_and_overflow_pages() {
              values (cast(replace(printf('%0*d', 16000, 0), '0', 'x') as blob));",
         )
         .unwrap();
-        let checkpoint = conn.checkpoint(turso_core::CheckpointMode::Full).unwrap();
+        let checkpoint = conn.checkpoint(zefirdb_core::CheckpointMode::Full).unwrap();
         assert!(checkpoint.wal_checkpoint_backfilled > 0);
     }
 
@@ -2130,7 +2132,7 @@ fn schema_is_the_same_after_open_and_after_it_is_read_again() {
     let opts = DatabaseOpts::new().with_encryption(true);
     {
         let db = crate::common::TempDatabase::new_with_existent_with_opts(&path, opts);
-        let conn = db.connect_limbo();
+        let conn = db.connect_zefirdb();
         for sql in [
             "CREATE TABLE prices (id INTEGER PRIMARY KEY, name TEXT UNIQUE, label TEXT) STRICT",
             "CREATE INDEX prices_label ON prices (label)",
@@ -2144,7 +2146,7 @@ fn schema_is_the_same_after_open_and_after_it_is_read_again() {
         conn.close().unwrap();
     }
     let db = crate::common::TempDatabase::new_with_existent_with_opts(&path, opts);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let after_open = schema_report(&conn);
     conn.force_reparse_schema_without_publish().unwrap();
@@ -2170,13 +2172,13 @@ fn schema_report(conn: &Arc<Connection>) -> Vec<String> {
         "SELECT id, name, label FROM prices ORDER BY label",
         "SELECT id, name FROM first_price ORDER BY id",
     ] {
-        for row in crate::common::limbo_exec_rows(conn, sql) {
+        for row in crate::common::zefirdb_exec_rows(conn, sql) {
             report.push(format!("{sql}: {row:?}"));
         }
     }
-    let mut sequences = conn.with_schema(turso_core::MAIN_DB_ID, |schema| {
+    let mut sequences = conn.with_schema(zefirdb_core::MAIN_DB_ID, |schema| {
         schema
-            .sequences(turso_core::namespace::NamespaceId::ROOT)
+            .sequences(zefirdb_core::namespace::NamespaceId::ROOT)
             .map(|sequence| format!("sequence: {sequence:?}"))
             .collect::<Vec<_>>()
     });
@@ -2188,7 +2190,7 @@ fn schema_report(conn: &Arc<Connection>) -> Vec<String> {
 #[cfg(all(feature = "fs", feature = "encryption"))]
 mod explicit_page_size {
     use super::*;
-    use turso_core::storage::sqlite3_ondisk::PageSize;
+    use zefirdb_core::storage::sqlite3_ondisk::PageSize;
 
     #[derive(Clone, Copy, Debug)]
     enum OpenApi {
@@ -2256,7 +2258,7 @@ mod explicit_page_size {
                             assert!(
                                 matches!(
                                     error,
-                                    LimboError::CompletionError(
+                                    ZefirError::CompletionError(
                                         CompletionError::DecryptionError { .. }
                                     )
                                 ),
@@ -2289,7 +2291,7 @@ mod explicit_page_size {
                         ConnectOpts::new(SessionRole::Superuser).with_encryption_key(key.clone()),
                     )?;
                     owner.execute("CREATE TABLE test(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO test VALUES (1, 'preserved')")?;
-                    owner.checkpoint(turso_core::CheckpointMode::Truncate {
+                    owner.checkpoint(zefirdb_core::CheckpointMode::Truncate {
                         upper_bound_inclusive: None,
                     })?;
                 }
@@ -2320,7 +2322,7 @@ mod explicit_page_size {
                         assert!(
                             matches!(
                                 error,
-                                LimboError::CompletionError(
+                                ZefirError::CompletionError(
                                     CompletionError::DecryptionError { .. }
                                 )
                             ),
@@ -2362,7 +2364,7 @@ mod explicit_page_size {
         path: &str,
         mut options: OpenOptions,
         api: OpenApi,
-    ) -> turso_core::Result<Arc<Database>> {
+    ) -> zefirdb_core::Result<Arc<Database>> {
         if matches!(
             api,
             OpenApi::OpenWithStorage | OpenApi::OpenAsync | OpenApi::RawOpenAsync
@@ -2394,9 +2396,9 @@ mod explicit_page_size {
         }
     }
 
-    fn assert_mismatch(error: LimboError, requested: PageSize, actual: PageSize) {
+    fn assert_mismatch(error: ZefirError, requested: PageSize, actual: PageSize) {
         assert!(
-            matches!(error, LimboError::InvalidArgument(ref message) if message == &format!(
+            matches!(error, ZefirError::InvalidArgument(ref message) if message == &format!(
                 "page size mismatch: requested {} bytes, database uses {} bytes",
                 requested.get(), actual.get()
             )),
@@ -2420,7 +2422,7 @@ fn databases_opened_at_once_each_see_their_own_table_info() {
                 start.wait();
                 for database in 0..DATABASES_PER_THREAD {
                     let db = Database::open(
-                        Arc::new(turso_core::MemoryIO::new()),
+                        Arc::new(zefirdb_core::MemoryIO::new()),
                         ":memory:",
                         OpenOptions::new(Arc::new(SqliteDialect)).flags(OpenFlags::Create),
                     )
@@ -2433,7 +2435,7 @@ fn databases_opened_at_once_each_see_their_own_table_info() {
                         .collect();
                     conn.execute(format!("CREATE TABLE t ({})", columns.join(", ")))
                         .unwrap();
-                    let names: Vec<_> = limbo_exec_rows(
+                    let names: Vec<_> = zefirdb_exec_rows(
                         &conn,
                         "SELECT name FROM pragma_table_info('t') ORDER BY cid",
                     )

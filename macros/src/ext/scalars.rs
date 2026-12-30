@@ -32,7 +32,7 @@ pub fn scalar(attr: TokenStream, input: TokenStream) -> TokenStream {
     let alias_check = if let Some(alias) = &scalar_info.alias {
         quote! {
             let Ok(alias_c_name) = ::std::ffi::CString::new(#alias) else {
-                return ::turso_ext::ResultCode::Error;
+                return ::zefirdb_ext::ResultCode::Error;
             };
             (api.register_scalar_function)(
                 api.ctx,
@@ -52,14 +52,14 @@ pub fn scalar(attr: TokenStream, input: TokenStream) -> TokenStream {
     let expanded = quote! {
         #[no_mangle]
         pub unsafe extern "C" fn #register_fn_name(
-            api: *const ::turso_ext::ExtensionApi
-        ) -> ::turso_ext::ResultCode {
+            api: *const ::zefirdb_ext::ExtensionApi
+        ) -> ::zefirdb_ext::ResultCode {
             if api.is_null() {
-                return ::turso_ext::ResultCode::Error;
+                return ::zefirdb_ext::ResultCode::Error;
             }
             let api = unsafe { &*api };
             let Ok(c_name) = ::std::ffi::CString::new(#name) else {
-                return ::turso_ext::ResultCode::Error;
+                return ::zefirdb_ext::ResultCode::Error;
             };
             (api.register_scalar_function)(
                 api.ctx,
@@ -72,17 +72,17 @@ pub fn scalar(attr: TokenStream, input: TokenStream) -> TokenStream {
                 None,
             );
             #alias_check
-            ::turso_ext::ResultCode::OK
+            ::zefirdb_ext::ResultCode::OK
         }
 
         #[no_mangle]
         pub unsafe extern "C" fn #fn_name(
             _context: usize,
             argc: i32,
-            argv: *const ::turso_ext::Value,
-            _context_destructor: Option<::turso_ext::ContextDestructor>,
-            _value_destructor: Option<::turso_ext::ValueDestructor>
-        ) -> ::turso_ext::Value {
+            argv: *const ::zefirdb_ext::Value,
+            _context_destructor: Option<::zefirdb_ext::ContextDestructor>,
+            _value_destructor: Option<::zefirdb_ext::ValueDestructor>
+        ) -> ::zefirdb_ext::Value {
             let #args_variable_name = if argv.is_null() || argc <= 0 {
                 &[]
             } else {
@@ -96,7 +96,7 @@ pub fn scalar(attr: TokenStream, input: TokenStream) -> TokenStream {
 }
 
 /// Derive registration glue for a stateful scalar function (a struct that
-/// implements `turso_ext::ScalarFunc`).
+/// implements `zefirdb_ext::ScalarFunc`).
 ///
 /// Generates C-ABI `call`/`drop` shims plus a free `register_<Struct>` entry
 /// point so the struct can be listed directly in the `scalars: { .. }` section
@@ -119,19 +119,19 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
         pub unsafe extern "C" fn #call_fn_name(
             context: usize,
             argc: i32,
-            argv: *const ::turso_ext::Value,
-            _context_destructor: Option<::turso_ext::ContextDestructor>,
-            _value_destructor: Option<::turso_ext::ValueDestructor>,
-        ) -> ::turso_ext::Value {
+            argv: *const ::zefirdb_ext::Value,
+            _context_destructor: Option<::zefirdb_ext::ContextDestructor>,
+            _value_destructor: Option<::zefirdb_ext::ValueDestructor>,
+        ) -> ::zefirdb_ext::Value {
             let state = unsafe {
-                &*(context as *const <#struct_name as ::turso_ext::ScalarFunc>::State)
+                &*(context as *const <#struct_name as ::zefirdb_ext::ScalarFunc>::State)
             };
             let args = if argv.is_null() || argc <= 0 {
                 &[]
             } else {
                 unsafe { std::slice::from_raw_parts(argv, argc as usize) }
             };
-            <#struct_name as ::turso_ext::ScalarFunc>::call(state, args)
+            <#struct_name as ::zefirdb_ext::ScalarFunc>::call(state, args)
         }
 
         #[no_mangle]
@@ -139,7 +139,7 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
             if context != 0 {
                 drop(unsafe {
                     ::std::boxed::Box::from_raw(
-                        context as *mut <#struct_name as ::turso_ext::ScalarFunc>::State,
+                        context as *mut <#struct_name as ::zefirdb_ext::ScalarFunc>::State,
                     )
                 });
             }
@@ -147,20 +147,20 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
 
         #[no_mangle]
         pub unsafe extern "C" fn #register_fn_name(
-            api: *const ::turso_ext::ExtensionApi
-        ) -> ::turso_ext::ResultCode {
+            api: *const ::zefirdb_ext::ExtensionApi
+        ) -> ::zefirdb_ext::ResultCode {
             if api.is_null() {
-                return ::turso_ext::ResultCode::Error;
+                return ::zefirdb_ext::ResultCode::Error;
             }
             let api = unsafe { &*api };
 
             let Ok(c_name) = ::std::ffi::CString::new(
-                <#struct_name as ::turso_ext::ScalarFunc>::NAME
+                <#struct_name as ::zefirdb_ext::ScalarFunc>::NAME
             ) else {
-                return ::turso_ext::ResultCode::Error;
+                return ::zefirdb_ext::ResultCode::Error;
             };
             let context = ::std::boxed::Box::into_raw(::std::boxed::Box::new(
-                <#struct_name as ::turso_ext::ScalarFunc>::init(),
+                <#struct_name as ::zefirdb_ext::ScalarFunc>::init(),
             )) as usize;
             let rc = (api.register_scalar_function)(
                 api.ctx,
@@ -177,14 +177,14 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
                 return rc;
             }
 
-            if let Some(alias) = <#struct_name as ::turso_ext::ScalarFunc>::ALIAS {
+            if let Some(alias) = <#struct_name as ::zefirdb_ext::ScalarFunc>::ALIAS {
                 let Ok(alias_c_name) = ::std::ffi::CString::new(alias) else {
-                    return ::turso_ext::ResultCode::Error;
+                    return ::zefirdb_ext::ResultCode::Error;
                 };
                 // Each registration owns an independent state box so the drop
                 // shim frees each exactly once.
                 let alias_context = ::std::boxed::Box::into_raw(::std::boxed::Box::new(
-                    <#struct_name as ::turso_ext::ScalarFunc>::init(),
+                    <#struct_name as ::zefirdb_ext::ScalarFunc>::init(),
                 )) as usize;
                 let alias_rc = (api.register_scalar_function)(
                     api.ctx,
@@ -202,7 +202,7 @@ pub fn derive_scalar(input: TokenStream) -> TokenStream {
                 }
             }
 
-            ::turso_ext::ResultCode::OK
+            ::zefirdb_ext::ResultCode::OK
         }
     };
 

@@ -2,12 +2,12 @@
 
 import json
 
-import turso
+import zefirdb
 from antithesis.random import get_random, random_choice
 
 # Get initial state
 try:
-    con_init = turso.connect("init_state.db")
+    con_init = zefirdb.connect("init_state.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)
@@ -29,7 +29,7 @@ print(f"Selected table: tbl_{selected_tbl} with {tbl_schema['colCount']} columns
 
 # Connect to the main database
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)
@@ -126,11 +126,11 @@ try:
     con.commit()
     con_init.commit()
 
-except turso.ProgrammingError as e:
+except zefirdb.ProgrammingError as e:
     print(f"Table/column might have been dropped in parallel: {e}")
     con.rollback()
     con_init.rollback()
-except turso.OperationalError as e:
+except zefirdb.OperationalError as e:
     print(f"Failed to alter table: {e}")
     con.rollback()
     con_init.rollback()

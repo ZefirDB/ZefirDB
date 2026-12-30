@@ -1,6 +1,6 @@
 [project]
-description = "Turso Python Testing Project"
-name = "turso_test"
+description = "ZefirDB Python Testing Project"
+name = "zefirdb_test"
 readme = "README.md"
 requires-python = ">=3.13"
 version = "0.1.0"

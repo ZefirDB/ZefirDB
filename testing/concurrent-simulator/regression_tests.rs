@@ -2,12 +2,12 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseOpts, IO, LimboError, OpenFlags, SessionRole,
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseOpts, IO, OpenFlags, SessionRole, ZefirError,
 };
-use turso_sqlite::SqliteDialect;
-use turso_whopper::multiprocess::{MultiprocessOpts, MultiprocessWhopper};
-use turso_whopper::multiprocess_platform_io;
+use zefirdb_sqlite::SqliteDialect;
+use zefirdb_whopper::multiprocess::{MultiprocessOpts, MultiprocessWhopper};
+use zefirdb_whopper::multiprocess_platform_io;
 
 fn wait_for_file(path: &Path) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -42,7 +42,7 @@ fn flip_db_header_reserved_byte(path: &Path) {
         page[72] ^= 0x01;
         // Recompute the page checksum (last 8 bytes) so the
         // page-level integrity check passes and the test exercises
-        // the tshm proof validation path rather than crashing early.
+        // the zshm proof validation path rather than crashing early.
         let checksum = twox_hash::XxHash3_64::oneshot(&page[..4088]);
         page[4088..].copy_from_slice(&checksum.to_le_bytes());
         file.seek(SeekFrom::Start(0)).expect("seek to start");
@@ -69,8 +69,8 @@ fn flip_db_header_reserved_byte(path: &Path) {
 fn configure_worker_exe() {
     unsafe {
         std::env::set_var(
-            "TURSO_WHOPPER_WORKER_EXE",
-            env!("CARGO_BIN_EXE_turso_whopper"),
+            "ZEFIRDB_WHOPPER_WORKER_EXE",
+            env!("CARGO_BIN_EXE_zefirdb_whopper"),
         );
     }
 }
@@ -184,12 +184,12 @@ fn count_test_rows(whopper: &mut MultiprocessWhopper, worker_idx: usize) -> i64 
         match rows {
             Ok(rows) => return rows[0][0].as_int().expect("count should be integer"),
             Err(
-                LimboError::SchemaUpdated
-                | LimboError::SchemaConflict
-                | LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::TableLocked
-                | LimboError::OutOfMemory,
+                ZefirError::SchemaUpdated
+                | ZefirError::SchemaConflict
+                | ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::TableLocked
+                | ZefirError::OutOfMemory,
             ) => continue,
             Err(err) => panic!("count should succeed: {err}"),
         }
@@ -206,12 +206,12 @@ fn truncate_checkpoint_until_stable(whopper: &mut MultiprocessWhopper, connectio
         match result {
             Ok(_) => return,
             Err(
-                LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::SchemaUpdated
-                | LimboError::SchemaConflict
-                | LimboError::TableLocked
-                | LimboError::OutOfMemory,
+                ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::SchemaUpdated
+                | ZefirError::SchemaConflict
+                | ZefirError::TableLocked
+                | ZefirError::OutOfMemory,
             ) => continue,
             Err(err) => panic!("TRUNCATE checkpoint should stabilize: {err}"),
         }
@@ -247,16 +247,16 @@ fn read_simple_kv_length(db_path: &Path, table_name: &str, key: &str) -> Option<
     for _ in 0..32 {
         let mut stmt = match conn.prepare(sql.clone()) {
             Ok(stmt) => stmt,
-            Err(LimboError::SchemaUpdated | LimboError::SchemaConflict) => {
+            Err(ZefirError::SchemaUpdated | ZefirError::SchemaConflict) => {
                 conn.maybe_reparse_schema()
                     .expect("observer reparse after schema change");
                 continue;
             }
             Err(
-                LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::TableLocked
-                | LimboError::OutOfMemory,
+                ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::TableLocked
+                | ZefirError::OutOfMemory,
             ) => continue,
             Err(err) => panic!("observer prepare should succeed: {err}"),
         };
@@ -266,17 +266,17 @@ fn read_simple_kv_length(db_path: &Path, table_name: &str, key: &str) -> Option<
             Ok(())
         }) {
             Ok(()) => return result,
-            Err(LimboError::SchemaUpdated | LimboError::SchemaConflict) => {
+            Err(ZefirError::SchemaUpdated | ZefirError::SchemaConflict) => {
                 drop(stmt);
                 conn.maybe_reparse_schema()
                     .expect("observer reparse after schema change");
                 continue;
             }
             Err(
-                LimboError::Busy
-                | LimboError::BusySnapshot
-                | LimboError::TableLocked
-                | LimboError::OutOfMemory,
+                ZefirError::Busy
+                | ZefirError::BusySnapshot
+                | ZefirError::TableLocked
+                | ZefirError::OutOfMemory,
             ) => continue,
             Err(err) => panic!("observer query should succeed: {err}"),
         }
@@ -372,12 +372,12 @@ fn multiprocess_same_process_sibling_reader_keeps_shared_snapshot_live_until_las
     match truncate_while_reader_active {
         Ok(_) => {}
         Err(
-            LimboError::Busy
-            | LimboError::BusySnapshot
-            | LimboError::SchemaUpdated
-            | LimboError::SchemaConflict
-            | LimboError::TableLocked
-            | LimboError::OutOfMemory,
+            ZefirError::Busy
+            | ZefirError::BusySnapshot
+            | ZefirError::SchemaUpdated
+            | ZefirError::SchemaConflict
+            | ZefirError::TableLocked
+            | ZefirError::OutOfMemory,
         ) => {}
         Err(err) => panic!("unexpected TRUNCATE result while sibling reader is active: {err}"),
     }
@@ -435,7 +435,7 @@ fn count_rows_in_table(conn: &Arc<Connection>, table_name: &str) -> i64 {
 
 #[cfg(all(any(unix, target_os = "windows"), target_pointer_width = "64"))]
 #[test]
-fn multiprocess_restart_reuses_persisted_tshm_without_disk_scan() {
+fn multiprocess_restart_reuses_persisted_zshm_without_disk_scan() {
     let mut whopper = create_multiprocess_whopper(2);
 
     whopper
@@ -447,14 +447,14 @@ fn multiprocess_restart_reuses_persisted_tshm_without_disk_scan() {
         .expect("insert row")
         .expect("insert should succeed");
 
-    let tshm_path = whopper.db_path().with_extension("db-tshm");
-    wait_for_file(&tshm_path);
-    let tshm_len_before_restart = std::fs::metadata(&tshm_path)
-        .expect("read tshm metadata before restart")
+    let zshm_path = whopper.db_path().with_extension("db-zshm");
+    wait_for_file(&zshm_path);
+    let zshm_len_before_restart = std::fs::metadata(&zshm_path)
+        .expect("read zshm metadata before restart")
         .len();
     assert!(
-        tshm_len_before_restart > 0,
-        "restart coverage requires a persisted non-empty tshm file"
+        zshm_len_before_restart > 0,
+        "restart coverage requires a persisted non-empty zshm file"
     );
 
     whopper
@@ -468,7 +468,7 @@ fn multiprocess_restart_reuses_persisted_tshm_without_disk_scan() {
         .expect("worker telemetry");
     assert!(
         !startup.loaded_from_disk_scan,
-        "first reopened worker should reuse preserved tshm authority without a WAL disk scan"
+        "first reopened worker should reuse preserved zshm authority without a WAL disk scan"
     );
     assert_eq!(
         startup.reopened_nbackfills, 0,
@@ -491,11 +491,11 @@ fn multiprocess_restart_reuses_persisted_tshm_without_disk_scan() {
         "restart should preserve committed rows"
     );
     assert!(
-        std::fs::metadata(&tshm_path)
-            .expect("read tshm metadata after restart")
+        std::fs::metadata(&zshm_path)
+            .expect("read zshm metadata after restart")
             .len()
-            >= tshm_len_before_restart,
-        "restart should preserve the persisted tshm file"
+            >= zshm_len_before_restart,
+        "restart should preserve the persisted zshm file"
     );
 
     whopper.finalize().expect("finalize multiprocess whopper");
@@ -571,7 +571,7 @@ fn multiprocess_finalize_after_restart_preserves_simple_kv_rows() {
     let db_str = db_path.to_str().expect("db path utf8");
     let _ = std::fs::remove_file(&db_path);
     let _ = std::fs::remove_file(format!("{db_str}-wal"));
-    let _ = std::fs::remove_file(format!("{db_str}-tshm"));
+    let _ = std::fs::remove_file(format!("{db_str}-zshm"));
 }
 
 #[cfg(all(any(unix, target_os = "windows"), target_pointer_width = "64"))]
@@ -608,7 +608,7 @@ fn multiprocess_integrity_check_after_restart_preserves_authoritative_wal_snapsh
     let db_str = db_path.to_str().unwrap();
     let _ = std::fs::remove_file(&db_path);
     let _ = std::fs::remove_file(format!("{db_str}-wal"));
-    let _ = std::fs::remove_file(format!("{db_str}-tshm"));
+    let _ = std::fs::remove_file(format!("{db_str}-zshm"));
     Ok(())
 }
 
@@ -649,7 +649,7 @@ fn multiprocess_committed_large_row_survives_repeated_restarts() -> anyhow::Resu
     let db_str = db_path.to_str().unwrap();
     let _ = std::fs::remove_file(&db_path);
     let _ = std::fs::remove_file(format!("{db_str}-wal"));
-    let _ = std::fs::remove_file(format!("{db_str}-tshm"));
+    let _ = std::fs::remove_file(format!("{db_str}-zshm"));
     Ok(())
 }
 
@@ -766,7 +766,7 @@ fn multiprocess_restart_rebuilds_from_disk_when_partial_checkpoint_publishes_pos
     );
     assert_eq!(
         startup.reopened_nbackfills, 0,
-        "disk-scan reopen must not resurrect positive nbackfills from tshm authority state"
+        "disk-scan reopen must not resurrect positive nbackfills from zshm authority state"
     );
 
     let row_count = whopper
@@ -814,7 +814,7 @@ fn multiprocess_restart_rebuilds_from_disk_after_wal_append_invalidates_partial_
         .expect("worker telemetry");
     assert!(
         startup.loaded_from_disk_scan,
-        "reopen must rebuild from disk after a WAL append invalidates the tshm backfill proof"
+        "reopen must rebuild from disk after a WAL append invalidates the zshm backfill proof"
     );
 
     let row_count = whopper
@@ -882,7 +882,7 @@ fn multiprocess_restart_rebuilds_from_disk_after_db_header_mismatch_invalidates_
         .expect("worker telemetry");
     assert!(
         startup.loaded_from_disk_scan,
-        "reopen must rebuild from disk when the DB header fingerprint invalidates the tshm proof"
+        "reopen must rebuild from disk when the DB header fingerprint invalidates the zshm proof"
     );
     assert_eq!(
         count_test_rows(&mut whopper, 0),
@@ -1023,7 +1023,7 @@ fn multiprocess_restart_rebuilds_from_disk_after_restart_checkpoint_changes_gene
     );
     assert_eq!(
         startup.reopened_nbackfills, 0,
-        "replacement-generation reopen must not revive positive nbackfills from tshm"
+        "replacement-generation reopen must not revive positive nbackfills from zshm"
     );
     assert_eq!(
         startup.reopened_checkpoint_seq, snapshot_after_replacement.checkpoint_seq,

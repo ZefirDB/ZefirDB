@@ -57,10 +57,10 @@ dependencies {
 }
 
 application {
-    val tursoSystemLibraryPath = System.getenv("TURSO_LIBRARY_PATH")
-    if (tursoSystemLibraryPath != null) {
+    val zefirdbSystemLibraryPath = System.getenv("ZEFIRDB_LIBRARY_PATH")
+    if (zefirdbSystemLibraryPath != null) {
         applicationDefaultJvmArgs = listOf(
-            "-Djava.library.path=${System.getProperty("java.library.path")}:$tursoSystemLibraryPath"
+            "-Djava.library.path=${System.getProperty("java.library.path")}:$zefirdbSystemLibraryPath"
         )
     }
 }
@@ -74,7 +74,7 @@ tasks.jar {
 sourceSets {
     test {
         resources {
-            file("src/main/resource/turso-jdbc.properties")
+            file("src/main/resource/zefirdb-jdbc.properties")
         }
     }
 }
@@ -84,7 +84,7 @@ tasks.test {
     // In order to find rust built file under resources, we need to set it as system path
     systemProperty(
         "java.library.path",
-        "${System.getProperty("java.library.path")}:$projectDir/src/test/resources/turso/debug"
+        "${System.getProperty("java.library.path")}:$projectDir/src/test/resources/zefirdb/debug"
     )
 
     // For our fancy test logging
@@ -134,10 +134,10 @@ tasks.withType<JavaCompile> {
         disableAllChecks = true
         check("NullAway", CheckSeverity.ERROR)
 
-        option("NullAway:AnnotatedPackages", "tech.turso")
+        option("NullAway:AnnotatedPackages", "org.zefirdb")
         option(
             "NullAway:CustomNullableAnnotations",
-            "tech.turso.annotations.Nullable,tech.turso.annotations.SkipNullableCheck"
+            "org.zefirdb.annotations.Nullable,org.zefirdb.annotations.SkipNullableCheck"
         )
     }
     if (name.lowercase().contains("test")) {
@@ -167,15 +167,15 @@ tasks.register<JavaExec>("runEncryptionExample") {
 
     // Set the library path for native bindings
     // Check multiple possible locations for the native library
-    val limboRoot = projectDir.parentFile.parentFile
-    val tursoLibraryPath = System.getenv("TURSO_LIBRARY_PATH")
+    val zefirdbRoot = projectDir.parentFile.parentFile
+    val zefirdbLibraryPath = System.getenv("ZEFIRDB_LIBRARY_PATH")
         ?: listOf(
             "${projectDir}/src/main/resources/libs/macos_arm64",
             "${projectDir}/src/main/resources/libs/linux_x64",
             "${projectDir}/build/resources/main/libs/macos_arm64",
             "${projectDir}/build/resources/main/libs/linux_x64",
-            "${limboRoot}/target/debug",
-            "${limboRoot}/target/release"
+            "${zefirdbRoot}/target/debug",
+            "${zefirdbRoot}/target/release"
         ).joinToString(":")
-    jvmArgs = listOf("-Djava.library.path=${System.getProperty("java.library.path")}:$tursoLibraryPath")
+    jvmArgs = listOf("-Djava.library.path=${System.getProperty("java.library.path")}:$zefirdbLibraryPath")
 }

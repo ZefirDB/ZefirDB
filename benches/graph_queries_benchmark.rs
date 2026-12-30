@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode};
@@ -9,7 +9,7 @@ use codspeed_criterion_compat::{
     black_box, criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode,
 };
 
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole};
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole};
 
 const DB_PATH: &str = "../perf/graph-queries/graph-queries.db";
 const DB_PATH_ANALYZED: &str = "../perf/graph-queries/graph-queries-analyzed.db";
@@ -30,19 +30,19 @@ fn rusqlite_open(path: &str) -> rusqlite::Connection {
     conn
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_graph_queries(criterion: &mut Criterion) {
     let enable_rusqlite = std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err();
 
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
     let db = Database::open_file(io.clone(), DB_PATH, Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
     let db_analyzed = Database::open_file(io, DB_PATH_ANALYZED, Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn_analyzed = db_analyzed
+    let zefirdb_conn_analyzed = db_analyzed
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -62,23 +62,23 @@ fn bench_graph_queries(criterion: &mut Criterion) {
         group.sampling_mode(SamplingMode::Flat);
         group.sample_size(10);
 
-        group.bench_with_input(BenchmarkId::new("limbo", name), query, |b, query| {
-            let mut stmt = limbo_conn.prepare(query).unwrap();
+        group.bench_with_input(BenchmarkId::new("zefirdb", name), query, |b, query| {
+            let mut stmt = zefirdb_conn.prepare(query).unwrap();
             b.iter(|| {
                 loop {
                     match stmt.step().unwrap() {
-                        turso_core::StepResult::Row => {
+                        zefirdb_core::StepResult::Row => {
                             black_box(stmt.row());
                         }
-                        turso_core::StepResult::IO
-                        | turso_core::StepResult::Yield
-                        | turso_core::StepResult::Sleep { .. } => {
+                        zefirdb_core::StepResult::IO
+                        | zefirdb_core::StepResult::Yield
+                        | zefirdb_core::StepResult::Sleep { .. } => {
                             db.io.step().unwrap();
                         }
-                        turso_core::StepResult::Done => {
+                        zefirdb_core::StepResult::Done => {
                             break;
                         }
-                        turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                        zefirdb_core::StepResult::Interrupt | zefirdb_core::StepResult::Busy => {
                             unreachable!();
                         }
                     }
@@ -88,25 +88,26 @@ fn bench_graph_queries(criterion: &mut Criterion) {
         });
 
         group.bench_with_input(
-            BenchmarkId::new("limbo_analyzed", name),
+            BenchmarkId::new("zefirdb_analyzed", name),
             query,
             |b, query| {
-                let mut stmt = limbo_conn_analyzed.prepare(query).unwrap();
+                let mut stmt = zefirdb_conn_analyzed.prepare(query).unwrap();
                 b.iter(|| {
                     loop {
                         match stmt.step().unwrap() {
-                            turso_core::StepResult::Row => {
+                            zefirdb_core::StepResult::Row => {
                                 black_box(stmt.row());
                             }
-                            turso_core::StepResult::IO
-                            | turso_core::StepResult::Yield
-                            | turso_core::StepResult::Sleep { .. } => {
+                            zefirdb_core::StepResult::IO
+                            | zefirdb_core::StepResult::Yield
+                            | zefirdb_core::StepResult::Sleep { .. } => {
                                 db_analyzed.io.step().unwrap();
                             }
-                            turso_core::StepResult::Done => {
+                            zefirdb_core::StepResult::Done => {
                                 break;
                             }
-                            turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                            zefirdb_core::StepResult::Interrupt
+                            | zefirdb_core::StepResult::Busy => {
                                 unreachable!();
                             }
                         }

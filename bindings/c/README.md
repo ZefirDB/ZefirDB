@@ -1,14 +1,14 @@
-# SQLite3 Implementation for Turso
+# SQLite3 Implementation for ZefirDB
 
-This directory contains a Rust implementation of the SQLite3 C API. The implementation serves as a compatibility layer between SQLite's C API and Turso's native Rust database implementation.
+This directory contains a Rust implementation of the SQLite3 C API. The implementation serves as a compatibility layer between SQLite's C API and ZefirDB's native Rust database implementation.
 
 ## Purpose
 
-This implementation provides SQLite3 API compatibility for Turso, allowing existing applications that use SQLite to work with Turso without modification. The code:
+This implementation provides SQLite3 API compatibility for ZefirDB, allowing existing applications that use SQLite to work with ZefirDB without modification. The code:
 
 1. Implements the SQLite3 C API functions in Rust
 2. Translates between C and Rust data structures
-3. Maps SQLite operations to equivalent Turso operations
+3. Maps SQLite operations to equivalent ZefirDB operations
 4. Maintains API compatibility with SQLite
 
 ## Testing Strategy
@@ -48,7 +48,7 @@ To run C tests against our implementation:
 ```bash
 cd tests
 make clean
-make LIBS="-L../../target/debug -lturso_sqlite3"
+make LIBS="-L../../target/debug -lzefirdb_sqlite3"
 LD_LIBRARY_PATH=../../target/debug ./sqlite3-tests
 ```
 

@@ -2,8 +2,8 @@
 //! run PRAGMA wal_checkpoint, sanity-checking the result.
 
 use rand::Rng;
-use turso::Value;
-use turso_stress::ThreadId;
+use zefirdb::Value;
+use zefirdb_stress::ThreadId;
 
 use crate::conn::{assert_not_engine_bug, StressConn};
 use crate::opts::TxMode;
@@ -51,7 +51,7 @@ pub(crate) async fn run_wal_checkpoint(
         Ok(rows) => rows,
         Err(e) => {
             match e {
-                turso::Error::Busy(_) | turso::Error::BusySnapshot(_) => {
+                zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_) => {
                     sql_logger.log(thread, &sql, "SKIPPED: database busy");
                 }
                 e => {
@@ -80,7 +80,7 @@ pub(crate) async fn run_wal_checkpoint(
                 &sql,
                 &format!("busy={busy} log={log} checkpointed={checkpointed}"),
             );
-            turso_macros::turso_assert!(
+            zefirdb_macros::zefirdb_assert!(
                 checkpointed <= log,
                 "checkpoint never reports more frames copied than the WAL holds",
                 { "thread": thread, "mode": mode, "busy": busy, "log": log, "checkpointed": checkpointed }
@@ -89,12 +89,12 @@ pub(crate) async fn run_wal_checkpoint(
             // the physical WAL stays empty and these counters are always
             // zero. Only expect checkpoint progress in SQLite mode.
             if tx_mode == TxMode::SQLite {
-                turso_macros::turso_assert_sometimes!(
+                zefirdb_macros::zefirdb_assert_sometimes!(
                     checkpointed > 0,
                     "a checkpoint copied frames into the database file",
                     { "mode": mode }
                 );
-                turso_macros::turso_assert_sometimes!(
+                zefirdb_macros::zefirdb_assert_sometimes!(
                     log > 0 && checkpointed == log,
                     "a checkpoint drained the entire WAL",
                     { "mode": mode }
@@ -102,9 +102,9 @@ pub(crate) async fn run_wal_checkpoint(
             }
         }
         Ok(None) => {
-            turso_macros::turso_assert_unreachable!("wal_checkpoint returned no rows", { "thread": thread, "mode": mode });
+            zefirdb_macros::zefirdb_assert_unreachable!("wal_checkpoint returned no rows", { "thread": thread, "mode": mode });
         }
-        Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => {
+        Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => {
             sql_logger.log(thread, &sql, "SKIPPED: database busy");
         }
         Err(e) => {

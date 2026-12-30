@@ -7,7 +7,7 @@ use std::{
 use rand::Rng as _;
 use rand_chacha::ChaCha8Rng;
 use tracing::{Level, instrument};
-use turso_core::{File, Result};
+use zefirdb_core::{File, Result};
 
 use crate::runner::{FAULT_ERROR_MSG, clock::SimulatorClock};
 pub(super) struct SimulatorFile {
@@ -39,15 +39,15 @@ pub(super) struct SimulatorFile {
 
     pub(super) latency_probability: u8,
 
-    pub(super) sync_completion: RefCell<Option<turso_core::Completion>>,
+    pub(super) sync_completion: RefCell<Option<zefirdb_core::Completion>>,
     pub(super) queued_io: RefCell<Vec<DelayedIo>>,
     pub(super) clock: Arc<SimulatorClock>,
 }
 
-type IoOperation = Box<dyn FnOnce(&SimulatorFile) -> Result<turso_core::Completion>>;
+type IoOperation = Box<dyn FnOnce(&SimulatorFile) -> Result<zefirdb_core::Completion>>;
 
 pub(super) struct DelayedIo {
-    time: turso_core::WallClockInstant,
+    time: zefirdb_core::WallClockInstant,
     op: IoOperation,
 }
 
@@ -97,7 +97,7 @@ impl SimulatorFile {
     }
 
     #[instrument(skip_all, level = Level::TRACE)]
-    fn generate_latency_duration(&self) -> Option<turso_core::WallClockInstant> {
+    fn generate_latency_duration(&self) -> Option<zefirdb_core::WallClockInstant> {
         let mut rng = self.rng.borrow_mut();
         // Chance to introduce some latency
         rng.random_bool(self.latency_probability as f64 / 100.0)
@@ -109,7 +109,7 @@ impl SimulatorFile {
     }
 
     #[instrument(skip_all, level = Level::DEBUG)]
-    pub(super) fn run_queued_io(&self, now: turso_core::WallClockInstant) -> Result<()> {
+    pub(super) fn run_queued_io(&self, now: zefirdb_core::WallClockInstant) -> Result<()> {
         let mut queued_io = self.queued_io.borrow_mut();
         for io in queued_io.extract_if(.., |item| item.time <= now) {
             let _c = (io.op)(self)?;
@@ -121,7 +121,7 @@ impl SimulatorFile {
 impl File for SimulatorFile {
     fn lock_file(&self, exclusive: bool) -> Result<()> {
         if self.fault.get() {
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }
@@ -130,19 +130,19 @@ impl File for SimulatorFile {
 
     fn unlock_file(&self) -> Result<()> {
         if self.fault.get() {
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }
         self.inner.unlock_file()
     }
 
-    fn pread(&self, pos: u64, c: turso_core::Completion) -> Result<turso_core::Completion> {
+    fn pread(&self, pos: u64, c: zefirdb_core::Completion) -> Result<zefirdb_core::Completion> {
         self.nr_pread_calls.set(self.nr_pread_calls.get() + 1);
         if self.fault.get() {
             tracing::debug!("pread fault");
             self.nr_pread_faults.set(self.nr_pread_faults.get() + 1);
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }
@@ -161,14 +161,14 @@ impl File for SimulatorFile {
     fn pwrite(
         &self,
         pos: u64,
-        buffer: Arc<turso_core::Buffer>,
-        c: turso_core::Completion,
-    ) -> Result<turso_core::Completion> {
+        buffer: Arc<zefirdb_core::Buffer>,
+        c: zefirdb_core::Completion,
+    ) -> Result<zefirdb_core::Completion> {
         self.nr_pwrite_calls.set(self.nr_pwrite_calls.get() + 1);
         if self.fault.get() {
             tracing::debug!("pwrite fault");
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }
@@ -186,9 +186,9 @@ impl File for SimulatorFile {
 
     fn sync(
         &self,
-        c: turso_core::Completion,
-        sync_type: turso_core::io::FileSyncType,
-    ) -> Result<turso_core::Completion> {
+        c: zefirdb_core::Completion,
+        sync_type: zefirdb_core::io::FileSyncType,
+    ) -> Result<zefirdb_core::Completion> {
         self.nr_sync_calls.set(self.nr_sync_calls.get() + 1);
         if self.fault.get() {
             // TODO: Enable this when https://github.com/tursodatabase/turso/issues/2091 is fixed.
@@ -219,14 +219,14 @@ impl File for SimulatorFile {
     fn pwritev(
         &self,
         pos: u64,
-        buffers: Vec<Arc<turso_core::Buffer>>,
-        c: turso_core::Completion,
-    ) -> Result<turso_core::Completion> {
+        buffers: Vec<Arc<zefirdb_core::Buffer>>,
+        c: zefirdb_core::Completion,
+    ) -> Result<zefirdb_core::Completion> {
         self.nr_pwrite_calls.set(self.nr_pwrite_calls.get() + 1);
         if self.fault.get() {
             tracing::debug!("pwritev fault");
             self.nr_pwrite_faults.set(self.nr_pwrite_faults.get() + 1);
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }
@@ -248,9 +248,9 @@ impl File for SimulatorFile {
         self.inner.size()
     }
 
-    fn truncate(&self, len: u64, c: turso_core::Completion) -> Result<turso_core::Completion> {
+    fn truncate(&self, len: u64, c: zefirdb_core::Completion) -> Result<zefirdb_core::Completion> {
         if self.fault.get() {
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 FAULT_ERROR_MSG.into(),
             ));
         }

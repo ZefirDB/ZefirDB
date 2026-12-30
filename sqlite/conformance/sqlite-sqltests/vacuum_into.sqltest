@@ -39,7 +39,7 @@ expect error {
 test vacuum-into-rejected-in-transaction {
     CREATE TABLE t(a TEXT);
     BEGIN;
-    VACUUM INTO 'limbo_vacuum_into_txn_should_fail.db';
+    VACUUM INTO 'zefirdb_vacuum_into_txn_should_fail.db';
 }
 expect error {
     cannot VACUUM INTO from within a transaction
@@ -47,7 +47,7 @@ expect error {
 
 @backend rust
 test vacuum-into-nonexistent-schema {
-    VACUUM bogus INTO 'limbo_vacuum_bogus_schema.db';
+    VACUUM bogus INTO 'zefirdb_vacuum_bogus_schema.db';
 }
 expect error {
     no such database: bogus

@@ -1,7 +1,7 @@
 //! Main simulation runner.
 //!
 //! This module orchestrates the simulation by:
-//! 1. Creating both Turso and SQLite databases
+//! 1. Creating both ZefirDB and SQLite databases
 //! 2. Generating and executing CREATE TABLE statements
 //! 3. Generating statements (DML and DDL) using sql_gen
 //! 4. Executing them on both databases
@@ -14,8 +14,8 @@ use std::io::Write;
 use std::panic::RefUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use turso_core::ConnectOpts;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::ConnectOpts;
+use zefirdb_sqlite::SqliteDialect;
 
 use anyhow::{Context, Result, bail};
 use comfy_table::{Attribute, Cell, Color, ContentArrangement, Table};
@@ -23,7 +23,7 @@ use parking_lot::Mutex;
 use rand::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sql_gen::{AvoidedGaps, KnownGap};
-use turso_core::Database;
+use zefirdb_core::Database;
 
 use crate::fk_coverage::{FkCoverage, check_required_shapes};
 use crate::generate::{
@@ -38,7 +38,7 @@ use crate::oracle::{
 };
 use crate::schema::{Keys, SchemaIntrospector, TextRows, foreign_key_mismatch};
 pub use sql_gen::TreeMode;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 const MAX_GENERATED_SQL_BYTES: usize = 64 * 1024;
 
@@ -175,11 +175,11 @@ pub struct SimConfig {
     pub recursive_cte_focus: bool,
     /// Named statement-weight mix to generate with.
     pub weight_profile: WeightProfile,
-    /// Whether to enable IVM mode: create materialized views (Turso-only) and
+    /// Whether to enable IVM mode: create materialized views (ZefirDB-only) and
     /// verify after every statement that each view equals a fresh evaluation
     /// of its defining query.
     pub ivm: bool,
-    /// Run each SELECT again on Turso after stepping part of it and resetting
+    /// Run each SELECT again on ZefirDB after stepping part of it and resetting
     /// it, and compare the rows with the first run.
     pub reexecution_check: bool,
     /// Run `PRAGMA integrity_check` on both engines after each committed
@@ -356,11 +356,11 @@ impl SimStats {
 pub struct Fuzzer {
     config: SimConfig,
     rng: RefCell<ChaCha8Rng>,
-    turso_conn: Arc<turso_core::Connection>,
+    zefirdb_conn: Arc<zefirdb_core::Connection>,
     sqlite_conn: rusqlite::Connection,
     #[expect(dead_code)]
-    turso_db: Arc<Database>,
-    /// In-memory IO for the Turso database.
+    zefirdb_db: Arc<Database>,
+    /// In-memory IO for the ZefirDB database.
     io: Arc<MemorySimIO>,
     /// Directory to save run artifacts
     pub out_dir: PathBuf,
@@ -388,21 +388,21 @@ impl Fuzzer {
             );
         }
 
-        // Create Turso in-memory database using MemorySimIO
+        // Create ZefirDB in-memory database using MemorySimIO
         let io = Arc::new(MemorySimIO::new(config.seed));
-        let opts = turso_core::DatabaseOpts::new()
+        let opts = zefirdb_core::DatabaseOpts::new()
             .with_attach(true)
             .with_views(config.ivm);
 
-        let turso_db = Database::open_file_with_flags(
+        let zefirdb_db = Database::open_file_with_flags(
             io.clone(),
             out_dir.join("test.db").to_str().unwrap(),
-            turso_core::OpenFlags::default(),
+            zefirdb_core::OpenFlags::default(),
             opts,
             None,
             Arc::new(SqliteDialect),
         )?;
-        let turso_conn = turso_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
+        let zefirdb_conn = zefirdb_db.connect(ConnectOpts::new(SessionRole::Superuser))?;
 
         // Create SQLite in-memory database
         let sqlite_conn = if config.keep_files {
@@ -417,9 +417,9 @@ impl Fuzzer {
         .context("Failed to open SQLite database")?;
 
         // Attach an in-memory database on both connections
-        turso_conn
+        zefirdb_conn
             .execute(ATTACH_AUX)
-            .context("Failed to ATTACH on Turso")?;
+            .context("Failed to ATTACH on ZefirDB")?;
         sqlite_conn
             .execute(ATTACH_AUX, [])
             .context("Failed to ATTACH on SQLite")?;
@@ -427,43 +427,43 @@ impl Fuzzer {
 
         // Enable MVCC after ATTACH (ATTACH is not supported in MVCC mode)
         if config.mvcc {
-            turso_conn
+            zefirdb_conn
                 .execute("PRAGMA journal_mode = 'mvcc'")
                 .context("Failed to enable MVCC mode")?;
         }
 
         if config.foreign_keys {
-            Self::enable_foreign_keys(&turso_conn, &sqlite_conn)?;
+            Self::enable_foreign_keys(&zefirdb_conn, &sqlite_conn)?;
         }
 
         Ok(Self {
             config,
             rng: RefCell::new(rng),
-            turso_conn,
+            zefirdb_conn,
             sqlite_conn,
-            turso_db,
+            zefirdb_db,
             io,
             out_dir,
             panic_context: Arc::new(Mutex::new(None)),
         })
     }
 
-    /// Turn foreign keys on in both engines, and check that Turso can run
+    /// Turn foreign keys on in both engines, and check that ZefirDB can run
     /// `PRAGMA foreign_key_check`, which foreign key mode compares after
     /// every statement.
     fn enable_foreign_keys(
-        turso_conn: &Arc<turso_core::Connection>,
+        zefirdb_conn: &Arc<zefirdb_core::Connection>,
         sqlite_conn: &rusqlite::Connection,
     ) -> Result<()> {
-        turso_conn
+        zefirdb_conn
             .execute(FOREIGN_KEYS_ON)
-            .context("Failed to enable foreign keys on Turso")?;
+            .context("Failed to enable foreign keys on ZefirDB")?;
         sqlite_conn
             .execute(FOREIGN_KEYS_ON, [])
             .context("Failed to enable foreign keys on SQLite")?;
-        match DifferentialOracle::execute_turso(turso_conn, "PRAGMA foreign_key_check") {
+        match DifferentialOracle::execute_zefirdb(zefirdb_conn, "PRAGMA foreign_key_check") {
             QueryResult::Error(error) => {
-                bail!("Turso cannot run PRAGMA foreign_key_check: {error}")
+                bail!("ZefirDB cannot run PRAGMA foreign_key_check: {error}")
             }
             QueryResult::Ok | QueryResult::Rows(_) => Ok(()),
         }
@@ -492,17 +492,17 @@ impl Fuzzer {
         Ok(())
     }
 
-    /// Introspect and return the current schema from the Turso
+    /// Introspect and return the current schema from the ZefirDB
     /// database, including attached databases.
     ///
-    /// Uses `from_turso_with_attached` so callers see the same view
+    /// Uses `from_zefirdb_with_attached` so callers see the same view
     /// the internal schema verification path (`introspect_and_verify_schemas`)
     /// uses; otherwise the diff fuzzer's "my view of the schema" and
     /// "the schema I run integrity checks against" could silently
     /// diverge when attached databases are present.
     pub fn get_schema(&self) -> Result<sql_gen::Schema> {
-        SchemaIntrospector::from_turso_with_attached(&self.turso_conn, self.schema_keys())
-            .context("Failed to introspect Turso schema (with attached)")
+        SchemaIntrospector::from_zefirdb_with_attached(&self.zefirdb_conn, self.schema_keys())
+            .context("Failed to introspect ZefirDB schema (with attached)")
     }
 
     /// Run the simulation.
@@ -560,16 +560,20 @@ impl Fuzzer {
     }
 
     /// On an oracle failure, dump each engine's full state as reconstructable
-    /// SQL (turso-state.sql, sqlite-state.sql). This captures main, temp, and
+    /// SQL (zefirdb-state.sql, sqlite-state.sql). This captures main, temp, and
     /// aux tables with all rows, so a divergence that depends on accumulated
     /// state can be replayed as a small self-contained script. Returns the
     /// SQLite-side dump, which the shrinker uses as its replay baseline.
     fn dump_failure_state(&self, schema: &sql_gen::Schema, failing_sql: &str) -> String {
-        let turso_conn = self.turso_conn.clone();
-        let turso_query =
-            move |sql: &str| dump_rows(SchemaIntrospector::turso_text_query(&turso_conn, sql));
-        let turso_dump =
-            build_state_dump(schema, failing_sql, &turso_query, self.config.foreign_keys);
+        let zefirdb_conn = self.zefirdb_conn.clone();
+        let zefirdb_query =
+            move |sql: &str| dump_rows(SchemaIntrospector::zefirdb_text_query(&zefirdb_conn, sql));
+        let zefirdb_dump = build_state_dump(
+            schema,
+            failing_sql,
+            &zefirdb_query,
+            self.config.foreign_keys,
+        );
         let sqlite_query = |sql: &str| {
             dump_rows(SchemaIntrospector::sqlite_text_query(
                 &self.sqlite_conn,
@@ -579,7 +583,7 @@ impl Fuzzer {
         let sqlite_dump =
             build_state_dump(schema, failing_sql, &sqlite_query, self.config.foreign_keys);
         for (name, body) in [
-            ("turso-state.sql", turso_dump.as_str()),
+            ("zefirdb-state.sql", zefirdb_dump.as_str()),
             ("sqlite-state.sql", sqlite_dump.as_str()),
         ] {
             let path = self.out_dir.join(name);
@@ -663,10 +667,10 @@ impl Fuzzer {
             unordered_limit_reason: None,
             check_unnesting_invariant: false,
             written_table: None,
-            turso_overflow_gap: None,
+            zefirdb_overflow_gap: None,
         };
         match check_differential(
-            &self.turso_conn,
+            &self.zefirdb_conn,
             &self.sqlite_conn,
             schema,
             &stmt,
@@ -684,7 +688,7 @@ impl Fuzzer {
             }
             OracleResult::AcceptedGap(gap) => {
                 unreachable!(
-                    "the statement has no turso_overflow_gap, so the oracle cannot accept {gap:?}"
+                    "the statement has no zefirdb_overflow_gap, so the oracle cannot accept {gap:?}"
                 )
             }
             OracleResult::Pass
@@ -693,7 +697,7 @@ impl Fuzzer {
         }
         executed_sql.push(format!("-- {label}"));
         executed_sql.push(sql.to_string());
-        if let OracleResult::Fail(reason) = ivm.check_views(&self.turso_conn, &self.sqlite_conn) {
+        if let OracleResult::Fail(reason) = ivm.check_views(&self.zefirdb_conn, &self.sqlite_conn) {
             stats.oracle_failures += 1;
             executed_sql.push(format!("-- IVM FAILED after {label}: {sql}"));
             return Err(anyhow::anyhow!(
@@ -791,14 +795,14 @@ impl Fuzzer {
 
         for i in 0..self.config.num_statements {
             // In IVM mode, periodically create a materialized view over the
-            // current schema. Turso-only: SQLite has no materialized views.
+            // current schema. ZefirDB-only: SQLite has no materialized views.
             // Only in autocommit, so a generated ROLLBACK can never undo a
             // view we keep checking for the rest of the run.
             if let Some(ivm) = ivm_state.as_mut() {
-                if ivm.wants_view(i) && self.turso_conn.get_auto_commit() {
+                if ivm.wants_view(i) && self.zefirdb_conn.get_auto_commit() {
                     let outcome = {
                         let mut rng = self.rng.borrow_mut();
-                        ivm.try_create_view(&self.turso_conn, &schema, &mut rng)
+                        ivm.try_create_view(&self.zefirdb_conn, &schema, &mut rng)
                     };
                     match outcome {
                         Some(IvmCreateOutcome::Created {
@@ -808,7 +812,7 @@ impl Fuzzer {
                         }) => {
                             tracing::info!("IVM: created view: {sql}");
                             unchecked_write = true;
-                            executed_sql.push("-- IVM (turso-only)".to_string());
+                            executed_sql.push("-- IVM (zefirdb-only)".to_string());
                             for extra in &extra_setup {
                                 executed_sql.push(extra.clone());
                             }
@@ -816,7 +820,7 @@ impl Fuzzer {
                             // Check immediately so an initial-population bug is
                             // attributed to the creation, not to the next statement.
                             if let OracleResult::Fail(reason) =
-                                ivm.check_views(&self.turso_conn, &self.sqlite_conn)
+                                ivm.check_views(&self.zefirdb_conn, &self.sqlite_conn)
                             {
                                 stats.oracle_failures += 1;
                                 executed_sql
@@ -864,10 +868,10 @@ impl Fuzzer {
                 // before the error; drive them, with a savepoint, through an
                 // explicit transaction. Only from autocommit, so the script
                 // owns the whole transaction.
-                if ivm.wants_fail_mode_transaction(i) && self.turso_conn.get_auto_commit() {
+                if ivm.wants_fail_mode_transaction(i) && self.zefirdb_conn.get_auto_commit() {
                     let script = {
                         let mut rng = self.rng.borrow_mut();
-                        ivm.fail_mode_transaction(&self.turso_conn, &schema, &mut rng)
+                        ivm.fail_mode_transaction(&self.zefirdb_conn, &schema, &mut rng)
                     };
                     for sql in script.iter().flatten() {
                         unchecked_write = true;
@@ -885,7 +889,7 @@ impl Fuzzer {
                 // equal-but-not-identical classes, so the view's displayed
                 // member keeps changing. Only from autocommit for the same
                 // reason as the other IVM-driven statements above.
-                if ivm.wants_collation_mutation(i) && self.turso_conn.get_auto_commit() {
+                if ivm.wants_collation_mutation(i) && self.zefirdb_conn.get_auto_commit() {
                     let sql = ivm.next_collation_mutation();
                     unchecked_write = true;
                     self.run_ivm_statement(
@@ -899,7 +903,7 @@ impl Fuzzer {
                 }
             }
 
-            let in_transaction = !self.turso_conn.get_auto_commit();
+            let in_transaction = !self.zefirdb_conn.get_auto_commit();
             generator.set_transaction_open(in_transaction);
             let stmt = generator.generate(&schema)?;
             stats.avoided_gaps = generator.avoided_gap_counts();
@@ -927,7 +931,7 @@ impl Fuzzer {
             }
 
             // Execute on both databases and check oracle.
-            // catch_unwind so that a panic inside Turso still reports
+            // catch_unwind so that a panic inside ZefirDB still reports
             // stats and the offending SQL instead of just a stack trace.
             let ctx = Arc::clone(&self.panic_context);
             let prev_hook = std::panic::take_hook();
@@ -939,7 +943,7 @@ impl Fuzzer {
             let ivm_ref = ivm_state.as_ref();
             let oracle_result = std::panic::catch_unwind(|| {
                 let result = check_differential(
-                    &self.turso_conn,
+                    &self.zefirdb_conn,
                     &self.sqlite_conn,
                     &schema,
                     &stmt,
@@ -953,7 +957,7 @@ impl Fuzzer {
                 // maintenance runs at commit, but mid-transaction reads must
                 // also agree with the defining query (same uncommitted snapshot).
                 if let Some(ivm) = ivm_ref {
-                    let ivm_result = ivm.check_views(&self.turso_conn, &self.sqlite_conn);
+                    let ivm_result = ivm.check_views(&self.zefirdb_conn, &self.sqlite_conn);
                     if ivm_result.is_fail() {
                         return ivm_result;
                     }
@@ -1036,7 +1040,7 @@ impl Fuzzer {
 
             if self.config.foreign_keys {
                 if let Some(diff) = foreign_key_violations_differ(
-                    &self.turso_conn,
+                    &self.zefirdb_conn,
                     &self.sqlite_conn,
                     self.hidden_rowids(),
                 ) {
@@ -1054,9 +1058,9 @@ impl Fuzzer {
                 }
             }
 
-            let rollback_ended_transaction = transaction_ended(&self.turso_conn, in_transaction);
+            let rollback_ended_transaction = transaction_ended(&self.zefirdb_conn, in_transaction);
             unchecked_write |= stmt.is_ddl || stmt.mutates_data || rollback_ended_transaction;
-            if unchecked_write && self.turso_conn.get_auto_commit() {
+            if unchecked_write && self.zefirdb_conn.get_auto_commit() {
                 unchecked_write = false;
                 self.run_integrity_check(stats, executed_sql, &format!("statement {i}"))?;
             }
@@ -1108,7 +1112,7 @@ impl Fuzzer {
 
         let sql = "PRAGMA integrity_check";
 
-        let turso_result = DifferentialOracle::execute_turso(&self.turso_conn, sql);
+        let zefirdb_result = DifferentialOracle::execute_zefirdb(&self.zefirdb_conn, sql);
         let sqlite_result = DifferentialOracle::execute_sqlite(&self.sqlite_conn, sql);
 
         let check_ok = |result: &QueryResult, db_name: &str| -> Result<()> {
@@ -1134,7 +1138,7 @@ impl Fuzzer {
             }
         };
 
-        for (result, db_name) in [(&turso_result, "Turso"), (&sqlite_result, "SQLite")] {
+        for (result, db_name) in [(&zefirdb_result, "ZefirDB"), (&sqlite_result, "SQLite")] {
             if let Err(e) = check_ok(result, db_name) {
                 let e = e.context(format!("integrity check after {after}"));
                 stats.oracle_failures += 1;
@@ -1149,15 +1153,15 @@ impl Fuzzer {
 
     /// Introspect schemas from both databases and verify they match.
     fn introspect_and_verify_schemas(&self) -> Result<sql_gen::Schema> {
-        let (turso_schema, sqlite_schema) = (
-            SchemaIntrospector::from_turso_with_attached(&self.turso_conn, self.schema_keys())
-                .context("Failed to introspect Turso schema (with attached)")?,
+        let (zefirdb_schema, sqlite_schema) = (
+            SchemaIntrospector::from_zefirdb_with_attached(&self.zefirdb_conn, self.schema_keys())
+                .context("Failed to introspect ZefirDB schema (with attached)")?,
             SchemaIntrospector::from_sqlite_with_attached(&self.sqlite_conn, self.schema_keys())
                 .context("Failed to introspect SQLite schema (with attached)")?,
         );
 
         // Verify table names match (using qualified names to distinguish databases)
-        let turso_tables: std::collections::HashSet<_> = turso_schema
+        let zefirdb_tables: std::collections::HashSet<_> = zefirdb_schema
             .tables
             .iter()
             .map(|t| t.qualified_name())
@@ -1168,15 +1172,15 @@ impl Fuzzer {
             .map(|t| t.qualified_name())
             .collect();
 
-        if turso_tables != sqlite_tables {
+        if zefirdb_tables != sqlite_tables {
             bail!(
-                "Table mismatch: Turso has {:?}, SQLite has {:?}",
-                turso_tables,
+                "Table mismatch: ZefirDB has {:?}, SQLite has {:?}",
+                zefirdb_tables,
                 sqlite_tables
             );
         }
 
-        let turso_indexes: std::collections::HashSet<_> = turso_schema
+        let zefirdb_indexes: std::collections::HashSet<_> = zefirdb_schema
             .indexes
             .iter()
             .map(|i| i.qualified_name())
@@ -1187,15 +1191,15 @@ impl Fuzzer {
             .map(|i| i.qualified_name())
             .collect();
 
-        if turso_indexes != sqlite_indexes {
+        if zefirdb_indexes != sqlite_indexes {
             bail!(
-                "Index mismatch: Turso has {:?}, SQLite has {:?}",
-                turso_indexes,
+                "Index mismatch: ZefirDB has {:?}, SQLite has {:?}",
+                zefirdb_indexes,
                 sqlite_indexes
             );
         }
 
-        let turso_triggers: std::collections::HashSet<_> = turso_schema
+        let zefirdb_triggers: std::collections::HashSet<_> = zefirdb_schema
             .triggers
             .iter()
             .map(|trigger| {
@@ -1216,84 +1220,84 @@ impl Fuzzer {
             })
             .collect();
 
-        if turso_triggers != sqlite_triggers {
+        if zefirdb_triggers != sqlite_triggers {
             bail!(
-                "Trigger mismatch: Turso has {:?}, SQLite has {:?}",
-                turso_triggers,
+                "Trigger mismatch: ZefirDB has {:?}, SQLite has {:?}",
+                zefirdb_triggers,
                 sqlite_triggers
             );
         }
 
         // Verify each table's columns and strict flags match
-        for turso_table in turso_schema.tables.iter() {
+        for zefirdb_table in zefirdb_schema.tables.iter() {
             let sqlite_table = sqlite_schema
                 .tables
                 .iter()
-                .find(|t| t.name == turso_table.name && t.database == turso_table.database)
+                .find(|t| t.name == zefirdb_table.name && t.database == zefirdb_table.database)
                 .expect("Table should exist in SQLite schema");
 
-            if turso_table.strict != sqlite_table.strict {
+            if zefirdb_table.strict != sqlite_table.strict {
                 bail!(
-                    "STRICT mismatch in table '{}': Turso strict={}, SQLite strict={}",
-                    turso_table.name,
-                    turso_table.strict,
+                    "STRICT mismatch in table '{}': ZefirDB strict={}, SQLite strict={}",
+                    zefirdb_table.name,
+                    zefirdb_table.strict,
                     sqlite_table.strict
                 );
             }
 
-            let turso_cols: Vec<_> = turso_table.columns.iter().map(|c| &c.name).collect();
+            let zefirdb_cols: Vec<_> = zefirdb_table.columns.iter().map(|c| &c.name).collect();
             let sqlite_cols: Vec<_> = sqlite_table.columns.iter().map(|c| &c.name).collect();
 
-            if turso_cols != sqlite_cols {
+            if zefirdb_cols != sqlite_cols {
                 bail!(
-                    "Column mismatch in table '{}': Turso has {:?}, SQLite has {:?}",
-                    turso_table.qualified_name(),
-                    turso_cols,
+                    "Column mismatch in table '{}': ZefirDB has {:?}, SQLite has {:?}",
+                    zefirdb_table.qualified_name(),
+                    zefirdb_cols,
                     sqlite_cols
                 );
             }
         }
 
-        for turso_index in turso_schema.indexes.iter() {
+        for zefirdb_index in zefirdb_schema.indexes.iter() {
             let sqlite_index = sqlite_schema
                 .indexes
                 .iter()
-                .find(|i| i.name == turso_index.name && i.database == turso_index.database)
+                .find(|i| i.name == zefirdb_index.name && i.database == zefirdb_index.database)
                 .expect("Index should exist in SQLite schema");
 
-            if turso_index.table_name != sqlite_index.table_name {
+            if zefirdb_index.table_name != sqlite_index.table_name {
                 bail!(
-                    "Index target mismatch for '{}': Turso targets '{}', SQLite targets '{}'",
-                    turso_index.qualified_name(),
-                    turso_index.table_name,
+                    "Index target mismatch for '{}': ZefirDB targets '{}', SQLite targets '{}'",
+                    zefirdb_index.qualified_name(),
+                    zefirdb_index.table_name,
                     sqlite_index.table_name
                 );
             }
 
-            if turso_index.unique != sqlite_index.unique {
+            if zefirdb_index.unique != sqlite_index.unique {
                 bail!(
-                    "UNIQUE mismatch for index '{}': Turso unique={}, SQLite unique={}",
-                    turso_index.qualified_name(),
-                    turso_index.unique,
+                    "UNIQUE mismatch for index '{}': ZefirDB unique={}, SQLite unique={}",
+                    zefirdb_index.qualified_name(),
+                    zefirdb_index.unique,
                     sqlite_index.unique
                 );
             }
 
-            if turso_index.columns != sqlite_index.columns {
+            if zefirdb_index.columns != sqlite_index.columns {
                 bail!(
-                    "Index column mismatch for '{}': Turso has {:?}, SQLite has {:?}",
-                    turso_index.qualified_name(),
-                    turso_index.columns,
+                    "Index column mismatch for '{}': ZefirDB has {:?}, SQLite has {:?}",
+                    zefirdb_index.qualified_name(),
+                    zefirdb_index.columns,
                     sqlite_index.columns
                 );
             }
         }
 
-        if let Some(mismatch) = foreign_key_mismatch(&turso_schema, &sqlite_schema) {
+        if let Some(mismatch) = foreign_key_mismatch(&zefirdb_schema, &sqlite_schema) {
             bail!("{mismatch}");
         }
 
-        Ok(turso_schema)
+        Ok(zefirdb_schema)
     }
 }
 
@@ -1405,10 +1409,10 @@ mod tests {
 
         let pair = crate::shrink::EnginePair::build_strict(&dump).unwrap();
         for sql in ["DROP INDEX temp.idx_unique", "DROP INDEX temp.idx_plain"] {
-            let (turso, sqlite) = pair.run_both(sql);
+            let (zefirdb, sqlite) = pair.run_both(sql);
             assert!(
-                !turso.is_error() && !sqlite.is_error(),
-                "{sql}: turso {turso:?}, sqlite {sqlite:?}"
+                !zefirdb.is_error() && !sqlite.is_error(),
+                "{sql}: zefirdb {zefirdb:?}, sqlite {sqlite:?}"
             );
         }
     }
@@ -1431,10 +1435,10 @@ mod tests {
         let dump = build_state_dump(&schema, "SELECT 1", &query, true);
 
         let pair = crate::shrink::EnginePair::build_strict(&dump).unwrap();
-        let (turso, sqlite) = pair.run_both("DELETE FROM p");
+        let (zefirdb, sqlite) = pair.run_both("DELETE FROM p");
         assert!(
-            turso.is_error() && sqlite.is_error(),
-            "the replay must enforce foreign keys: turso {turso:?}, sqlite {sqlite:?}"
+            zefirdb.is_error() && sqlite.is_error(),
+            "the replay must enforce foreign keys: zefirdb {zefirdb:?}, sqlite {sqlite:?}"
         );
     }
 
@@ -1447,13 +1451,13 @@ mod tests {
             "CREATE TABLE c (pid INTEGER REFERENCES p(id))".to_string(),
         ];
         // Without the mode line the engines would differ here: the bundled
-        // SQLite enforces foreign keys by default, and Turso does not.
+        // SQLite enforces foreign keys by default, and ZefirDB does not.
         let history = replay_history(&executed);
         let pair = crate::shrink::EnginePair::build_from_history(&history).unwrap();
-        let (turso, sqlite) = pair.run_both("INSERT INTO c VALUES (1)");
+        let (zefirdb, sqlite) = pair.run_both("INSERT INTO c VALUES (1)");
         assert!(
-            turso.is_error() && sqlite.is_error(),
-            "the replay must enforce foreign keys: turso {turso:?}, sqlite {sqlite:?}"
+            zefirdb.is_error() && sqlite.is_error(),
+            "the replay must enforce foreign keys: zefirdb {zefirdb:?}, sqlite {sqlite:?}"
         );
     }
 

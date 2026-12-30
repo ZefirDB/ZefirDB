@@ -2,8 +2,8 @@
 //! Insert time is not measured. No helper racing writers.
 //!
 //! ```text
-//! cargo bench -p turso_core --bench checkpoint_n_rows --profile bench-profile
-//! CHECKPOINT_N_ROWS_OUT=/path.csv cargo bench -p turso_core --bench checkpoint_n_rows --profile bench-profile
+//! cargo bench -p zefirdb-core --bench checkpoint_n_rows --profile bench-profile
+//! CHECKPOINT_N_ROWS_OUT=/path.csv cargo bench -p zefirdb-core --bench checkpoint_n_rows --profile bench-profile
 //! CHECKPOINT_N_ROWS_BENCH_LARGE=1  also runs N=2_000_000
 //! ```
 
@@ -18,10 +18,10 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, PlatformIO, SessionRole, StepResult,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -33,7 +33,7 @@ struct Loaded {
     _dir: TempDir,
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_checkpoint_passive_n_rows(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("checkpoint-passive-n-rows");
 

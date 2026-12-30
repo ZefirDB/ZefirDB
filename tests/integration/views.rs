@@ -2,17 +2,17 @@ use super::alter_table::{column_names, schema_with_a_table_t_in_two_namespaces, 
 use super::common::{ExecRows, TempDatabase};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use turso_core::namespace::NamespaceId;
-use turso_core::schema::ident::SqliteIdentRules;
-use turso_core::schema::view::{extract_view_columns, referenced_tables};
-use turso_core::ConnectOpts;
-use turso_core::SessionRole;
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::schema::ident::SqliteIdentRules;
+use zefirdb_core::schema::view::{extract_view_columns, referenced_tables};
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::SessionRole;
 
 #[test]
 fn concurrent_view_expansion_is_not_spuriously_circular() {
     let tmp_db = TempDatabase::builder().with_views(true).build();
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
             .unwrap();
         conn.execute(
@@ -60,7 +60,7 @@ fn create_materialized_view_is_rejected_in_mvcc_mode() {
         .with_views(true)
         .with_mvcc(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v INT)")
         .unwrap();
 

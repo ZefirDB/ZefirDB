@@ -76,9 +76,9 @@ proc launch_testfixture {{prg ""}} {
   if {[file tail $prg]==$prg} { set prg [file join . $prg] }
   set chan [open "|$prg tf_main.tcl" r+]
   fconfigure $chan -buffering line
-  # Turso: the child is a plain tclsh, not the testfixture binary, so it
+  # ZefirDB: the child is a plain tclsh, not the testfixture binary, so it
   # has to load the engine and the harness itself.
-  testfixture $chan "set ::TURSO_CHILD_PROCESS 1; source [file join $::testdir tester.tcl]"
+  testfixture $chan "set ::ZEFIRDB_CHILD_PROCESS 1; source [file join $::testdir tester.tcl]"
   set rc [catch { 
     testfixture $chan "sqlite3_test_control_pending_byte $::sqlite_pending_byte"
   }]

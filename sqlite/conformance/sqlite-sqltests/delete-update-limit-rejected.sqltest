@@ -1,7 +1,7 @@
 @database :memory:
 
 # LIMIT and ORDER BY on DELETE and UPDATE are only valid in SQLite builds
-# compiled with SQLITE_ENABLE_UPDATE_DELETE_LIMIT. Turso matches the default
+# compiled with SQLITE_ENABLE_UPDATE_DELETE_LIMIT. ZefirDB matches the default
 # build and rejects them with a parse error. See issue #6076.
 
 setup schema {

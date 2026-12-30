@@ -4,12 +4,12 @@
 # hidden: the job takes the exit status of the last command only.
 set -e
 
-cargo publish -p turso_macros
-cargo publish -p turso_ext
-cargo publish -p turso_ast
-cargo publish -p turso_parser
-cargo publish -p turso_core
-cargo publish -p turso_sqlite
-cargo publish -p turso_sdk_kit_macros
-cargo publish -p turso_sdk_kit
-cargo publish -p turso
+cargo publish -p zefirdb_macros
+cargo publish -p zefirdb_ext
+cargo publish -p zefirdb_ast
+cargo publish -p zefirdb_parser
+cargo publish -p zefirdb-core
+cargo publish -p zefirdb_sqlite
+cargo publish -p zefirdb_sdk_kit_macros
+cargo publish -p zefirdb_sdk_kit
+cargo publish -p zefirdb

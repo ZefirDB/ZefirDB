@@ -14,7 +14,7 @@ use tracing_subscriber::{
     layer::{Context as LayerContext, SubscriberExt},
     registry::LookupSpan,
 };
-use turso_parser::parser::Parser as SqlParser;
+use zefirdb_parser::parser::Parser as SqlParser;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum OutputFormat {
@@ -25,7 +25,7 @@ enum OutputFormat {
 
 #[derive(Parser, Debug)]
 #[command(name = "stack-report")]
-#[command(about = "Run a SQL payload and summarize turso stacker tracing samples")]
+#[command(about = "Run a SQL payload and summarize zefirdb stacker tracing samples")]
 struct Args {
     /// SQL file to execute. Use '-' to read from stdin.
     #[arg(long = "sql", short = 's')]
@@ -138,7 +138,7 @@ where
     S: Subscriber + for<'lookup> LookupSpan<'lookup>,
 {
     fn enabled(&self, metadata: &tracing::Metadata<'_>, _ctx: LayerContext<'_, S>) -> bool {
-        metadata.target() == "turso_stack" && *metadata.level() <= Level::DEBUG
+        metadata.target() == "zefirdb_stack" && *metadata.level() <= Level::DEBUG
     }
 
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: LayerContext<'_, S>) {
@@ -153,7 +153,7 @@ where
     }
 
     fn on_event(&self, event: &Event<'_>, ctx: LayerContext<'_, S>) {
-        if event.metadata().target() != "turso_stack" {
+        if event.metadata().target() != "zefirdb_stack" {
             return;
         }
 
@@ -274,7 +274,7 @@ where
 
     let scope_segments = scope
         .from_root()
-        .filter(|span| span.metadata().target() == "turso_stack")
+        .filter(|span| span.metadata().target() == "zefirdb_stack")
         .map(|span| {
             let module_path = span
                 .extensions()
@@ -361,7 +361,7 @@ async fn main() -> Result<()> {
     // This single-threaded tool sets the flag before building the database
     // objects, so stack guards consistently emit tracing events.
     unsafe {
-        std::env::set_var("TURSO_TRACE_STACK", "1");
+        std::env::set_var("ZEFIRDB_TRACE_STACK", "1");
     }
 
     let collector = Arc::new(StackCollector::default());
@@ -373,7 +373,7 @@ async fn main() -> Result<()> {
 
     let sql = read_sql(&args.sql)?;
 
-    let db = turso::Builder::new_local(":memory:")
+    let db = zefirdb::Builder::new_local(":memory:")
         .experimental_materialized_views(true)
         .build()
         .await?;
@@ -412,7 +412,7 @@ fn read_sql(path: &PathBuf) -> Result<String> {
 }
 
 async fn execute_sql_payload(
-    conn: &turso::Connection,
+    conn: &zefirdb::Connection,
     sql: &str,
     collector: Arc<StackCollector>,
     args: &Args,
@@ -1020,39 +1020,39 @@ mod tests {
     fn stack_path_does_not_repeat_same_module_for_nested_spans() {
         let scope = vec![
             StackPathSegment {
-                module_path: Some("turso_core::connection".to_string()),
+                module_path: Some("zefirdb_core::connection".to_string()),
                 name: "prepare_with_origin".to_string(),
             },
             StackPathSegment {
-                module_path: Some("turso_core::connection".to_string()),
+                module_path: Some("zefirdb_core::connection".to_string()),
                 name: "compile_cmd".to_string(),
             },
         ];
         let event = StackPathSegment {
-            module_path: Some("turso_core::connection".to_string()),
+            module_path: Some("zefirdb_core::connection".to_string()),
             name: "compile".to_string(),
         };
 
         assert_eq!(
             format_stack_path(&scope, &event),
-            "turso_core::connection::prepare_with_origin::compile_cmd::compile"
+            "zefirdb_core::connection::prepare_with_origin::compile_cmd::compile"
         );
     }
 
     #[test]
     fn stack_path_does_not_append_event_when_it_matches_current_span() {
         let scope = vec![StackPathSegment {
-            module_path: Some("turso_core::connection".to_string()),
+            module_path: Some("zefirdb_core::connection".to_string()),
             name: "prepare_with_origin".to_string(),
         }];
         let event = StackPathSegment {
-            module_path: Some("turso_core::connection".to_string()),
+            module_path: Some("zefirdb_core::connection".to_string()),
             name: "prepare_with_origin".to_string(),
         };
 
         assert_eq!(
             format_stack_path(&scope, &event),
-            "turso_core::connection::prepare_with_origin"
+            "zefirdb_core::connection::prepare_with_origin"
         );
     }
 
@@ -1060,22 +1060,22 @@ mod tests {
     fn stack_path_uses_tracing_style_names_when_scope_moves_to_another_module() {
         let scope = vec![
             StackPathSegment {
-                module_path: Some("turso_core::connection".to_string()),
+                module_path: Some("zefirdb_core::connection".to_string()),
                 name: "prepare_with_origin".to_string(),
             },
             StackPathSegment {
-                module_path: Some("turso_core::translate".to_string()),
+                module_path: Some("zefirdb_core::translate".to_string()),
                 name: "translate".to_string(),
             },
         ];
         let event = StackPathSegment {
-            module_path: Some("turso_core::translate".to_string()),
+            module_path: Some("zefirdb_core::translate".to_string()),
             name: "dispatch".to_string(),
         };
 
         assert_eq!(
             format_stack_path(&scope, &event),
-            "turso_core::connection::prepare_with_origin::translate::dispatch"
+            "zefirdb_core::connection::prepare_with_origin::translate::dispatch"
         );
     }
 

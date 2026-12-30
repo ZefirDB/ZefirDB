@@ -1,4 +1,4 @@
-use crate::common::{do_flush, limbo_exec_rows, sqlite_exec_rows, ExecRows, TempDatabase};
+use crate::common::{do_flush, sqlite_exec_rows, zefirdb_exec_rows, ExecRows, TempDatabase};
 use crate::unreliable_io::UnreliableIo;
 use anyhow::Context;
 use asserting::prelude::*;
@@ -9,8 +9,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, OpenFlags, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
 const PAGE_SIZE_OFFSET: u64 = 16;
 const RESERVED_SPACE_OFFSET: u64 = 20;
@@ -38,13 +38,13 @@ fn read_header_reserved_space(path: &Path) -> anyhow::Result<u8> {
 }
 
 fn checkpoint_attached_database(
-    conn: &std::sync::Arc<turso_core::Connection>,
+    conn: &std::sync::Arc<zefirdb_core::Connection>,
     db: &TempDatabase,
     alias: &str,
 ) -> anyhow::Result<()> {
     do_flush(conn, db)?;
     let pragma = format!("PRAGMA {alias}.wal_checkpoint(TRUNCATE)");
-    let _ = limbo_exec_rows(conn, &pragma);
+    let _ = zefirdb_exec_rows(conn, &pragma);
     do_flush(conn, db)?;
     Ok(())
 }
@@ -92,19 +92,22 @@ fn test_attached_checkpoint_uses_attached_synchronous_mode() -> anyhow::Result<(
     conn.execute("INSERT INTO aux.t VALUES (1)")?;
     io.mark_all_durable();
 
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA aux.wal_checkpoint(PASSIVE)"))
-        .described_as("the aux checkpoint must backfill WAL frames")
-        .single_element()
-        .satisfies(|row| {
-            matches!(
-                row.as_slice(),
-                [
-                    rusqlite::types::Value::Integer(0),
-                    rusqlite::types::Value::Integer(_),
-                    rusqlite::types::Value::Integer(backfilled),
-                ] if *backfilled > 0
-            )
-        });
+    assert_that!(zefirdb_exec_rows(
+        &conn,
+        "PRAGMA aux.wal_checkpoint(PASSIVE)"
+    ))
+    .described_as("the aux checkpoint must backfill WAL frames")
+    .single_element()
+    .satisfies(|row| {
+        matches!(
+            row.as_slice(),
+            [
+                rusqlite::types::Value::Integer(0),
+                rusqlite::types::Value::Integer(_),
+                rusqlite::types::Value::Integer(backfilled),
+            ] if *backfilled > 0
+        )
+    });
     assert!(
         !io.has_unsynced_writes(AUX_PATH),
         "the aux checkpoint must fsync using aux.synchronous=FULL"
@@ -122,7 +125,7 @@ fn test_attached_mvcc_checkpoint_uses_attached_passive_setting() -> anyhow::Resu
         )
         .with_mvcc(true)
         .build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA main.wal_checkpoint(PASSIVE)")?;
 
     let aux_path = db.path.with_extension("attach_mvcc_checkpoint_mode.db");
@@ -194,7 +197,7 @@ fn test_attached_mvcc_auto_checkpoint_uses_attached_pager_and_sync_mode() -> any
 fn open_unreliable_attached_database(
     io: Arc<UnreliableIo>,
     path: &str,
-) -> anyhow::Result<Arc<turso_core::Connection>> {
+) -> anyhow::Result<Arc<zefirdb_core::Connection>> {
     let db = Database::open_file_with_flags(
         io,
         path,
@@ -206,7 +209,7 @@ fn open_unreliable_attached_database(
     Ok(db.connect(ConnectOpts::new(SessionRole::Superuser))?)
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attached_schema_refreshes_after_other_connection_create(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -218,8 +221,8 @@ fn test_attached_schema_refreshes_after_other_connection_create(
         .to_string_lossy()
         .to_string();
 
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1.execute(format!("ATTACH '{aux_path}' AS aux"))?;
     conn2.execute(format!("ATTACH '{aux_path}' AS aux"))?;
@@ -227,25 +230,25 @@ fn test_attached_schema_refreshes_after_other_connection_create(
     conn1.execute("CREATE TABLE aux.bootstrap (x INTEGER)")?;
 
     // Populate conn2's attached-schema cache before conn1 adds another table.
-    let _ = limbo_exec_rows(&conn2, "SELECT * FROM aux.bootstrap");
+    let _ = zefirdb_exec_rows(&conn2, "SELECT * FROM aux.bootstrap");
 
     conn1.execute("CREATE TABLE aux.created_later (y INTEGER)")?;
     conn1.execute("INSERT INTO aux.created_later VALUES (1)")?;
 
-    assert_that!(limbo_exec_rows(&conn2, "SELECT y FROM aux.created_later"))
+    assert_that!(zefirdb_exec_rows(&conn2, "SELECT y FROM aux.created_later"))
         .described_as("conn2 should see the newly created attached table")
         .is_equal_to(vec![row![1]]);
 
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attached_write_does_not_upgrade_stale_main_snapshot(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let aux_path = tmp_db.path.with_extension("attach_busy_snapshot.db");
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     conn1.execute("CREATE TABLE main_t(x INTEGER)")?;
     conn1.execute("INSERT INTO main_t VALUES (1)")?;
@@ -256,7 +259,7 @@ fn test_attached_write_does_not_upgrade_stale_main_snapshot(
     conn1.execute("INSERT INTO aux.t VALUES (1)")?;
 
     conn1.execute("BEGIN")?;
-    assert_that!(limbo_exec_rows(&conn1, "SELECT x FROM main_t")).is_equal_to(vec![row![1]]);
+    assert_that!(zefirdb_exec_rows(&conn1, "SELECT x FROM main_t")).is_equal_to(vec![row![1]]);
 
     conn2
         .execute("UPDATE main_t SET x = 2")
@@ -268,14 +271,14 @@ fn test_attached_write_does_not_upgrade_stale_main_snapshot(
     conn1
         .execute("DELETE FROM aux.t")
         .context("delete from aux")?;
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn1,
         "SELECT x FROM aux.t INDEXED BY t_x"
     ))
     .is_empty();
-    assert_that!(limbo_exec_rows(&conn1, "SELECT x FROM main_t")).is_equal_to(vec![row![1]]);
+    assert_that!(zefirdb_exec_rows(&conn1, "SELECT x FROM main_t")).is_equal_to(vec![row![1]]);
     conn1.execute("ROLLBACK")?;
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn1,
         "SELECT x FROM aux.t INDEXED BY t_x"
     ))
@@ -285,10 +288,10 @@ fn test_attached_write_does_not_upgrade_stale_main_snapshot(
 
 /// VACUUM INTO an empty file that is attached on the same connection must
 /// leave the attached schema usable, with or without tables in the copy.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_vacuum_into_attached_empty_file(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let empty_main_path = db.path.with_extension("vacuum_empty_main.db");
     conn.execute(format!(
@@ -297,30 +300,33 @@ fn test_vacuum_into_attached_empty_file(_tmp_db: TempDatabase) -> anyhow::Result
     ))?;
     conn.execute("PRAGMA user_version = 3")?;
     conn.execute(format!("VACUUM INTO '{}'", empty_main_path.display()))?;
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA empty_copy.user_version"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA empty_copy.user_version"))
         .is_equal_to(vec![row![3]]);
     conn.execute("CREATE TABLE empty_copy.u(y)")?;
-    assert_that!(limbo_exec_rows(&conn, "SELECT count(*) FROM empty_copy.u"))
-        .is_equal_to(vec![row![0]]);
+    assert_that!(zefirdb_exec_rows(
+        &conn,
+        "SELECT count(*) FROM empty_copy.u"
+    ))
+    .is_equal_to(vec![row![0]]);
 
     let aux_path = db.path.with_extension("vacuum_aux.db");
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     conn.execute("CREATE TABLE t(x)")?;
     conn.execute("INSERT INTO t VALUES (5)")?;
     conn.execute(format!("VACUUM INTO '{}'", aux_path.display()))?;
-    assert_that!(limbo_exec_rows(&conn, "SELECT x FROM aux.t")).is_equal_to(vec![row![5]]);
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT x FROM aux.t")).is_equal_to(vec![row![5]]);
     conn.execute("INSERT INTO aux.t VALUES (6)")?;
-    assert_that!(limbo_exec_rows(&conn, "SELECT x FROM aux.t ORDER BY x"))
+    assert_that!(zefirdb_exec_rows(&conn, "SELECT x FROM aux.t ORDER BY x"))
         .is_equal_to(vec![row![5], row![6]]);
-    assert_that!(limbo_exec_rows(&conn, "PRAGMA aux.integrity_check"))
+    assert_that!(zefirdb_exec_rows(&conn, "PRAGMA aux.integrity_check"))
         .is_equal_to(vec![row!["ok"]]);
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_attach_inherits_main_page_size(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA page_size = 8192")?;
 
     let aux_path = db.path.with_extension("attach_page_size.db");
@@ -332,12 +338,12 @@ fn test_fresh_attach_inherits_main_page_size(_tmp_db: TempDatabase) -> anyhow::R
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_attach_inherits_main_reserved_space(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     const RESERVED_BYTES: u8 = 48;
 
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.set_reserved_bytes(RESERVED_BYTES)?;
 
     let aux_path = db.path.with_extension("attach_reserved_space.db");
@@ -349,7 +355,7 @@ fn test_fresh_attach_inherits_main_reserved_space(_tmp_db: TempDatabase) -> anyh
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_attach_from_legacy_main_respects_attached_reserved_space_minimum(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -366,7 +372,7 @@ fn test_fresh_attach_from_legacy_main_respects_attached_reserved_space_minimum(
         .with_db_path(&main_path)
         .with_opts(DatabaseOpts::new().with_encryption(true).with_attach(true))
         .build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
     conn.execute("CREATE TABLE aux.t(x INTEGER)")?;
@@ -380,10 +386,10 @@ fn test_fresh_attach_from_legacy_main_respects_attached_reserved_space_minimum(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_attach_inherits_mvcc_before_first_write(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.pragma_update("journal_mode", "'mvcc'")?;
 
     let aux_path = db.path.with_extension("attach_mvcc.db");
@@ -411,7 +417,7 @@ fn test_fresh_attach_inherits_mvcc_before_first_write(_tmp_db: TempDatabase) -> 
 #[test]
 fn test_fresh_mvcc_attach_installs_wal_before_bootstrap() -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
 
     let aux_path = db.path.with_extension("attach_mvcc_wal.db");
@@ -433,7 +439,7 @@ fn test_fresh_mvcc_attach_installs_wal_before_bootstrap() -> anyhow::Result<()> 
 #[test]
 fn test_fresh_mvcc_attach_reuses_database_shared_wal() -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA journal_mode = 'mvcc'")?;
 
     let aux_path = db.path.with_extension("attach_mvcc_shared_wal.db");
@@ -452,7 +458,7 @@ fn test_fresh_mvcc_attach_reuses_database_shared_wal() -> anyhow::Result<()> {
 #[test]
 fn test_ddl_in_one_transaction_changes_the_schema_in_place() -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let aux_path = db.path.with_extension("attach_ddl_in_place.db");
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
 
@@ -493,10 +499,10 @@ fn test_ddl_in_one_transaction_changes_the_schema_in_place() -> anyhow::Result<(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_rejects_initialized_page_size_mismatch(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("PRAGMA page_size = 8192")?;
     conn.execute("CREATE TABLE main_t(x INTEGER)")?;
 
@@ -524,10 +530,10 @@ fn test_attach_rejects_initialized_page_size_mismatch(_tmp_db: TempDatabase) -> 
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_rejects_fresh_read_only_database(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let aux_path = db.path.with_extension("attach_read_only.db");
     File::create(&aux_path)?;
@@ -554,7 +560,7 @@ fn test_attach_rejects_fresh_read_only_database(_tmp_db: TempDatabase) -> anyhow
 /// attaches an empty database, the same thing SQLite's
 /// `pagerOpenWalIfPresent()` does when it finds a WAL next to a zero-page
 /// database.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_discards_orphan_wal_of_zero_byte_database(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -582,10 +588,10 @@ fn test_attach_discards_orphan_wal_of_zero_byte_database(
     assert_that!(std::fs::metadata(&aux_path)?.len()).is_zero();
 
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
-    assert_that!(limbo_exec_rows(
+    assert_that!(zefirdb_exec_rows(
         &conn,
         "SELECT count(*) FROM aux.sqlite_schema"
     ))
@@ -598,7 +604,7 @@ fn test_attach_discards_orphan_wal_of_zero_byte_database(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_fresh_mvcc_attach_rejects_custom_durable_storage_without_attached_backend(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -609,7 +615,7 @@ fn test_fresh_mvcc_attach_rejects_custom_durable_storage_without_attached_backen
     let file = tmp_db
         .io
         .open_file(log_path.to_str().unwrap(), OpenFlags::default(), false)?;
-    let durable_storage = Arc::new(turso_core::mvcc::persistent_storage::Storage::new(
+    let durable_storage = Arc::new(zefirdb_core::mvcc::persistent_storage::Storage::new(
         file,
         tmp_db.io.clone(),
         None,
@@ -618,10 +624,10 @@ fn test_fresh_mvcc_attach_rejects_custom_durable_storage_without_attached_backen
     let db = Database::open(
         tmp_db.io.clone(),
         db_path.to_str().unwrap(),
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .db_opts(DatabaseOpts::new().with_attach(true))
             .durable_storage(
-                durable_storage as Arc<dyn turso_core::mvcc::persistent_storage::DurableStorage>,
+                durable_storage as Arc<dyn zefirdb_core::mvcc::persistent_storage::DurableStorage>,
             ),
     )?;
     let conn = db.connect(ConnectOpts::new(SessionRole::Superuser))?;
@@ -639,10 +645,10 @@ fn test_fresh_mvcc_attach_rejects_custom_durable_storage_without_attached_backen
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_supports_generated_columns_on_reattach(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let aux_path = db.path.with_extension("attach_generated_columns.db");
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
@@ -657,10 +663,10 @@ fn test_attach_supports_generated_columns_on_reattach(_tmp_db: TempDatabase) -> 
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attach_inherits_index_method_flag_on_reattach(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new().with_index_method(true));
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     let aux_path = db.path.with_extension("attach_index_method.db");
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
@@ -685,12 +691,12 @@ fn test_attach_inherits_index_method_flag_on_reattach(_tmp_db: TempDatabase) -> 
 /// writer of its own (another connection did the earlier write), which is
 /// what routes its open_write through the cached read state.
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attached_fts_insert_after_warm_read_is_searchable(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new().with_index_method(true));
-    let seeder = db.connect_limbo();
+    let seeder = db.connect_zefirdb();
 
     let aux_path = db.path.with_extension("attached_fts_warm_read.db");
     seeder.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
@@ -698,7 +704,7 @@ fn test_attached_fts_insert_after_warm_read_is_searchable(
     seeder.execute("CREATE INDEX aux.docs_fts ON docs USING fts(content)")?;
     seeder.execute("INSERT INTO aux.docs VALUES (1, 'hello world')")?;
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
 
     // Warm this connection's cached FTS read state for the attached index.
@@ -735,10 +741,10 @@ fn test_attached_fts_insert_after_warm_read_is_searchable(
 }
 
 #[cfg(all(feature = "fts", not(target_family = "wasm")))]
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_attached_mvcc_fts_uses_attached_store(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new().with_index_method(true));
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     let aux_path = db.path.with_extension("attached_mvcc_fts.db");
 
     conn.execute(format!("ATTACH '{}' AS aux", aux_path.display()))?;
@@ -777,12 +783,12 @@ fn test_attached_mvcc_fts_uses_attached_store(_tmp_db: TempDatabase) -> anyhow::
 #[test]
 fn test_attach_create_stores_canonical_schema_sql() -> anyhow::Result<()> {
     let aux_db = TempDatabase::builder().build();
-    let aux_conn = aux_db.connect_limbo();
+    let aux_conn = aux_db.connect_zefirdb();
     aux_conn.execute("CREATE TABLE t(name TEXT)")?;
     do_flush(&aux_conn, &aux_db)?;
 
     let db = attach_enabled_db(DatabaseOpts::new());
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute(format!("ATTACH '{}' AS aux", aux_db.path.display()))?;
     conn.execute("CREATE TABLE aux.t2(col TEXT)")?;
@@ -808,7 +814,7 @@ fn test_attach_create_stores_canonical_schema_sql() -> anyhow::Result<()> {
 #[test]
 fn test_attach_create_stores_canonical_schema_sql_on_main() -> anyhow::Result<()> {
     let db = TempDatabase::builder().build();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(name TEXT)")?;
     do_flush(&conn, &db)?;
 
@@ -832,7 +838,7 @@ fn test_attach_create_stores_canonical_schema_sql_on_main() -> anyhow::Result<()
 // Transaction-opcode emission tests
 //
 // SQLite emits `Transaction` for every open database (main, temp, each
-// attached) on `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE`. Verify that turso
+// attached) on `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE`. Verify that zefirdb
 // emits the same number, covering the db-id set we expect.
 // ---------------------------------------------------------------------------
 
@@ -856,116 +862,117 @@ fn transaction_db_ids_from_explain(rows: &[Vec<rusqlite::types::Value>]) -> Vec<
         .collect()
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_transaction_count_no_attached(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let turso = db.connect_limbo();
+    let zefirdb = db.connect_zefirdb();
     let sqlite = RusqliteConnection::open_in_memory()?;
 
-    let turso_ids =
-        transaction_db_ids_from_explain(&limbo_exec_rows(&turso, "EXPLAIN BEGIN IMMEDIATE"));
+    let zefirdb_ids =
+        transaction_db_ids_from_explain(&zefirdb_exec_rows(&zefirdb, "EXPLAIN BEGIN IMMEDIATE"));
     let sqlite_ids =
         transaction_db_ids_from_explain(&sqlite_exec_rows(&sqlite, "EXPLAIN BEGIN IMMEDIATE"));
 
-    assert_that!(&turso_ids).has_length(sqlite_ids.len());
+    assert_that!(&zefirdb_ids).has_length(sqlite_ids.len());
     // Transaction for main, which is db 0.
-    assert_that!(turso_ids).contains(0);
+    assert_that!(zefirdb_ids).contains(0);
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_transaction_count_one_attached(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let turso = db.connect_limbo();
+    let zefirdb = db.connect_zefirdb();
     let sqlite = RusqliteConnection::open_in_memory()?;
 
-    turso.execute("ATTACH ':memory:' AS aux")?;
+    zefirdb.execute("ATTACH ':memory:' AS aux")?;
     sqlite.execute("ATTACH ':memory:' AS aux", params![])?;
 
-    turso.execute("CREATE TABLE aux.t(x INTEGER)")?;
+    zefirdb.execute("CREATE TABLE aux.t(x INTEGER)")?;
     sqlite.execute("CREATE TABLE aux.t(x INTEGER)", params![])?;
 
-    let turso_ids =
-        transaction_db_ids_from_explain(&limbo_exec_rows(&turso, "EXPLAIN BEGIN IMMEDIATE"));
+    let zefirdb_ids =
+        transaction_db_ids_from_explain(&zefirdb_exec_rows(&zefirdb, "EXPLAIN BEGIN IMMEDIATE"));
     let sqlite_ids =
         transaction_db_ids_from_explain(&sqlite_exec_rows(&sqlite, "EXPLAIN BEGIN IMMEDIATE"));
 
-    assert_that!(&turso_ids).has_length(sqlite_ids.len());
+    assert_that!(&zefirdb_ids).has_length(sqlite_ids.len());
     // Transaction for main, then for the attached database, which gets
     // index 2 because slot 1 is always temp.
-    assert_that!(turso_ids)
+    assert_that!(zefirdb_ids)
         .contains(0)
         .any_satisfies(|db_id| *db_id >= 2);
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_transaction_count_two_attached(
     _tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let turso = db.connect_limbo();
+    let zefirdb = db.connect_zefirdb();
     let sqlite = RusqliteConnection::open_in_memory()?;
 
     for alias in ["aux1", "aux2"] {
-        turso.execute(format!("ATTACH ':memory:' AS {alias}"))?;
+        zefirdb.execute(format!("ATTACH ':memory:' AS {alias}"))?;
         sqlite.execute(&format!("ATTACH ':memory:' AS {alias}"), params![])?;
-        turso.execute(format!("CREATE TABLE {alias}.t(x INTEGER)"))?;
+        zefirdb.execute(format!("CREATE TABLE {alias}.t(x INTEGER)"))?;
         sqlite.execute(&format!("CREATE TABLE {alias}.t(x INTEGER)"), params![])?;
     }
 
-    let turso_ids =
-        transaction_db_ids_from_explain(&limbo_exec_rows(&turso, "EXPLAIN BEGIN IMMEDIATE"));
+    let zefirdb_ids =
+        transaction_db_ids_from_explain(&zefirdb_exec_rows(&zefirdb, "EXPLAIN BEGIN IMMEDIATE"));
     let sqlite_ids =
         transaction_db_ids_from_explain(&sqlite_exec_rows(&sqlite, "EXPLAIN BEGIN IMMEDIATE"));
 
-    assert_that!(&turso_ids).has_length(sqlite_ids.len());
+    assert_that!(&zefirdb_ids).has_length(sqlite_ids.len());
     // Transaction for main, then for both attached databases.
-    assert_that!(&turso_ids).contains(&0);
-    assert_that!(turso_ids)
+    assert_that!(&zefirdb_ids).contains(&0);
+    assert_that!(zefirdb_ids)
         .filtered_on(|db_id| *db_id >= 2)
         .has_length(2);
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_immediate_transaction_count_with_temp(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let turso = db.connect_limbo();
+    let zefirdb = db.connect_zefirdb();
     let sqlite = RusqliteConnection::open_in_memory()?;
 
-    turso.execute("CREATE TEMP TABLE tt(v INTEGER)")?;
+    zefirdb.execute("CREATE TEMP TABLE tt(v INTEGER)")?;
     sqlite.execute("CREATE TEMP TABLE tt(v INTEGER)", params![])?;
 
-    let turso_ids =
-        transaction_db_ids_from_explain(&limbo_exec_rows(&turso, "EXPLAIN BEGIN IMMEDIATE"));
+    let zefirdb_ids =
+        transaction_db_ids_from_explain(&zefirdb_exec_rows(&zefirdb, "EXPLAIN BEGIN IMMEDIATE"));
     let sqlite_ids =
         transaction_db_ids_from_explain(&sqlite_exec_rows(&sqlite, "EXPLAIN BEGIN IMMEDIATE"));
 
-    assert_that!(&turso_ids).has_length(sqlite_ids.len());
+    assert_that!(&zefirdb_ids).has_length(sqlite_ids.len());
     // Transaction for main and for temp, which is db 1.
-    assert_that!(turso_ids).contains(0).contains(1);
+    assert_that!(zefirdb_ids).contains(0).contains(1);
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_begin_deferred_emits_no_transaction_opcodes(_tmp_db: TempDatabase) -> anyhow::Result<()> {
     let db = attach_enabled_db(DatabaseOpts::new());
-    let turso = db.connect_limbo();
+    let zefirdb = db.connect_zefirdb();
     let sqlite = RusqliteConnection::open_in_memory()?;
 
-    turso.execute("ATTACH ':memory:' AS aux")?;
+    zefirdb.execute("ATTACH ':memory:' AS aux")?;
     sqlite.execute("ATTACH ':memory:' AS aux", params![])?;
-    turso.execute("CREATE TABLE aux.t(x INTEGER)")?;
+    zefirdb.execute("CREATE TABLE aux.t(x INTEGER)")?;
     sqlite.execute("CREATE TABLE aux.t(x INTEGER)", params![])?;
 
-    let turso_ids = transaction_db_ids_from_explain(&limbo_exec_rows(&turso, "EXPLAIN BEGIN"));
+    let zefirdb_ids =
+        transaction_db_ids_from_explain(&zefirdb_exec_rows(&zefirdb, "EXPLAIN BEGIN"));
     let sqlite_ids = transaction_db_ids_from_explain(&sqlite_exec_rows(&sqlite, "EXPLAIN BEGIN"));
 
     // BEGIN is deferred, so it emits no Transaction opcode at all.
-    assert_that!(turso_ids).is_empty();
+    assert_that!(zefirdb_ids).is_empty();
     assert!(
         sqlite_ids.is_empty(),
         "SQLite BEGIN (deferred) should emit no Transaction opcodes, got: {sqlite_ids:?}"
@@ -1027,14 +1034,14 @@ fn test_attached_write_txn_rolled_back_after_io_error() -> anyhow::Result<()> {
     // transaction. If it leaked, this main-only statement commits the
     // leftover transaction at halt, hits the still-failing attached read,
     // and errors even though it never touches the attached database.
-    let rows = limbo_exec_rows(&conn, "SELECT count(*) FROM main_t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT count(*) FROM main_t");
     assert_eq!(rows, vec![vec![rusqlite::types::Value::Integer(1)]]);
 
     io.clear_fault();
 
     // The connection keeps working normally afterwards.
     conn.execute("UPDATE aux1.t SET a = a + 10")?;
-    let rows = limbo_exec_rows(&conn, "SELECT a FROM aux1.t ORDER BY a");
+    let rows = zefirdb_exec_rows(&conn, "SELECT a FROM aux1.t ORDER BY a");
     assert_eq!(
         rows,
         vec![
@@ -1047,7 +1054,7 @@ fn test_attached_write_txn_rolled_back_after_io_error() -> anyhow::Result<()> {
 
 #[test]
 fn test_savepoint_loads_evicted_attached_header_before_mirroring() {
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::MemoryIO::new());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::MemoryIO::new());
     let db = Database::open_file_with_flags(
         io,
         "savepoint-main.db",
@@ -1081,7 +1088,7 @@ fn test_savepoint_loads_evicted_attached_header_before_mirroring() {
 #[test]
 fn test_attach_same_alias_while_first_attach_waits_for_io() -> anyhow::Result<()> {
     use crate::queued_io::QueuedIo;
-    use turso_core::{OpenOptions, PlatformIO, StepResult, IO};
+    use zefirdb_core::{OpenOptions, PlatformIO, StepResult, IO};
 
     let dir = TempDir::new()?;
     let mut paths = Vec::new();
@@ -1130,12 +1137,12 @@ fn test_attach_same_alias_while_first_attach_waits_for_io() -> anyhow::Result<()
     assert_eq!(err.to_string(), "database aux is already in use");
 
     // `aux` still names the second database, and only once.
-    let aux_rows: Vec<_> = limbo_exec_rows(&conn, "PRAGMA database_list")
+    let aux_rows: Vec<_> = zefirdb_exec_rows(&conn, "PRAGMA database_list")
         .into_iter()
         .filter(|row| row[1] == rusqlite::types::Value::Text("aux".to_string()))
         .collect();
     assert_eq!(aux_rows.len(), 1);
-    let rows = limbo_exec_rows(&conn, "SELECT v FROM aux.t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT v FROM aux.t");
     assert_eq!(
         rows,
         vec![vec![rusqlite::types::Value::Text("second".to_string())]]
@@ -1146,7 +1153,7 @@ fn test_attach_same_alias_while_first_attach_waits_for_io() -> anyhow::Result<()
     // attached under it.
     conn.execute("DETACH aux")?;
     conn.execute(format!("ATTACH '{}' AS aux", paths[0]))?;
-    let rows = limbo_exec_rows(&conn, "SELECT v FROM aux.t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT v FROM aux.t");
     assert_eq!(
         rows,
         vec![vec![rusqlite::types::Value::Text("first".to_string())]]
@@ -1160,9 +1167,9 @@ fn test_attach_same_alias_while_first_attach_waits_for_io() -> anyhow::Result<()
 /// main pager kept the savepoints of the ended transaction. A later
 /// `SAVEPOINT b` that started a new transaction then sat above a stale
 /// savepoint, so `RELEASE b` did not commit and a later ROLLBACK discarded
-/// the writes made after the error. Each script runs on SQLite and on Turso,
+/// the writes made after the error. Each script runs on SQLite and on ZefirDB,
 /// and the result of every statement and the final rows must match.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_rollback_conflict_on_attached_db_closes_savepoints(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
@@ -1233,26 +1240,26 @@ fn test_rollback_conflict_on_attached_db_closes_savepoints(
                     .to_string_lossy()
                     .to_string()
             };
-            let limbo = tmp_db.connect_limbo();
+            let zefirdb = tmp_db.connect_zefirdb();
             let sqlite = RusqliteConnection::open_in_memory()?;
-            limbo.execute(format!("ATTACH '{aux}' AS aux"))?;
+            zefirdb.execute(format!("ATTACH '{aux}' AS aux"))?;
             sqlite.execute_batch(&format!("ATTACH '{sqlite_aux}' AS aux"))?;
             for sql in script.iter() {
-                let limbo_ok = limbo.execute(sql).is_ok();
+                let zefirdb_ok = zefirdb.execute(sql).is_ok();
                 let sqlite_ok = sqlite.execute_batch(sql).is_ok();
                 assert_eq!(
-                    limbo_ok, sqlite_ok,
+                    zefirdb_ok, sqlite_ok,
                     "script {i}, aux {aux_name}: `{sql}` succeeded in only one engine"
                 );
             }
             assert_eq!(
-                limbo_exec_rows(&limbo, "SELECT * FROM aux.t ORDER BY a"),
+                zefirdb_exec_rows(&zefirdb, "SELECT * FROM aux.t ORDER BY a"),
                 sqlite_exec_rows(&sqlite, "SELECT * FROM aux.t ORDER BY a"),
                 "script {i}, aux {aux_name}"
             );
-            limbo.execute("DETACH aux")?;
+            zefirdb.execute("DETACH aux")?;
             if script[0].starts_with("CREATE TABLE main.m") {
-                limbo.execute("DROP TABLE main.m")?;
+                zefirdb.execute("DROP TABLE main.m")?;
             }
         }
     }
@@ -1262,10 +1269,10 @@ fn test_rollback_conflict_on_attached_db_closes_savepoints(
 /// SQLITE_FULL rolls back only the failing statement when the statement has a
 /// statement savepoint, and the transaction and its savepoints stay open. A
 /// statement that wrote only to an attached or temp database did not mark its
-/// statement savepoint for error cleanup, so Turso rolled back the whole
+/// statement savepoint for error cleanup, so ZefirDB rolled back the whole
 /// transaction, a later `RELEASE b` committed the rows written after the
 /// error, and the final ROLLBACK failed. Each script runs on SQLite and on
-/// Turso, and the result of every statement and the rows after it must match.
+/// ZefirDB, and the result of every statement and the rows after it must match.
 #[test]
 fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::Result<()> {
     let tail: &[&str] = &[
@@ -1300,11 +1307,11 @@ fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::
     ] {
         let tmp_db = attach_enabled_db(DatabaseOpts::new());
         let sqlite_dir = TempDir::new()?;
-        let limbo = tmp_db.connect_limbo();
+        let zefirdb = tmp_db.connect_zefirdb();
         let sqlite = RusqliteConnection::open(sqlite_dir.path().join("main.db"))?;
         let label = format!("{db_name}, attach file: {attach:?}");
         if let Some(on_disk) = attach {
-            let (limbo_aux, sqlite_aux) = if on_disk {
+            let (zefirdb_aux, sqlite_aux) = if on_disk {
                 (
                     tmp_db
                         .path
@@ -1322,7 +1329,7 @@ fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::
             } else {
                 (":memory:".to_string(), ":memory:".to_string())
             };
-            limbo.execute(format!("ATTACH '{limbo_aux}' AS aux"))?;
+            zefirdb.execute(format!("ATTACH '{zefirdb_aux}' AS aux"))?;
             sqlite.execute_batch(&format!("ATTACH '{sqlite_aux}' AS aux"))?;
         }
         let setup = [
@@ -1336,7 +1343,7 @@ fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::
             .chain(tail.iter())
             .map(|s| s.replace("{db}", db_name))
         {
-            let limbo_result = limbo.execute(&sql).map_err(|e| e.to_string());
+            let zefirdb_result = zefirdb.execute(&sql).map_err(|e| e.to_string());
             let sqlite_result = sqlite.execute_batch(&sql).map_err(|e| e.to_string());
             if sqlite_result
                 .as_ref()
@@ -1345,12 +1352,12 @@ fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::
                 full_errors += 1;
             }
             assert_eq!(
-                limbo_result.is_ok(),
+                zefirdb_result.is_ok(),
                 sqlite_result.is_ok(),
-                "{label}: `{sql}`: turso {limbo_result:?}, sqlite {sqlite_result:?}"
+                "{label}: `{sql}`: zefirdb {zefirdb_result:?}, sqlite {sqlite_result:?}"
             );
             assert_eq!(
-                limbo_exec_rows(&limbo, &rows_sql),
+                zefirdb_exec_rows(&zefirdb, &rows_sql),
                 sqlite_exec_rows(&sqlite, &rows_sql),
                 "{label}: rows after `{sql}`"
             );
@@ -1360,7 +1367,7 @@ fn test_database_full_on_attached_db_rolls_back_only_the_statement() -> anyhow::
                 let page_count: i64 =
                     sqlite.query_row(&format!("PRAGMA {db_name}.page_count"), [], |r| r.get(0))?;
                 let pragma = format!("PRAGMA {db_name}.max_page_count={}", page_count + 1);
-                limbo_exec_rows(&limbo, &pragma);
+                zefirdb_exec_rows(&zefirdb, &pragma);
                 sqlite.query_row(&pragma, [], |_| Ok(()))?;
             }
         }
@@ -1395,7 +1402,7 @@ fn test_busy_insert_next_to_pending_select_rolls_back_attached_mvcc_tx() -> anyh
 fn busy_insert_into_attached_mvcc_db(pending_select: bool) -> anyhow::Result<()> {
     use crate::queued_io::QueuedIo;
     use rusqlite::types::Value;
-    use turso_core::{LimboError, OpenOptions, PlatformIO, StepResult};
+    use zefirdb_core::{OpenOptions, PlatformIO, StepResult, ZefirError};
 
     let opts = || {
         OpenOptions::new(Arc::new(SqliteDialect))
@@ -1435,7 +1442,7 @@ fn busy_insert_into_attached_mvcc_db(pending_select: bool) -> anyhow::Result<()>
         let mut select = y.prepare("SELECT id FROM aux.at")?;
         let res = select.step();
         assert!(
-            matches!(res, Ok(StepResult::Busy) | Err(LimboError::Busy)),
+            matches!(res, Ok(StepResult::Busy) | Err(ZefirError::Busy)),
             "the SELECT must fail while the DDL runs: {res:?}"
         );
         Some(select)
@@ -1445,7 +1452,7 @@ fn busy_insert_into_attached_mvcc_db(pending_select: bool) -> anyhow::Result<()>
     let err = y
         .execute("INSERT INTO aux.at VALUES (1, 'a')")
         .expect_err("the INSERT must fail while the DDL runs");
-    assert!(matches!(err, LimboError::Busy), "{err:?}");
+    assert!(matches!(err, ZefirError::Busy), "{err:?}");
     drop(select);
     loop {
         match ddl.step()? {
@@ -1463,7 +1470,7 @@ fn busy_insert_into_attached_mvcc_db(pending_select: bool) -> anyhow::Result<()>
     y.execute("DETACH aux")?;
     y.execute("INSERT INTO t VALUES (100, 'y')")?;
     z.execute("INSERT INTO aux.at VALUES (5, 'b')")?;
-    let rows = limbo_exec_rows(&z, "SELECT id, v FROM aux.at");
+    let rows = zefirdb_exec_rows(&z, "SELECT id, v FROM aux.at");
     assert_eq!(
         rows,
         vec![vec![Value::Integer(5), Value::Text("b".to_string())]]

@@ -1,4 +1,4 @@
-//! turso-dbhash: Compute SHA1 hash of SQLite database content.
+//! zefirdb-dbhash: Compute SHA1 hash of SQLite database content.
 //!
 //! This tool computes a hash of a database's **logical content**, independent
 //! of its physical representation. Two databases with identical data produce
@@ -7,17 +7,17 @@
 mod encoder;
 
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use sha1::{Digest, Sha1};
 use std::num::NonZero;
-use turso_core::{
-    ConnectOpts, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, LimboError, OpenFlags,
-    PlatformIO, StepResult, Value, IO,
+use zefirdb_core::{
+    ConnectOpts, Database, DatabaseOpts, EncryptionKey, EncryptionOpts, OpenFlags, PlatformIO,
+    StepResult, Value, ZefirError, IO,
 };
 
 pub use encoder::encode_value;
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 #[derive(Debug, Clone, Default)]
 pub struct DbHashOptions {
@@ -50,7 +50,7 @@ pub struct DbHashResult {
 /// 2. Schema entries (unless `without_schema` is set)
 ///
 /// System tables (sqlite_%), virtual tables, and statistics tables are excluded.
-pub fn hash_database(path: &str, options: &DbHashOptions) -> Result<DbHashResult, LimboError> {
+pub fn hash_database(path: &str, options: &DbHashOptions) -> Result<DbHashResult, ZefirError> {
     hash_database_with_database_opts(path, options, DatabaseOpts::new())
 }
 
@@ -59,7 +59,7 @@ pub fn hash_database_with_database_opts(
     path: &str,
     options: &DbHashOptions,
     database_opts: DatabaseOpts,
-) -> Result<DbHashResult, LimboError> {
+) -> Result<DbHashResult, ZefirError> {
     assert!(
         !(options.schema_only && options.without_schema),
         "`schema_only` and `without_schema` cannot both be true"
@@ -117,10 +117,10 @@ pub fn hash_database_with_database_opts(
 
 /// Get list of user tables (excludes sqlite_%, virtual tables).
 fn get_table_names(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     io: &Arc<dyn IO>,
     like_pattern: &str,
-) -> Result<Vec<String>, LimboError> {
+) -> Result<Vec<String>, ZefirError> {
     let sql = r#"SELECT name FROM sqlite_schema
            WHERE type = 'table'
              AND sql NOT LIKE 'CREATE VIRTUAL%'
@@ -146,7 +146,7 @@ fn get_table_names(
             StepResult::Yield => continue,
             StepResult::Done => break,
             StepResult::Busy | StepResult::Interrupt => {
-                return Err(LimboError::Busy);
+                return Err(ZefirError::Busy);
             }
         }
     }
@@ -156,11 +156,11 @@ fn get_table_names(
 
 /// Hash all rows from a prepared statement.
 fn hash_rows(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     io: &Arc<dyn IO>,
     hasher: &mut Sha1,
     debug: bool,
-) -> Result<usize, LimboError> {
+) -> Result<usize, ZefirError> {
     let mut row_count = 0;
     let mut buf = Vec::new();
 
@@ -182,7 +182,7 @@ fn hash_rows(
             StepResult::Yield => continue,
             StepResult::Done => break,
             StepResult::Busy | StepResult::Interrupt => {
-                return Err(LimboError::Busy);
+                return Err(ZefirError::Busy);
             }
         }
     }
@@ -192,12 +192,12 @@ fn hash_rows(
 
 /// Hash all rows in a table.
 fn hash_table(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     io: &Arc<dyn IO>,
     table_name: &str,
     hasher: &mut Sha1,
     debug: bool,
-) -> Result<usize, LimboError> {
+) -> Result<usize, ZefirError> {
     // Quote table name for safety (escape internal double quotes)
     let sql = format!("SELECT * FROM \"{}\"", table_name.replace('"', "\"\""));
     let mut stmt = conn.prepare(&sql)?;
@@ -206,12 +206,12 @@ fn hash_table(
 
 /// Hash schema entries.
 fn hash_schema(
-    conn: &Arc<turso_core::Connection>,
+    conn: &Arc<zefirdb_core::Connection>,
     io: &Arc<dyn IO>,
     like_pattern: &str,
     hasher: &mut Sha1,
     debug: bool,
-) -> Result<(), LimboError> {
+) -> Result<(), ZefirError> {
     let sql = r#"SELECT type, name, tbl_name, sql FROM sqlite_schema
            WHERE tbl_name LIKE ?1
            ORDER BY name COLLATE nocase"#;

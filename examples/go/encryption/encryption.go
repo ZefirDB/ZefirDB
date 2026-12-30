@@ -1,10 +1,10 @@
 // Local Database Encryption Example
 //
 // This example demonstrates how to use local database encryption
-// with the Turso Go SDK.
+// with the ZefirDB Go SDK.
 //
 // Prerequisites: Build the native library first:
-//   cargo build -p turso_sdk_kit --release
+//   cargo build -p zefirdb_sdk_kit --release
 //
 // Run with (macOS):
 //   DYLD_LIBRARY_PATH=../../target/release go run encryption.go
@@ -21,8 +21,7 @@ import (
 	"os"
 	"strings"
 
-	turso "turso.tech/database/tursogo"
-	turso_libs "github.com/tursodatabase/turso-go-platform-libs"
+	zefirdb "github.com/ZefirDB/ZefirDB/bindings/go"
 )
 
 const (
@@ -32,16 +31,15 @@ const (
 )
 
 func main() {
-	fmt.Println("=== Turso Local Encryption Example (Go) ===\n")
+	fmt.Println("=== ZefirDB Local Encryption Example (Go) ===\n")
 
-	// Initialize the turso library with the "mixed" strategy
-	// which downloads the appropriate native library for your platform
-	turso.InitLibrary(turso_libs.LoadTursoLibraryConfig{LoadStrategy: "mixed"})
+	// Load the native library named by ZEFIRDB_GO_LIBRARY
+	zefirdb.InitLibrary(zefirdb.LibraryConfig{})
 
 	// Create an encrypted database
 	fmt.Println("1. Creating encrypted database...")
 	dsn := fmt.Sprintf("%s?experimental=encryption&encryption_cipher=aegis256&encryption_hexkey=%s", dbPath, encryptionKey)
-	db, err := sql.Open("turso", dsn)
+	db, err := sql.Open("zefirdb", dsn)
 	if err != nil {
 		log.Fatalf("Failed to open database: %v", err)
 	}
@@ -105,7 +103,7 @@ func main() {
 
 	// Reopen with the same key
 	fmt.Println("\n5. Reopening database with correct key...")
-	db2, err := sql.Open("turso", dsn)
+	db2, err := sql.Open("zefirdb", dsn)
 	if err != nil {
 		log.Fatalf("Failed to reopen database: %v", err)
 	}
@@ -131,7 +129,7 @@ func main() {
 	fmt.Println("\n6. Attempting to open with wrong key (should fail)...")
 	wrongKey := "aaaaaaa4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327"
 	wrongDsn := fmt.Sprintf("%s?experimental=encryption&encryption_cipher=aegis256&encryption_hexkey=%s", dbPath, wrongKey)
-	db3, err := sql.Open("turso", wrongDsn)
+	db3, err := sql.Open("zefirdb", wrongDsn)
 	if err != nil {
 		log.Fatalf("Failed to open db with wrong key: %v", err)
 	}

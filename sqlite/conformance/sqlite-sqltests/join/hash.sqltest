@@ -874,7 +874,7 @@ expect {
     400
 }
 
-# Compare Turso with SQLite across join types, join keys, filters, and limits.
+# Compare ZefirDB with SQLite across join types, join keys, filters, and limits.
 setup hash-join-matrix-rows {
     CREATE TABLE matrix_left(id INTEGER PRIMARY KEY, k, k2, flag, payload);
     CREATE TABLE matrix_right(id INTEGER PRIMARY KEY, k, k2, flag, payload);
@@ -897,7 +897,7 @@ setup hash-join-matrix-rows {
         (16, 2, 2, 1, 'r16'),
         (17, 'y', 1, NULL, 'r17'),
         (18, X'31', 1, 1, 'r18');
-    -- These estimates make Turso choose a hash join while the test data stays small.
+    -- These estimates make ZefirDB choose a hash join while the test data stays small.
     ANALYZE;
     DELETE FROM sqlite_stat1;
     INSERT INTO sqlite_stat1(tbl, idx, stat) VALUES

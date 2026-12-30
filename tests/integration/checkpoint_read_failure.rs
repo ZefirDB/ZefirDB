@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use turso_core::{ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::unreliable_io::UnreliableIo;
 

@@ -29,28 +29,28 @@ mod fuzz_tests {
 
     use super::helpers;
     use core_tester::common::{
-        do_flush, limbo_exec_rows, limbo_exec_rows_fallible, limbo_stmt_get_column_names,
-        maybe_setup_tracing, rng_from_time_or_env, rusqlite_integrity_check, sqlite_exec_rows,
-        TempDatabase,
+        do_flush, maybe_setup_tracing, rng_from_time_or_env, rusqlite_integrity_check,
+        sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible,
+        zefirdb_stmt_get_column_names, TempDatabase,
     };
 
     use super::grammar_generator::{const_str, rand_int, rand_str, GrammarGenerator};
 
     use super::grammar_generator::SymbolHandle;
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn builder_from_db_keeps_journal_mode(db: TempDatabase) {
-        let expected = limbo_exec_rows(&db.connect_limbo(), "PRAGMA journal_mode");
+        let expected = zefirdb_exec_rows(&db.connect_zefirdb(), "PRAGMA journal_mode");
         let copy = helpers::builder_from_db(&db).build();
         assert_eq!(
-            limbo_exec_rows(&copy.connect_limbo(), "PRAGMA journal_mode"),
+            zefirdb_exec_rows(&copy.connect_zefirdb(), "PRAGMA journal_mode"),
             expected
         );
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn arithmetic_expression_fuzz_ex1(db: TempDatabase) {
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for query in [
@@ -60,7 +60,7 @@ mod fuzz_tests {
             "SELECT ((ceil(pow((((2.0))), (-2.0 - -1.0) / log(0.5)))) - -2.0)",
         ] {
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 query,
                 "arithmetic_expression_fuzz_ex1",
@@ -69,7 +69,7 @@ mod fuzz_tests {
     }
 
     // INTEGER PRIMARY KEY is a rowid alias, so an index is not created
-    #[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (x INTEGER PRIMARY KEY)")]
+    #[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (x INTEGER PRIMARY KEY)")]
     fn rowid_seek_fuzz(db: TempDatabase) {
         let _ = tracing_subscriber::fmt::try_init();
         let sqlite_path = db.path.parent().unwrap().join("sqlite.db");
@@ -94,8 +94,8 @@ mod fuzz_tests {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let limbo_conn = db.connect_limbo();
-        helpers::execute_on_both(&limbo_conn, &sqlite_conn, &insert, "");
+        let zefirdb_conn = db.connect_zefirdb();
+        helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &insert, "");
 
         // `=` and `IS` both seek the rowid directly. A rowid is never NULL, so
         // `x IS NULL` must find nothing, and the non-integer values below have to
@@ -127,11 +127,11 @@ mod fuzz_tests {
                         );
 
                         tracing::info!("query: {query}");
-                        let limbo_result = limbo_exec_rows(&limbo_conn, &query);
+                        let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, &query);
                         let sqlite_result = sqlite_exec_rows(&sqlite_conn, &query);
                         assert_eq!(
-                            limbo_result, sqlite_result,
-                            "query: {query}, limbo: {limbo_result:?}, sqlite: {sqlite_result:?}, seed: {seed}"
+                            zefirdb_result, sqlite_result,
+                            "query: {query}, zefirdb: {zefirdb_result:?}, sqlite: {sqlite_result:?}, seed: {seed}"
                         );
                     }
                 }
@@ -187,7 +187,7 @@ mod fuzz_tests {
         values
     }
 
-    #[turso_macros::test(mvcc, init_sql = "CREATE TABLE t (x PRIMARY KEY)")]
+    #[zefirdb_macros::test(mvcc, init_sql = "CREATE TABLE t (x PRIMARY KEY)")]
     fn index_scan_fuzz(db: TempDatabase) {
         maybe_setup_tracing();
         let sqlite_path = db.path.parent().unwrap().join("sqlite.db");
@@ -208,8 +208,8 @@ mod fuzz_tests {
         sqlite_conn.execute(&insert, params![]).unwrap();
         sqlite_conn.close().unwrap();
         let sqlite_conn = rusqlite::Connection::open(&sqlite_path).unwrap();
-        let limbo_conn = db.connect_limbo();
-        limbo_exec_rows(&limbo_conn, &insert);
+        let zefirdb_conn = db.connect_zefirdb();
+        zefirdb_exec_rows(&zefirdb_conn, &insert);
 
         const COMPARISONS: [&str; 6] = ["=", "IS", "<", "<=", ">", ">="];
 
@@ -231,18 +231,18 @@ mod fuzz_tests {
                         max,
                         order_by.unwrap_or(""),
                     );
-                    let limbo = limbo_exec_rows(&limbo_conn, &query);
+                    let zefirdb = zefirdb_exec_rows(&zefirdb_conn, &query);
                     let sqlite = sqlite_exec_rows(&sqlite_conn, &query);
                     assert_eq!(
-                        limbo, sqlite,
-                        "query: {query}, limbo: {limbo:?}, sqlite: {sqlite:?}",
+                        zefirdb, sqlite,
+                        "query: {query}, zefirdb: {zefirdb:?}, sqlite: {sqlite:?}",
                     );
                 }
             }
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     /// A test for verifying that index seek+scan works correctly for compound keys
     /// on indexes with various column orderings.
     fn index_scan_compound_key_fuzz(db: TempDatabase) {
@@ -331,10 +331,13 @@ mod fuzz_tests {
             .iter()
             .map(|db| rusqlite::Connection::open(db).unwrap())
             .collect::<Vec<_>>();
-        let limbo_conns = dbs.iter().map(|db| db.connect_limbo()).collect::<Vec<_>>();
+        let zefirdb_conns = dbs
+            .iter()
+            .map(|db| db.connect_zefirdb())
+            .collect::<Vec<_>>();
         if is_mvcc {
-            for limbo_conn in limbo_conns.iter() {
-                limbo_conn.execute(&insert).unwrap();
+            for zefirdb_conn in zefirdb_conns.iter() {
+                zefirdb_conn.execute(&insert).unwrap();
             }
         }
 
@@ -529,12 +532,12 @@ mod fuzz_tests {
 
             // Execute the query on all databases and compare the results
             for (i, sqlite_conn) in sqlite_conns.iter().enumerate() {
-                let limbo = limbo_exec_rows(&limbo_conns[i], &query);
+                let zefirdb = zefirdb_exec_rows(&zefirdb_conns[i], &query);
                 let sqlite = sqlite_exec_rows(sqlite_conn, &query);
-                if limbo != sqlite {
+                if zefirdb != sqlite {
                     // if the order by contains exclusively components that are constrained by an equality (=),
                     // sqlite sometimes doesn't bother with ASC/DESC because it doesn't semantically matter
-                    // so we need to check that limbo and sqlite return the same results when the ordering is reversed.
+                    // so we need to check that zefirdb and sqlite return the same results when the ordering is reversed.
                     // because we are generally using LIMIT (to make the test complete faster), we need to rerun the query
                     // without limit and then check that the results are the same if reversed.
                     let order_by_only_equalities = !order_by_components.is_empty()
@@ -550,15 +553,15 @@ mod fuzz_tests {
 
                     let query_no_limit =
                         format!("SELECT * FROM t {} {} {}", where_clause, order_by, "");
-                    let limbo_no_limit = limbo_exec_rows(&limbo_conns[i], &query_no_limit);
+                    let zefirdb_no_limit = zefirdb_exec_rows(&zefirdb_conns[i], &query_no_limit);
                     let sqlite_no_limit = sqlite_exec_rows(sqlite_conn, &query_no_limit);
-                    let limbo_rev = limbo_no_limit.iter().cloned().rev().collect::<Vec<_>>();
-                    if limbo_rev == sqlite_no_limit && order_by_only_equalities {
+                    let zefirdb_rev = zefirdb_no_limit.iter().cloned().rev().collect::<Vec<_>>();
+                    if zefirdb_rev == sqlite_no_limit && order_by_only_equalities {
                         continue;
                     }
 
                     // finally, if the order by columns specified contain duplicates, sqlite might've returned the rows in an arbitrary different order.
-                    // e.g. SELECT x,y,z FROM t ORDER BY x,y -- if there are duplicates on (x,y), the ordering returned might be different for limbo and sqlite.
+                    // e.g. SELECT x,y,z FROM t ORDER BY x,y -- if there are duplicates on (x,y), the ordering returned might be different for zefirdb and sqlite.
                     // let's check this case and forgive ourselves if the ordering is different for this reason (but no other reason!)
                     let order_by_cols = select_cols
                         .iter()
@@ -572,8 +575,8 @@ mod fuzz_tests {
                         .collect::<Vec<_>>();
                     let duplicate_on_order_by_exists = {
                         let mut exists = false;
-                        'outer: for (i, row) in limbo_no_limit.iter().enumerate() {
-                            for (j, other_row) in limbo_no_limit.iter().enumerate() {
+                        'outer: for (i, row) in zefirdb_no_limit.iter().enumerate() {
+                            for (j, other_row) in zefirdb_no_limit.iter().enumerate() {
                                 if i != j
                                     && order_by_cols.iter().all(|&col| row[col] == other_row[col])
                                 {
@@ -585,17 +588,17 @@ mod fuzz_tests {
                         exists
                     };
                     if duplicate_on_order_by_exists {
-                        let len_equal = limbo_no_limit.len() == sqlite_no_limit.len();
-                        let all_contained =
-                            len_equal && limbo_no_limit.iter().all(|x| sqlite_no_limit.contains(x));
+                        let len_equal = zefirdb_no_limit.len() == sqlite_no_limit.len();
+                        let all_contained = len_equal
+                            && zefirdb_no_limit.iter().all(|x| sqlite_no_limit.contains(x));
                         if all_contained {
                             continue;
                         }
                     }
 
                     panic!(
-                        "DIFFERENT RESULTS! limbo: {:?}, sqlite: {:?}, seed: {}, query: {}, table def: {}",
-                        limbo, sqlite, seed, query, table_defs[i]
+                        "DIFFERENT RESULTS! zefirdb: {:?}, sqlite: {:?}, seed: {}, query: {}, table def: {}",
+                        zefirdb, sqlite, seed, query, table_defs[i]
                     );
                 }
             }
@@ -603,7 +606,7 @@ mod fuzz_tests {
     }
 
     // TODO: Mvcc indexes
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn collation_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("collation_fuzz");
 
@@ -657,7 +660,7 @@ mod fuzz_tests {
             })
             .collect();
 
-        // Create databases for each variant using rusqlite, then open limbo on the same file.
+        // Create databases for each variant using rusqlite, then open zefirdb on the same file.
         let dbs: Vec<TempDatabase> = table_defs
             .iter()
             .map(|ddl| builder.clone().with_init_sql(ddl).build())
@@ -691,7 +694,7 @@ mod fuzz_tests {
         let row_target = 800usize;
         for (db, sqlite_path) in dbs.iter().zip(sqlite_paths.iter()) {
             let sqlite_conn = rusqlite::Connection::open(sqlite_path).unwrap();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             for _ in 0..row_target {
                 let a = STR_POOL[rng.random_range(0..STR_POOL.len())];
                 let b = STR_POOL[rng.random_range(0..STR_POOL.len())];
@@ -704,9 +707,9 @@ mod fuzz_tests {
                 );
                 let sqlite_ok = sqlite_conn.execute(&insert, params![]).is_ok();
                 if is_mvcc {
-                    let limbo_ok = limbo_conn.execute(&insert).is_ok();
+                    let zefirdb_ok = zefirdb_conn.execute(&insert).is_ok();
                     assert_eq!(
-                        limbo_ok, sqlite_ok,
+                        zefirdb_ok, sqlite_ok,
                         "seed insert succeeded in one engine only (seed: {seed}): {insert}"
                     );
                 }
@@ -719,7 +722,7 @@ mod fuzz_tests {
             .iter()
             .map(|path| rusqlite::Connection::open(path).unwrap())
             .collect();
-        let limbo_conns: Vec<_> = dbs.iter().map(|db| db.connect_limbo()).collect();
+        let zefirdb_conns: Vec<_> = dbs.iter().map(|db| db.connect_zefirdb()).collect();
 
         // Fuzz WHERE clauses with and without explicit COLLATE on a/b/c
         let columns = ["a", "b", "c"];
@@ -752,25 +755,25 @@ mod fuzz_tests {
                     let sort_order = if rng.random_bool(0.5) { "ASC" } else { "DESC" };
                     order_by.push_str(&format!("{col}{collate} {sort_order}, "));
                 }
-                order_by.push_str("rowid ASC"); // sqlite and turso might return within-group rows in different orders which is semantically ok, so let's add rowid as a tiebreaker
+                order_by.push_str("rowid ASC"); // sqlite and zefirdb might return within-group rows in different orders which is semantically ok, so let's add rowid as a tiebreaker
                 order_by
             };
 
             let query = format!("SELECT a, b, c FROM t {where_clause} ORDER BY {order_by}");
             for i in 0..sqlite_conns.len() {
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conns[i], &query);
-                let limbo_rows = limbo_exec_rows(&limbo_conns[i], &query);
+                let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conns[i], &query);
                 assert_eq!(
-                    sqlite_rows, limbo_rows,
-                    "Different results! limbo: {:?}, sqlite: {:?}, seed: {}, query: {}, table def: {}",
-                    limbo_rows, sqlite_rows, seed, query, table_defs[i]
+                    sqlite_rows, zefirdb_rows,
+                    "Different results! zefirdb: {:?}, sqlite: {:?}, seed: {}, query: {}, table def: {}",
+                    zefirdb_rows, sqlite_rows, seed, query, table_defs[i]
                 );
             }
         }
     }
 
     // TODO: mvcc indexes
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     #[allow(unused_assignments)]
     fn fk_deferred_constraints_and_triggers_fuzz(db: TempDatabase) {
         let _ = tracing_subscriber::fmt::try_init();
@@ -789,9 +792,9 @@ mod fuzz_tests {
                 OUTER_ITERS
             );
 
-            let limbo_db = builder.clone().build();
+            let zefirdb_db = builder.clone().build();
             let sqlite_db = sqlite_builder.clone().build();
-            let limbo = limbo_db.connect_limbo();
+            let zefirdb = zefirdb_db.connect_zefirdb();
             let sqlite = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
 
             let mut stmts: Vec<String> = Vec::new();
@@ -801,7 +804,7 @@ mod fuzz_tests {
             };
             // Enable FKs
             let s = log_and_exec("PRAGMA foreign_keys=ON");
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             let get_constraint_type = |rng: &mut ChaCha8Rng| {
@@ -820,7 +823,7 @@ mod fuzz_tests {
                 "CREATE TABLE parent(id {}, a INT, b INT)",
                 get_constraint_type(&mut rng)
             ));
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Child with DEFERRABLE INITIALLY DEFERRED FK
@@ -829,7 +832,7 @@ mod fuzz_tests {
              FOREIGN KEY(pid) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
                 get_constraint_type(&mut rng)
             ));
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Child with immediate FK (default)
@@ -838,7 +841,7 @@ mod fuzz_tests {
              FOREIGN KEY(pid) REFERENCES parent(id))",
                 get_constraint_type(&mut rng)
             ));
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             let composite_base = match rng.random_range(0..2) {
@@ -851,7 +854,7 @@ mod fuzz_tests {
             let s = log_and_exec(&format!(
                 "CREATE TABLE parent_comp(a INT NOT NULL, b INT NOT NULL, c INT, {composite_base}(a,b){composite_oc})"
             ));
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Child with composite deferred FK
@@ -859,7 +862,7 @@ mod fuzz_tests {
                 "CREATE TABLE child_comp_deferred(id INTEGER PRIMARY KEY, ca INT, cb INT, z INT, \
              FOREIGN KEY(ca,cb) REFERENCES parent_comp(a,b) DEFERRABLE INITIALLY DEFERRED)",
             );
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Seed initial data
@@ -870,7 +873,7 @@ mod fuzz_tests {
                     let a = rng.random_range(-5..=25);
                     let b = rng.random_range(-5..=25);
                     let stmt = log_and_exec(&format!("INSERT INTO parent VALUES ({id}, {a}, {b})"));
-                    limbo_exec_rows(&limbo, &stmt);
+                    zefirdb_exec_rows(&zefirdb, &stmt);
                     sqlite.execute(&stmt, params![]).unwrap();
                 }
             }
@@ -884,7 +887,7 @@ mod fuzz_tests {
                     let c = rng.random_range(0..=20);
                     let stmt =
                         log_and_exec(&format!("INSERT INTO parent_comp VALUES ({a}, {b}, {c})"));
-                    limbo_exec_rows(&limbo, &stmt);
+                    zefirdb_exec_rows(&zefirdb, &stmt);
                     sqlite.execute(&stmt, params![]).unwrap();
                 }
             }
@@ -894,12 +897,12 @@ mod fuzz_tests {
             let s = log_and_exec(
                 "CREATE TABLE trigger_log(action TEXT, table_name TEXT, id_val INT, extra_val INT)",
             );
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Create a stats table for tracking operations
             let s = log_and_exec("CREATE TABLE trigger_stats(op_type TEXT PRIMARY KEY, count INT)");
-            limbo_exec_rows(&limbo, &s);
+            zefirdb_exec_rows(&zefirdb, &s);
             sqlite.execute(&s, params![]).unwrap();
 
             // Define all available trigger types
@@ -1001,7 +1004,7 @@ mod fuzz_tests {
             // Create the selected triggers
             for &idx in selected_indices.iter() {
                 let s = log_and_exec(trigger_definitions[idx]);
-                limbo_exec_rows(&limbo, &s);
+                zefirdb_exec_rows(&zefirdb, &s);
                 sqlite.execute(&s, params![]).unwrap();
             }
 
@@ -1015,19 +1018,19 @@ mod fuzz_tests {
                     in_tx = true;
                     let s = log_and_exec("BEGIN");
                     let sres = sqlite.execute(&s, params![]);
-                    let lres = limbo_exec_rows_fallible(&limbo_db, &limbo, &s);
+                    let lres = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb, &s);
                     match (&sres, &lres) {
                         (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
                         _ => {
                             eprintln!("BEGIN mismatch");
                             eprintln!("sqlite result: {sres:?}");
-                            eprintln!("limbo result: {lres:?}");
+                            eprintln!("zefirdb result: {lres:?}");
                             let file = std::fs::File::create("fk_deferred.sql").unwrap();
                             for stmt in stmts.iter() {
                                 writeln!(&file, "{stmt};").unwrap();
                             }
                             eprintln!("Wrote `tests/fk_deferred.sql` for debugging");
-                            eprintln!("turso path: {}", limbo_db.path.display());
+                            eprintln!("zefirdb path: {}", zefirdb_db.path.display());
                             eprintln!("sqlite path: {}", sqlite_db.path.display());
                             panic!("BEGIN mismatch");
                         }
@@ -1151,7 +1154,7 @@ mod fuzz_tests {
 
                 let stmt = log_and_exec(&stmt);
                 let sres = sqlite.execute(&stmt, params![]);
-                let lres = limbo_exec_rows_fallible(&limbo_db, &limbo, &stmt);
+                let lres = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb, &stmt);
 
                 // ON CONFLICT ROLLBACK can auto-rollback the transaction on
                 // constraint violation. Detect this by checking if sqlite went
@@ -1164,14 +1167,14 @@ mod fuzz_tests {
                     match (sres, lres) {
                         (Ok(_), Ok(_)) | (Err(_), Err(_)) => {}
                         (s, l) => {
-                            eprintln!("Non-tx mismatch: sqlite={s:?}, limbo={l:?}");
+                            eprintln!("Non-tx mismatch: sqlite={s:?}, zefirdb={l:?}");
                             eprintln!("Statement: {stmt}");
                             eprintln!("Seed: {seed}, outer: {outer}, tx: {tx_num}, in_tx={in_tx}");
                             let mut file = std::fs::File::create("fk_deferred.sql").unwrap();
                             for stmt in stmts.iter() {
                                 writeln!(file, "{stmt};").expect("write to file");
                             }
-                            eprintln!("turso path: {}", limbo_db.path.display());
+                            eprintln!("zefirdb path: {}", zefirdb_db.path.display());
                             eprintln!("sqlite path: {}", sqlite_db.path.display());
                             panic!(
                                 "Non-transactional operation mismatch, file written to 'tests/fk_deferred.sql'"
@@ -1186,7 +1189,7 @@ mod fuzz_tests {
                     let s = log_and_exec("COMMIT");
 
                     let sres = sqlite.execute(&s, params![]);
-                    let lres = limbo_exec_rows_fallible(&limbo_db, &limbo, &s);
+                    let lres = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb, &s);
 
                     match (sres, lres) {
                         (Ok(_), Ok(_)) => {}
@@ -1201,7 +1204,7 @@ mod fuzz_tests {
                                 };
 
                                 let sres = sqlite.execute(&s, params![]);
-                                let lres = limbo_exec_rows_fallible(&limbo_db, &limbo, &s);
+                                let lres = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb, &s);
                                 match (sres, lres) {
                                     (Ok(_), Ok(_)) => {}
                                     // Both failed on ROLLBACK - OK, the transaction was
@@ -1209,14 +1212,14 @@ mod fuzz_tests {
                                     (Err(_), Err(_)) => {}
                                     (s, l) => {
                                         eprintln!(
-                                            "Post-failed-commit cleanup mismatch: sqlite={s:?}, limbo={l:?}"
+                                            "Post-failed-commit cleanup mismatch: sqlite={s:?}, zefirdb={l:?}"
                                         );
                                         let mut file =
                                             std::fs::File::create("fk_deferred.sql").unwrap();
                                         for stmt in stmts.iter() {
                                             writeln!(file, "{stmt};").expect("write to file");
                                         }
-                                        eprintln!("turso path: {}", limbo_db.path.display());
+                                        eprintln!("zefirdb path: {}", zefirdb_db.path.display());
                                         eprintln!("sqlite path: {}", sqlite_db.path.display());
                                         panic!(
                                             "Post-failed-commit cleanup mismatch, file written to 'tests/fk_deferred.sql'"
@@ -1228,14 +1231,14 @@ mod fuzz_tests {
                         (s, l) => {
                             eprintln!("\n=== COMMIT/ROLLBACK mismatch ===");
                             eprintln!("Operation: {s:?}");
-                            eprintln!("sqlite={s:?}, limbo={l:?}");
+                            eprintln!("sqlite={s:?}, zefirdb={l:?}");
                             eprintln!("Seed: {seed}, outer: {outer}, tx: {tx_num}, in_tx={in_tx}");
                             eprintln!("--- Replay statements ({}) ---", stmts.len());
                             let mut file = std::fs::File::create("fk_deferred.sql").unwrap();
                             for stmt in stmts.iter() {
                                 writeln!(file, "{stmt};").expect("write to file");
                             }
-                            eprintln!("Turso path: {}", limbo_db.path.display());
+                            eprintln!("ZefirDB path: {}", zefirdb_db.path.display());
                             eprintln!("Sqlite path: {}", sqlite_db.path.display());
                             panic!(
                                 "outcome mismatch, .sql file written to `tests/fk_deferred.sql`"
@@ -1253,16 +1256,16 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     /// Create a table with a random number of columns and indexes, and then randomly update or delete rows from the table.
-    /// Verify that the results are the same for SQLite and Turso.
+    /// Verify that the results are the same for SQLite and ZefirDB.
     fn table_index_mutation_fuzz(db: TempDatabase) {
         let is_mvcc = db.enable_mvcc;
         /// Format a nice diff between two result sets for better error messages
         #[expect(clippy::too_many_arguments)]
         fn format_rows_diff(
             sqlite_rows: &[Vec<Value>],
-            limbo_rows: &[Vec<Value>],
+            zefirdb_rows: &[Vec<Value>],
             seed: u64,
             query: &str,
             table_def: &str,
@@ -1272,18 +1275,18 @@ mod fuzz_tests {
         ) -> String {
             let mut diff = String::new();
             let sqlite_rows_len = sqlite_rows.len();
-            let limbo_rows_len = limbo_rows.len();
+            let zefirdb_rows_len = zefirdb_rows.len();
             diff.push_str(&format!(
-            "\n\n=== Row Count Difference ===\nSQLite: {sqlite_rows_len} rows, Limbo: {limbo_rows_len} rows\n",
+            "\n\n=== Row Count Difference ===\nSQLite: {sqlite_rows_len} rows, ZefirDB: {zefirdb_rows_len} rows\n",
         ));
 
             // Find rows that differ at the same index
-            let max_len = sqlite_rows.len().max(limbo_rows.len());
+            let max_len = sqlite_rows.len().max(zefirdb_rows.len());
             let mut diff_indices = Vec::new();
             for i in 0..max_len {
                 let sqlite_row = sqlite_rows.get(i);
-                let limbo_row = limbo_rows.get(i);
-                if sqlite_row != limbo_row {
+                let zefirdb_row = zefirdb_rows.get(i);
+                if sqlite_row != zefirdb_row {
                     diff_indices.push(i);
                 }
             }
@@ -1297,10 +1300,10 @@ mod fuzz_tests {
                     } else {
                         diff.push_str("  SQLite: <missing>\n");
                     }
-                    if let Some(limbo_row) = limbo_rows.get(idx) {
-                        diff.push_str(&format!("  Limbo:  {limbo_row:?}\n"));
+                    if let Some(zefirdb_row) = zefirdb_rows.get(idx) {
+                        diff.push_str(&format!("  ZefirDB:  {zefirdb_row:?}\n"));
                     } else {
-                        diff.push_str("  Limbo:  <missing>\n");
+                        diff.push_str("  ZefirDB:  <missing>\n");
                     }
                 }
                 if diff_indices.len() > 10 {
@@ -1314,15 +1317,21 @@ mod fuzz_tests {
             // Find rows that are in one but not the other (using linear search since Value doesn't implement Hash)
             let mut only_in_sqlite = Vec::new();
             for sqlite_row in sqlite_rows.iter() {
-                if !limbo_rows.iter().any(|limbo_row| limbo_row == sqlite_row) {
+                if !zefirdb_rows
+                    .iter()
+                    .any(|zefirdb_row| zefirdb_row == sqlite_row)
+                {
                     only_in_sqlite.push(sqlite_row);
                 }
             }
 
-            let mut only_in_limbo = Vec::new();
-            for limbo_row in limbo_rows.iter() {
-                if !sqlite_rows.iter().any(|sqlite_row| sqlite_row == limbo_row) {
-                    only_in_limbo.push(limbo_row);
+            let mut only_in_zefirdb = Vec::new();
+            for zefirdb_row in zefirdb_rows.iter() {
+                if !sqlite_rows
+                    .iter()
+                    .any(|sqlite_row| sqlite_row == zefirdb_row)
+                {
+                    only_in_zefirdb.push(zefirdb_row);
                 }
             }
 
@@ -1339,15 +1348,15 @@ mod fuzz_tests {
                 }
             }
 
-            if !only_in_limbo.is_empty() {
-                diff.push_str("\n=== Rows Only in Limbo (showing first 10) ===\n");
-                for row in only_in_limbo.iter().take(10) {
+            if !only_in_zefirdb.is_empty() {
+                diff.push_str("\n=== Rows Only in ZefirDB (showing first 10) ===\n");
+                for row in only_in_zefirdb.iter().take(10) {
                     diff.push_str(&format!("  {row:?}\n"));
                 }
-                if only_in_limbo.len() > 10 {
+                if only_in_zefirdb.len() > 10 {
                     diff.push_str(&format!(
                         "\n... and {} more rows\n",
-                        only_in_limbo.len() - 10
+                        only_in_zefirdb.len() - 10
                     ));
                 }
             }
@@ -1383,7 +1392,7 @@ mod fuzz_tests {
                 i + 1,
                 outer_iterations
             );
-            let limbo_db = builder.clone().build();
+            let zefirdb_db = builder.clone().build();
             let sqlite_db = sqlite_builder.clone().build();
             let num_cols = rng.random_range(1..=10);
             let mut table_cols = vec!["id INTEGER PRIMARY KEY AUTOINCREMENT".to_string()];
@@ -1434,10 +1443,10 @@ mod fuzz_tests {
             }
 
             // Create tables and indexes in both databases
-            let limbo_conn = limbo_db.connect_limbo();
-            limbo_exec_rows(&limbo_conn, &table_def);
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
+            zefirdb_exec_rows(&zefirdb_conn, &table_def);
             for t in indexes.iter() {
-                limbo_exec_rows(&limbo_conn, t);
+                zefirdb_exec_rows(&zefirdb_conn, t);
             }
 
             let sqlite_conn = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
@@ -1498,7 +1507,7 @@ mod fuzz_tests {
 
             // Insert initial data into both databases
             sqlite_conn.execute(&insert, params![]).unwrap();
-            limbo_exec_rows(&limbo_conn, &insert);
+            zefirdb_exec_rows(&zefirdb_conn, &insert);
 
             // Self-affecting triggers (e.g CREATE TRIGGER t BEFORE DELETE ON t BEGIN UPDATE t ... END) are
             // an easy source of bugs, so create one some of the time.
@@ -1671,7 +1680,7 @@ mod fuzz_tests {
                 );
 
                 sqlite_conn.execute(&create_trigger, params![]).unwrap();
-                limbo_exec_rows(&limbo_conn, &create_trigger);
+                zefirdb_exec_rows(&zefirdb_conn, &create_trigger);
                 Some(create_trigger)
             } else {
                 None
@@ -1739,8 +1748,8 @@ mod fuzz_tests {
 
                 // Execute on both databases
                 sqlite_conn.execute(&query, params![]).unwrap();
-                let limbo_res = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, &query);
-                if let Err(e) = &limbo_res {
+                let zefirdb_res = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, &query);
+                if let Err(e) = &zefirdb_res {
                     // print all the DDL and DML statements
                     println!("{table_def};");
                     for t in indexes.iter() {
@@ -1761,12 +1770,12 @@ mod fuzz_tests {
                         .join(", ")
                 );
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &verify_query);
-                let limbo_rows = limbo_exec_rows(&limbo_conn, &verify_query);
+                let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &verify_query);
 
-                if sqlite_rows != limbo_rows {
+                if sqlite_rows != zefirdb_rows {
                     let diff_msg = format_rows_diff(
                         &sqlite_rows,
-                        &limbo_rows,
+                        &zefirdb_rows,
                         seed,
                         &query,
                         &table_def,
@@ -1777,10 +1786,10 @@ mod fuzz_tests {
                     panic!("Different results after mutation!{diff_msg}");
                 }
 
-                // Run integrity check on limbo db using rusqlite
+                // Run integrity check on zefirdb db using rusqlite
                 // Skip for MVCC databases since rusqlite can't read MVCC version (255)
                 if !is_mvcc {
-                    if let Err(e) = rusqlite_integrity_check(&limbo_db.path) {
+                    if let Err(e) = rusqlite_integrity_check(&zefirdb_db.path) {
                         println!("{table_def};");
                         for t in indexes.iter() {
                             println!("{t};");
@@ -1803,12 +1812,12 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn partial_index_mutation_and_upsert_fuzz(db: TempDatabase) {
         index_mutation_upsert_fuzz(db, 1.0, 4);
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn simple_index_mutation_and_upsert_fuzz(db: TempDatabase) {
         index_mutation_upsert_fuzz(db, 0.0, 4);
     }
@@ -1839,9 +1848,9 @@ mod fuzz_tests {
             );
 
             // Columns: id (rowid PK), plus a few data columns we can reference in predicates/keys.
-            let limbo_db = builder.clone().build();
+            let zefirdb_db = builder.clone().build();
             let sqlite_db = sqlite_builder.clone().build();
-            let limbo_conn = limbo_db.connect_limbo();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
             let sqlite = rusqlite::Connection::open(sqlite_db.path.clone()).unwrap();
 
             let num_cols = rng.random_range(2..=4);
@@ -1856,7 +1865,7 @@ mod fuzz_tests {
             }
             let create = format!("CREATE TABLE t ({})", cols.join(", "));
             println!("{create};");
-            limbo_exec_rows(&limbo_conn, &create);
+            zefirdb_exec_rows(&zefirdb_conn, &create);
             sqlite.execute(&create, rusqlite::params![]).unwrap();
 
             // Helper to list usable columns for keys/predicates
@@ -1979,7 +1988,7 @@ mod fuzz_tests {
                 idx_ddls.push(ddl.clone());
                 // Create in both engines
                 println!("{ddl};");
-                limbo_exec_rows(&limbo_conn, &ddl);
+                zefirdb_exec_rows(&zefirdb_conn, &ddl);
                 sqlite.execute(&ddl, rusqlite::params![]).unwrap();
             }
 
@@ -1999,13 +2008,13 @@ mod fuzz_tests {
                 println!("{ins}; -- seed");
                 // Execute on both; ignore errors due to partial unique conflicts (keep seeding going)
                 let sqlite_res = sqlite.execute(&ins, rusqlite::params![]);
-                let limbo_res = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, &ins);
-                assert!(sqlite_res.is_ok() == limbo_res.is_ok());
+                let zefirdb_res = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, &ins);
+                assert!(sqlite_res.is_ok() == zefirdb_res.is_ok());
             }
 
             for _ in 0..INNER_ITERS {
                 // Randomly inject transaction statements -- we don't care if they are legal,
-                // we just care that tursodb/sqlite behave the same way.
+                // we just care that zefirdb/sqlite behave the same way.
                 if rng.random_bool(0.15) {
                     let tx_stmt = match rng.random_range(0..4) {
                         0 => "BEGIN",
@@ -2016,9 +2025,10 @@ mod fuzz_tests {
                     };
                     println!("{tx_stmt};");
                     let sqlite_res = sqlite.execute(tx_stmt, rusqlite::params![]);
-                    let limbo_res = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, tx_stmt);
+                    let zefirdb_res =
+                        zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, tx_stmt);
                     // Both should succeed or both should fail
-                    assert!(sqlite_res.is_ok() == limbo_res.is_ok());
+                    assert!(sqlite_res.is_ok() == zefirdb_res.is_ok());
                 }
                 let action = rng.random_range(0..4); // 0: INSERT, 1: UPDATE, 2: DELETE, 3: UPSERT (catch-all)
                 let stmt = match action {
@@ -2154,11 +2164,11 @@ mod fuzz_tests {
                     _ => unreachable!(),
                 };
 
-                // Execute on SQLite first; capture success/error, then run on turso and demand same outcome.
+                // Execute on SQLite first; capture success/error, then run on zefirdb and demand same outcome.
                 let sqlite_res = sqlite.execute(&stmt, rusqlite::params![]);
-                let limbo_res = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, &stmt);
+                let zefirdb_res = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, &stmt);
 
-                match (sqlite_res, limbo_res) {
+                match (sqlite_res, zefirdb_res) {
                     (Ok(_), Ok(_)) => {
                         println!("{stmt};");
                         // Compare canonical table state
@@ -2172,7 +2182,7 @@ mod fuzz_tests {
                                 .collect::<String>(),
                         );
                         let s = sqlite_exec_rows(&sqlite, &verify);
-                        let l = limbo_exec_rows(&limbo_conn, &verify);
+                        let l = zefirdb_exec_rows(&zefirdb_conn, &verify);
                         assert_eq!(
                             l, s,
                             "stmt: {stmt}, seed: {seed}, create: {create}, idx: {idx_ddls:?}"
@@ -2183,14 +2193,14 @@ mod fuzz_tests {
                         continue;
                     }
                     // Mismatch: dump context
-                    (ok_sqlite, ok_turso) => {
+                    (ok_sqlite, ok_zefirdb) => {
                         println!("{stmt};");
                         eprintln!("Schema: {create};");
                         for d in idx_ddls.iter() {
                             eprintln!("{d};");
                         }
                         panic!(
-                            "DML outcome mismatch (sqlite: {ok_sqlite:?}, turso ok: {ok_turso:?}) \n
+                            "DML outcome mismatch (sqlite: {ok_sqlite:?}, zefirdb ok: {ok_zefirdb:?}) \n
                          stmt: {stmt}, seed: {seed}"
                         );
                     }
@@ -2199,7 +2209,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn compound_select_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("compound_select_fuzz");
 
@@ -2213,7 +2223,7 @@ mod fuzz_tests {
         const MAX_SELECTS_IN_UNION_EXTRA: usize = 2;
         const MAX_LIMIT_VALUE: usize = 50;
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let mut table_names = Vec::new();
@@ -2231,7 +2241,7 @@ mod fuzz_tests {
                     .join(", ")
             );
 
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &create_table_sql, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &create_table_sql, "");
 
             let num_rows_to_insert = rng.random_range(MIN_ROWS_PER_TABLE..=MAX_ROWS_PER_TABLE);
             for _ in 0..num_rows_to_insert {
@@ -2240,7 +2250,7 @@ mod fuzz_tests {
                 let c3_val: i64 = rng.random_range(-3..3);
                 let insert_sql =
                     format!("INSERT INTO {table_name} VALUES ({c1_val}, {c2_val}, {c3_val})",);
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, &insert_sql, "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &insert_sql, "");
             }
             table_names.push(table_name);
         }
@@ -2305,7 +2315,7 @@ mod fuzz_tests {
                 }
             }
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!(
@@ -2317,7 +2327,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn distinct_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("distinct_fuzz");
 
@@ -2325,10 +2335,10 @@ mod fuzz_tests {
         let num_iters = helpers::fuzz_iterations(1000);
         const COLS: [&str; 3] = ["a", "b", "c"];
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
         helpers::execute_on_both(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             "CREATE TABLE t (a INTEGER, b REAL, c TEXT)",
             "",
@@ -2368,7 +2378,7 @@ mod fuzz_tests {
                 })
                 .collect();
             let insert_sql = format!("INSERT INTO t VALUES ({})", vals.join(", "));
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &insert_sql, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &insert_sql, "");
         }
 
         for iter in 0..num_iters {
@@ -2386,7 +2396,7 @@ mod fuzz_tests {
             let query = format!("SELECT DISTINCT {select_list} FROM t ORDER BY {order_by}");
 
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("seed: {seed}"),
@@ -2394,16 +2404,16 @@ mod fuzz_tests {
             if iter % 5 == 0 {
                 let agg_query =
                     "SELECT count(DISTINCT a), count(DISTINCT b), count(DISTINCT c) FROM t";
-                helpers::assert_differential(&limbo_conn, &sqlite_conn, agg_query, "");
+                helpers::assert_differential(&zefirdb_conn, &sqlite_conn, agg_query, "");
 
                 let group_query =
                     "SELECT a, count(DISTINCT b) FROM t GROUP BY a ORDER BY a IS NULL, a";
-                helpers::assert_differential(&limbo_conn, &sqlite_conn, group_query, "");
+                helpers::assert_differential(&zefirdb_conn, &sqlite_conn, group_query, "");
             }
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn ddl_compatibility_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("ddl_compatibility_fuzz");
         let iterations = helpers::fuzz_iterations(1000);
@@ -2412,7 +2422,7 @@ mod fuzz_tests {
 
         for i in 0..iterations {
             let db = builder.clone().build();
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             let num_cols = rng.random_range(1..=5);
             let col_names: Vec<String> = (0..num_cols).map(|c| format!("c{c}")).collect();
 
@@ -2545,7 +2555,7 @@ mod fuzz_tests {
 
             println!("{create_sql}");
 
-            limbo_exec_rows(&conn, &create_sql);
+            zefirdb_exec_rows(&conn, &create_sql);
             do_flush(&conn, &db).unwrap();
 
             // Open with rusqlite and verify integrity_check returns OK.
@@ -2570,11 +2580,11 @@ mod fuzz_tests {
             }
 
             // Verify the stored SQL matches the create table statement
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             let verify_sql = format!(
                 "SELECT sql FROM sqlite_schema WHERE name = '{table_name}' and type = 'table'"
             );
-            let res = limbo_exec_rows(&conn, &verify_sql);
+            let res = zefirdb_exec_rows(&conn, &verify_sql);
             assert!(res.len() == 1, "Expected 1 row, got {res:?}");
             let Value::Text(s) = &res[0][0] else {
                 panic!("sql should be TEXT");
@@ -2583,7 +2593,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn arithmetic_expression_fuzz(db: TempDatabase) {
         let (mut rng, _seed) = helpers::init_fuzz_test("arithmetic_expression_fuzz");
         let g = GrammarGenerator::new();
@@ -2627,19 +2637,19 @@ mod fuzz_tests {
 
         let sql = g.create().concat(" ").push_str("SELECT").push(expr).build();
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for _ in 0..helpers::fuzz_iterations(1024) {
             let query = g.generate(&mut rng, sql, 50);
-            helpers::assert_differential(&limbo_conn, &sqlite_conn, &query, "");
+            helpers::assert_differential(&zefirdb_conn, &sqlite_conn, &query, "");
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn fuzz_ex(db: TempDatabase) {
         let _ = env_logger::try_init();
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for query in [
@@ -2653,7 +2663,7 @@ mod fuzz_tests {
             "SELECT CAST((1 > 0) AS INTEGER);",
             "SELECT substr('ABC', -1)",
         ] {
-            helpers::assert_differential(&limbo_conn, &sqlite_conn, query, "");
+            helpers::assert_differential(&zefirdb_conn, &sqlite_conn, query, "");
         }
     }
 
@@ -2663,10 +2673,10 @@ mod fuzz_tests {
     /// compute log(X)/log(B) exactly like SQLite's logFunc instead of
     /// special-casing bases 2 and 10. mod() with a huge dividend amplifies any
     /// 1-ulp difference in the modulus far beyond fuzzer tolerance.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn math_ex(db: TempDatabase) {
         let _ = env_logger::try_init();
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for query in [
@@ -2679,14 +2689,14 @@ mod fuzz_tests {
             "SELECT log(1.0, 3.0)",
             "SELECT mod(cosh(-2.0 - (0.5) * (-2.0 / 2.0 + (0.5) - degrees(1.0))), log10(2.0))",
         ] {
-            helpers::assert_differential(&limbo_conn, &sqlite_conn, query, "");
+            helpers::assert_differential(&zefirdb_conn, &sqlite_conn, query, "");
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn round_ex(db: TempDatabase) {
         let _ = env_logger::try_init();
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for query in [
@@ -2697,11 +2707,11 @@ mod fuzz_tests {
             "SELECT round(5e-320, 10)",
             "SELECT round(1e-300, 30)",
         ] {
-            helpers::assert_differential(&limbo_conn, &sqlite_conn, query, "");
+            helpers::assert_differential(&zefirdb_conn, &sqlite_conn, query, "");
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn math_expression_fuzz_run(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("math_expression_fuzz_run");
         let g = GrammarGenerator::new();
@@ -2776,26 +2786,26 @@ mod fuzz_tests {
 
         let sql = g.create().concat(" ").push_str("SELECT").push(expr).build();
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for _ in 0..helpers::fuzz_iterations(1024) {
             let query = g.generate(&mut rng, sql, 50);
-            let limbo = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite = sqlite_exec_rows(&sqlite_conn, &query);
-            match (&limbo[0][0], &sqlite[0][0]) {
+            match (&zefirdb[0][0], &sqlite[0][0]) {
                 // compare only finite results because some evaluations are not so stable around infinity
-                (rusqlite::types::Value::Real(limbo), rusqlite::types::Value::Real(sqlite))
-                    if limbo.is_finite() && sqlite.is_finite() =>
+                (rusqlite::types::Value::Real(zefirdb), rusqlite::types::Value::Real(sqlite))
+                    if zefirdb.is_finite() && sqlite.is_finite() =>
                 {
                     // Rust and C libm may differ by 1 ulp, and inverse functions with
                     // singular derivatives amplify that near domain boundaries: e.g.
                     // atanh(tanh(-1.0)) is -1.0 in Rust but 1 ulp inside in glibc, and
                     // asin turns that into a ~1.5e-8 difference. Hence the loose epsilon.
                     assert!(
-                        (limbo - sqlite).abs() < 1e-6
-                            || (limbo - sqlite).abs() / (limbo.abs().max(sqlite.abs())) < 1e-6,
-                        "query: {query}, limbo: {limbo:?}, sqlite: {sqlite:?} seed: {seed}"
+                        (zefirdb - sqlite).abs() < 1e-6
+                            || (zefirdb - sqlite).abs() / (zefirdb.abs().max(sqlite.abs())) < 1e-6,
+                        "query: {query}, zefirdb: {zefirdb:?}, sqlite: {sqlite:?} seed: {seed}"
                     )
                 }
                 _ => {}
@@ -2803,7 +2813,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn string_expression_fuzz_run(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("string_expression_fuzz_run");
         let g = GrammarGenerator::new();
@@ -2936,12 +2946,12 @@ mod fuzz_tests {
 
         let sql = g.create().concat(" ").push_str("SELECT").push(expr).build();
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
         for _ in 0..helpers::fuzz_iterations(1024) {
             let query = g.generate(&mut rng, sql, 50);
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("query: {query}, seed: {seed}"),
@@ -2967,7 +2977,7 @@ mod fuzz_tests {
         number: SymbolHandle,
     }
 
-    /// Expressions that can be used only in WHERE position due to Limbo limitations.
+    /// Expressions that can be used only in WHERE position due to ZefirDB limitations.
     struct PredicateBuilders {
         in_op: SymbolHandle,
     }
@@ -3040,7 +3050,7 @@ mod fuzz_tests {
             .push_str("CAST ( (")
             .push(expr)
             .push_str(") AS ")
-            // cast to INTEGER/REAL/TEXT types can be added when Limbo will use proper equality semantic between values (e.g. 1 = 1.0)
+            // cast to INTEGER/REAL/TEXT types can be added when ZefirDB will use proper equality semantic between values (e.g. 1 = 1.0)
             .push(g.create().choice().options_str(["NUMERIC"]).build())
             .push_str(")")
             .build();
@@ -3291,7 +3301,7 @@ mod fuzz_tests {
         handle
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn logical_expression_fuzz_run(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("logical_expression_fuzz_run");
         let g = GrammarGenerator::new();
@@ -3305,14 +3315,14 @@ mod fuzz_tests {
             .push(expr)
             .build();
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         for _ in 0..helpers::fuzz_iterations(1024) {
             let query = g.generate(&mut rng, sql, 50);
             log::info!("query: {query}");
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("query: {query}, seed: {seed}"),
@@ -3320,7 +3330,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn table_logical_expression_fuzz_ex1(db: TempDatabase) {
         let _ = env_logger::try_init();
 
@@ -3339,11 +3349,11 @@ mod fuzz_tests {
             ],
         ] {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             for query in queries.iter() {
                 helpers::assert_differential(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     query,
                     &format!("queries: {queries:?}, query: {query}"),
@@ -3352,7 +3362,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn min_max_agg_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("min_max_agg_fuzz");
 
@@ -3366,9 +3376,9 @@ mod fuzz_tests {
             let create_table = format!("CREATE TABLE t (x {datatype})");
 
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &create_table, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &create_table, "");
 
             // Insert 5 random values of random types
             let mut values = Vec::new();
@@ -3389,13 +3399,18 @@ mod fuzz_tests {
             }
 
             let insert = format!("INSERT INTO t VALUES {}", values.join(","));
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &insert, &format!("seed: {seed}"));
+            helpers::execute_on_both(
+                &zefirdb_conn,
+                &sqlite_conn,
+                &insert,
+                &format!("seed: {seed}"),
+            );
 
             // Test min and max
             for agg in ["min(x)", "max(x)"] {
                 let query = format!("SELECT {agg} FROM t");
                 helpers::assert_differential(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     &query,
                     &format!(
@@ -3406,14 +3421,14 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn affinity_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("affinity_fuzz");
         let builder = helpers::builder_from_db(&db);
 
         for iteration in 0..helpers::fuzz_iterations(500) {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
             // Test different column affinities - cover all SQLite affinity types
@@ -3449,7 +3464,7 @@ mod fuzz_tests {
             let affinity = affinities[rng.random_range(0..affinities.len())];
 
             let create_table = format!("CREATE TABLE t (x {affinity})");
-            limbo_exec_rows(&limbo_conn, &create_table);
+            zefirdb_exec_rows(&zefirdb_conn, &create_table);
             sqlite_exec_rows(&sqlite_conn, &create_table);
 
             // Insert various values that test affinity conversion rules
@@ -3479,7 +3494,7 @@ mod fuzz_tests {
             }
             let insert = format!("INSERT INTO t VALUES {}", values.join(","));
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &insert,
                 &format!(
@@ -3490,7 +3505,7 @@ mod fuzz_tests {
             // Query values and their types to verify affinity rules are applied correctly
             let query = "SELECT x, typeof(x) FROM t";
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 query,
                 &format!(
@@ -3501,7 +3516,7 @@ mod fuzz_tests {
             // Also test with ORDER BY to ensure affinity affects sorting
             let query_ordered = "SELECT x FROM t ORDER BY x";
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 query_ordered,
                 &format!(
@@ -3511,7 +3526,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     // Simple fuzz test for SUM with floats
     fn sum_agg_fuzz_floats(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("sum_agg_fuzz_floats");
@@ -3519,9 +3534,9 @@ mod fuzz_tests {
 
         for _ in 0..helpers::fuzz_iterations(100) {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, "CREATE TABLE t(x)", "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, "CREATE TABLE t(x)", "");
 
             // Insert 50-100 mixed values: floats, text, NULL
             let mut values = Vec::new();
@@ -3532,32 +3547,32 @@ mod fuzz_tests {
 
             let insert = format!("INSERT INTO t VALUES {}", values.join(","));
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &insert,
                 &format!("SEED: {seed}, values: {values:?}"),
             );
 
             let query = "SELECT sum(x) FROM t ORDER BY x";
-            let limbo_result = limbo_exec_rows(&limbo_conn, query);
+            let zefirdb_result = zefirdb_exec_rows(&zefirdb_conn, query);
             let sqlite_result = sqlite_exec_rows(&sqlite_conn, query);
 
-            let limbo_val = match limbo_result.first().and_then(|row| row.first()) {
+            let zefirdb_val = match zefirdb_result.first().and_then(|row| row.first()) {
                 Some(Value::Real(f)) => *f,
                 Some(Value::Null) | None => 0.0,
-                _ => panic!("Unexpected type in limbo result: {limbo_result:?}"),
+                _ => panic!("Unexpected type in zefirdb result: {zefirdb_result:?}"),
             };
 
             let sqlite_val = match sqlite_result.first().and_then(|row| row.first()) {
                 Some(Value::Real(f)) => *f,
                 Some(Value::Null) | None => 0.0,
-                _ => panic!("Unexpected type in limbo result: {limbo_result:?}"),
+                _ => panic!("Unexpected type in zefirdb result: {zefirdb_result:?}"),
             };
-            assert_eq!(limbo_val, sqlite_val, "seed: {seed}, values: {values:?}");
+            assert_eq!(zefirdb_val, sqlite_val, "seed: {seed}, values: {values:?}");
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     // Simple fuzz test for SUM with mixed numeric/non-numeric values (issue #2133)
     fn sum_agg_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("sum_agg_fuzz");
@@ -3566,11 +3581,11 @@ mod fuzz_tests {
 
         for _ in 0..helpers::fuzz_iterations(100) {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 "CREATE TABLE t(x)",
                 &format!("SEED: {seed}"),
@@ -3594,13 +3609,13 @@ mod fuzz_tests {
 
             let insert = format!("INSERT INTO t VALUES {}", values.join(","));
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &insert,
                 &format!("SEED: {seed}, values: {values:?}"),
             );
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 "SELECT sum(x) FROM t",
                 &format!("SEED: {seed}, values: {values:?}"),
@@ -3608,14 +3623,14 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn concat_ws_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("concat_ws_fuzz");
         let builder = helpers::builder_from_db(&db);
 
         for _ in 0..helpers::fuzz_iterations(100) {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
             let num_args = rng.random_range(7..=17);
@@ -3644,7 +3659,7 @@ mod fuzz_tests {
 
             let query = format!("SELECT concat_ws({}, {})", sep, args.join(", "));
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("seed: {seed}"),
@@ -3652,17 +3667,17 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     // Simple fuzz test for TOTAL with mixed numeric/non-numeric values
     fn total_agg_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("total_agg_fuzz");
         let builder = helpers::builder_from_db(&db);
         for _ in 0..helpers::fuzz_iterations(100) {
             let db = builder.clone().build();
-            let limbo_conn = db.connect_limbo();
+            let zefirdb_conn = db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 "CREATE TABLE t(x)",
                 &format!("SEED: {seed}"),
@@ -3686,7 +3701,7 @@ mod fuzz_tests {
             }
             let insert = format!("INSERT INTO t VALUES {}", values.join(","));
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &insert,
                 &format!("SEED: {seed}, values: {values:?}"),
@@ -3694,7 +3709,7 @@ mod fuzz_tests {
 
             let query = "SELECT total(x) FROM t";
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 query,
                 &format!("SEED: {seed}, values: {values:?}"),
@@ -3702,7 +3717,7 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn table_logical_expression_fuzz_run(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("table_logical_expression_fuzz_run");
         let g = GrammarGenerator::new();
@@ -3714,7 +3729,7 @@ mod fuzz_tests {
         let predicate = predicate_builders(&g, &builders, Some(&tables));
         let expr = build_logical_expr(&g, &builders, Some(&predicate));
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
         for table in tables.iter() {
             let columns_with_first_column_as_pk = {
@@ -3727,17 +3742,22 @@ mod fuzz_tests {
                 "CREATE TABLE {} ({})",
                 table.name, columns_with_first_column_as_pk
             );
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &query, &format!("SEED: {seed}"));
+            helpers::execute_on_both(
+                &zefirdb_conn,
+                &sqlite_conn,
+                &query,
+                &format!("SEED: {seed}"),
+            );
         }
         // Add secondary indexes so IN-list/subquery optimizations are exercised
         helpers::execute_on_both(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             "CREATE INDEX idx_y ON t(y)",
             &format!("SEED: {seed}"),
         );
         helpers::execute_on_both(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             "CREATE INDEX idx_z ON t(z)",
             &format!("SEED: {seed}"),
@@ -3756,7 +3776,7 @@ mod fuzz_tests {
                 g.generate(&mut rng, builders.number, 1),
             );
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &format!("INSERT INTO t VALUES ({x}, {y}, {z})"),
                 &format!("SEED: {seed}"),
@@ -3765,7 +3785,7 @@ mod fuzz_tests {
         }
         // verify the same number of rows in both tables
         helpers::assert_differential(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             "SELECT COUNT(*) FROM t",
             &format!("SEED: {seed}"),
@@ -3788,21 +3808,21 @@ mod fuzz_tests {
         for _ in 0..helpers::fuzz_iterations(1024) {
             let query = g.generate(&mut rng, sql, 50);
             log::info!("query: {query}");
-            let limbo = limbo_exec_rows(&limbo_conn, &query);
+            let zefirdb = zefirdb_exec_rows(&zefirdb_conn, &query);
             let sqlite = sqlite_exec_rows(&sqlite_conn, &query);
 
-            if limbo.len() != sqlite.len() {
+            if zefirdb.len() != sqlite.len() {
                 panic!(
-                    "MISMATCHING ROW COUNT (limbo: {}, sqlite: {}) for query: {}\n\n limbo: {:?}\n\n sqlite: {:?}",
-                    limbo.len(),
+                    "MISMATCHING ROW COUNT (zefirdb: {}, sqlite: {}) for query: {}\n\n zefirdb: {:?}\n\n sqlite: {:?}",
+                    zefirdb.len(),
                     sqlite.len(),
                     query,
-                    limbo,
+                    zefirdb,
                     sqlite
                 );
             }
-            // find first row where limbo and sqlite differ
-            let diff_rows = limbo
+            // find first row where zefirdb and sqlite differ
+            let diff_rows = zefirdb
                 .iter()
                 .zip(sqlite.iter())
                 .filter(|(l, s)| l != s)
@@ -3810,15 +3830,15 @@ mod fuzz_tests {
             if !diff_rows.is_empty() {
                 // due to different choices in index usage (usually in these cases sqlite is smart enough to use an index and we aren't),
                 // sqlite might return rows in a different order
-                // check if all limbo rows are present in sqlite
-                let all_present = limbo.iter().all(|l| sqlite.iter().any(|s| l == s));
+                // check if all zefirdb rows are present in sqlite
+                let all_present = zefirdb.iter().all(|l| sqlite.iter().any(|s| l == s));
                 if !all_present {
                     panic!(
-                        "MISMATCHING ROWS (limbo: {}, sqlite: {}) for query: {}\n\n limbo: {:?}\n\n sqlite: {:?}\n\n differences: {:?}",
-                        limbo.len(),
+                        "MISMATCHING ROWS (zefirdb: {}, sqlite: {}) for query: {}\n\n zefirdb: {:?}\n\n sqlite: {:?}\n\n differences: {:?}",
+                        zefirdb.len(),
                         sqlite.len(),
                         query,
-                        limbo,
+                        zefirdb,
                         sqlite,
                         diff_rows
                     );
@@ -3827,10 +3847,10 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn fuzz_distinct(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("fuzz_distinct");
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let columns = ["a", "b", "c", "d", "e"];
@@ -3838,7 +3858,7 @@ mod fuzz_tests {
         // Create table with 3 integer columns
         let create_table = format!("CREATE TABLE t ({})", columns.join(", "));
         helpers::execute_on_both(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &create_table,
             &format!("SEED: {seed}"),
@@ -3856,7 +3876,12 @@ mod fuzz_tests {
                     .collect::<Vec<_>>()
                     .join(",")
             );
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &query, &format!("SEED: {seed}"));
+            helpers::execute_on_both(
+                &zefirdb_conn,
+                &sqlite_conn,
+                &query,
+                &format!("SEED: {seed}"),
+            );
         }
 
         // Test different DISTINCT + ORDER BY combinations
@@ -3884,7 +3909,7 @@ mod fuzz_tests {
             let order_cols = order_cols.join(", ");
             let query = format!("SELECT DISTINCT {distinct_cols} FROM t ORDER BY {order_cols}");
             helpers::assert_differential(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!("SEED: {seed}"),
@@ -3892,11 +3917,11 @@ mod fuzz_tests {
         }
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn fuzz_long_create_table_drop_table_alter_table(db: TempDatabase) {
         let (mut rng, seed) =
             helpers::init_fuzz_test("fuzz_long_create_table_drop_table_alter_table");
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let mvcc = db.enable_mvcc;
 
         // Keep track of current tables and their columns in memory
@@ -3969,7 +3994,7 @@ mod fuzz_tests {
 
                         // Execute the create table statement
                         stmts.push(create_sql.clone());
-                        limbo_exec_rows(&limbo_conn, &create_sql);
+                        zefirdb_exec_rows(&zefirdb_conn, &create_sql);
                         let column_names = columns
                             .iter()
                             .map(|c| c.split_whitespace().next().unwrap().to_string())
@@ -3985,7 +4010,7 @@ mod fuzz_tests {
                                 .join(", ")
                         );
                         stmts.push(insert_sql.clone());
-                        limbo_exec_rows(&limbo_conn, &insert_sql);
+                        zefirdb_exec_rows(&zefirdb_conn, &insert_sql);
 
                         // Successfully created table, update our tracking
                         current_tables.insert(table_name.clone(), column_names);
@@ -4000,7 +4025,7 @@ mod fuzz_tests {
 
                         let drop_sql = format!("DROP TABLE {table_to_drop}");
                         stmts.push(drop_sql.clone());
-                        limbo_exec_rows(&limbo_conn, &drop_sql);
+                        zefirdb_exec_rows(&zefirdb_conn, &drop_sql);
 
                         // Successfully dropped table, update our tracking
                         current_tables.remove(table_to_drop);
@@ -4021,7 +4046,7 @@ mod fuzz_tests {
                         );
 
                         stmts.push(alter_sql.clone());
-                        limbo_exec_rows(&limbo_conn, &alter_sql);
+                        zefirdb_exec_rows(&zefirdb_conn, &alter_sql);
 
                         // Successfully added column, update our tracking
                         let table_name = table_to_alter.clone();
@@ -4053,7 +4078,7 @@ mod fuzz_tests {
                                     "ALTER TABLE {table_to_alter} DROP COLUMN {col_to_drop}"
                                 );
                                 stmts.push(alter_sql.clone());
-                                limbo_exec_rows(&limbo_conn, &alter_sql);
+                                zefirdb_exec_rows(&zefirdb_conn, &alter_sql);
 
                                 // Successfully dropped column, update our tracking
                                 let columns = current_tables.get_mut(&table_name).unwrap();
@@ -4068,7 +4093,8 @@ mod fuzz_tests {
             // Do SELECT * FROM <table> for all current tables and just verify there is 1 row and the column count and names match the expected columns in the table
             for (table_name, columns) in current_tables.iter() {
                 let select_sql = format!("SELECT * FROM {table_name}");
-                let col_names_actual = limbo_stmt_get_column_names(&db, &limbo_conn, &select_sql);
+                let col_names_actual =
+                    zefirdb_stmt_get_column_names(&db, &zefirdb_conn, &select_sql);
                 let col_names_expected = columns
                     .iter()
                     .map(|c| c.split_whitespace().next().unwrap().to_string())
@@ -4077,14 +4103,14 @@ mod fuzz_tests {
                     col_names_actual, col_names_expected,
                     "seed: {seed}, mvcc: {mvcc}, table: {table_name}"
                 );
-                let limbo = limbo_exec_rows(&limbo_conn, &select_sql);
+                let zefirdb = zefirdb_exec_rows(&zefirdb_conn, &select_sql);
                 assert_eq!(
-                    limbo.len(),
+                    zefirdb.len(),
                     1,
                     "seed: {seed}, mvcc: {mvcc}, table: {table_name}"
                 );
                 assert_eq!(
-                    limbo[0].len(),
+                    zefirdb[0].len(),
                     columns.len(),
                     "seed: {seed}, mvcc: {mvcc}, table: {table_name}"
                 );
@@ -4106,7 +4132,7 @@ mod fuzz_tests {
         );
     }
 
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     /// Tests for correlated and uncorrelated subqueries in SELECT statements (WHERE, SELECT-list, GROUP BY/HAVING).
     fn table_subquery_fuzz(db: TempDatabase) {
         let verbose = std::env::var("VERBOSE").is_ok();
@@ -4118,7 +4144,7 @@ mod fuzz_tests {
         const MIN_ROWS_PER_TABLE: usize = 5;
         const MAX_SUBQUERY_DEPTH: usize = 4;
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let mut debug_ddl_dml_string = String::new();
@@ -4132,7 +4158,7 @@ mod fuzz_tests {
 
         for schema in &table_schemas {
             debug_ddl_dml_string.push_str(schema);
-            limbo_exec_rows(&limbo_conn, schema);
+            zefirdb_exec_rows(&zefirdb_conn, schema);
             sqlite_exec_rows(&sqlite_conn, schema);
         }
 
@@ -4163,7 +4189,7 @@ mod fuzz_tests {
                 };
                 log::debug!("{insert_sql}");
                 debug_ddl_dml_string.push_str(&insert_sql);
-                limbo_exec_rows(&limbo_conn, &insert_sql);
+                zefirdb_exec_rows(&zefirdb_conn, &insert_sql);
                 sqlite_exec_rows(&sqlite_conn, &insert_sql);
             }
         }
@@ -5121,7 +5147,7 @@ mod fuzz_tests {
             }
 
             helpers::assert_differential_no_ordering(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 &format!(
@@ -5134,8 +5160,8 @@ mod fuzz_tests {
 
     /// Fuzz test for DELETE/UPDATE statements with IN/NOT IN subqueries.
     /// This test generates random DELETE and UPDATE statements using IN/NOT IN subqueries
-    /// and compares results between Limbo and SQLite to ensure correctness.
-    #[turso_macros::test(mvcc)]
+    /// and compares results between ZefirDB and SQLite to ensure correctness.
+    #[zefirdb_macros::test(mvcc)]
     fn dml_subquery_fuzz(db: TempDatabase) {
         let (mut rng, _seed) = helpers::init_fuzz_test("dml_subquery_fuzz");
 
@@ -5143,7 +5169,7 @@ mod fuzz_tests {
         const MAX_ROWS_PER_TABLE: usize = 500;
         const MIN_ROWS_PER_TABLE: usize = 50;
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let mut debug_ddl_dml_string = String::new();
@@ -5157,12 +5183,12 @@ mod fuzz_tests {
         for schema in &table_schemas {
             debug_ddl_dml_string.push_str(schema);
             debug_ddl_dml_string.push('\n');
-            limbo_exec_rows(&limbo_conn, schema);
+            zefirdb_exec_rows(&zefirdb_conn, schema);
             sqlite_exec_rows(&sqlite_conn, schema);
         }
 
         fn populate_tables(
-            limbo_conn: &std::sync::Arc<turso_core::Connection>,
+            zefirdb_conn: &std::sync::Arc<zefirdb_core::Connection>,
             sqlite_conn: &rusqlite::Connection,
             rng: &mut ChaCha8Rng,
             debug_string: &mut String,
@@ -5180,7 +5206,7 @@ mod fuzz_tests {
                 );
                 debug_string.push_str(&insert_sql);
                 debug_string.push('\n');
-                limbo_exec_rows(limbo_conn, &insert_sql);
+                zefirdb_exec_rows(zefirdb_conn, &insert_sql);
                 sqlite_exec_rows(sqlite_conn, &insert_sql);
             }
 
@@ -5195,13 +5221,13 @@ mod fuzz_tests {
                 let insert_sql = format!("INSERT INTO ref_data VALUES ({ref_val});");
                 debug_string.push_str(&insert_sql);
                 debug_string.push('\n');
-                limbo_exec_rows(limbo_conn, &insert_sql);
+                zefirdb_exec_rows(zefirdb_conn, &insert_sql);
                 sqlite_exec_rows(sqlite_conn, &insert_sql);
             }
         }
 
         populate_tables(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &mut rng,
             &mut debug_ddl_dml_string,
@@ -5336,14 +5362,14 @@ mod fuzz_tests {
 
             // Execute on both databases
             helpers::execute_on_both(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 "SEED: {seed}, ITER: {iter_num}",
             );
             // Verify tables match
             helpers::verify_tables_match(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &[("", &query)],
                 &debug_ddl_dml_string,
@@ -5354,7 +5380,7 @@ mod fuzz_tests {
                 // Clear and repopulate
                 for table in ["main_data", "ref_data"] {
                     helpers::execute_on_both(
-                        &limbo_conn,
+                        &zefirdb_conn,
                         &sqlite_conn,
                         &format!("DELETE FROM {table}"),
                         "SEED: {seed}, ITER: {iter_num}",
@@ -5363,7 +5389,7 @@ mod fuzz_tests {
                 debug_ddl_dml_string.push_str("DELETE FROM main_data;\n");
                 debug_ddl_dml_string.push_str("DELETE FROM ref_data;\n");
                 populate_tables(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     &mut rng,
                     &mut debug_ddl_dml_string,
@@ -5376,15 +5402,15 @@ mod fuzz_tests {
 
     /// Fuzz test for UPDATE OR REPLACE/IGNORE statements.
     /// This test generates random UPDATE statements with conflict resolution
-    /// clauses and compares results between Limbo and SQLite to ensure correctness.
-    #[turso_macros::test(mvcc)]
+    /// clauses and compares results between ZefirDB and SQLite to ensure correctness.
+    #[zefirdb_macros::test(mvcc)]
     fn update_or_conflict_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("update_or_conflict_fuzz");
 
         let num_fuzz_iterations = helpers::fuzz_iterations(200);
         const ROWS_PER_TABLE: usize = 500;
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         let mut debug_ddl_dml_string = String::new();
@@ -5393,11 +5419,11 @@ mod fuzz_tests {
         let schema = "CREATE TABLE t1 (x INTEGER PRIMARY KEY, y INTEGER UNIQUE, z INTEGER NOT NULL DEFAULT 99);";
         debug_ddl_dml_string.push_str(schema);
         debug_ddl_dml_string.push('\n');
-        limbo_exec_rows(&limbo_conn, schema);
+        zefirdb_exec_rows(&zefirdb_conn, schema);
         sqlite_exec_rows(&sqlite_conn, schema);
 
         fn populate_table(
-            limbo_conn: &std::sync::Arc<turso_core::Connection>,
+            zefirdb_conn: &std::sync::Arc<zefirdb_core::Connection>,
             sqlite_conn: &rusqlite::Connection,
             rng: &mut ChaCha8Rng,
             debug_string: &mut String,
@@ -5412,26 +5438,26 @@ mod fuzz_tests {
                 );
                 debug_string.push_str(&insert_sql);
                 debug_string.push('\n');
-                limbo_exec_rows(limbo_conn, &insert_sql);
+                zefirdb_exec_rows(zefirdb_conn, &insert_sql);
                 sqlite_exec_rows(sqlite_conn, &insert_sql);
             }
         }
 
         fn verify_tables_match(
-            limbo_conn: &std::sync::Arc<turso_core::Connection>,
+            zefirdb_conn: &std::sync::Arc<zefirdb_core::Connection>,
             sqlite_conn: &rusqlite::Connection,
             query: &str,
             seed: u64,
             debug_string: &str,
         ) {
             let verify_query = "SELECT * FROM t1 ORDER BY x";
-            let limbo_rows = limbo_exec_rows(limbo_conn, verify_query);
+            let zefirdb_rows = zefirdb_exec_rows(zefirdb_conn, verify_query);
             let sqlite_rows = sqlite_exec_rows(sqlite_conn, verify_query);
 
-            if limbo_rows != sqlite_rows {
+            if zefirdb_rows != sqlite_rows {
                 panic!(
                     "Results mismatch after query: {query}\n\
-                     Limbo t1: {limbo_rows:?}\n\
+                     ZefirDB t1: {zefirdb_rows:?}\n\
                      SQLite t1: {sqlite_rows:?}\n\
                      Seed: {seed}\n\n\
                      DDL/DML to reproduce:\n{debug_string}"
@@ -5440,7 +5466,7 @@ mod fuzz_tests {
         }
 
         populate_table(
-            &limbo_conn,
+            &zefirdb_conn,
             &sqlite_conn,
             &mut rng,
             &mut debug_ddl_dml_string,
@@ -5538,12 +5564,12 @@ mod fuzz_tests {
             debug_ddl_dml_string.push('\n');
 
             // Execute on both databases (ignore errors from constraint violations for ABORT mode)
-            let _ = limbo_exec_rows_fallible(&db, &limbo_conn, &query);
+            let _ = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &query);
             let _ = sqlite_conn.execute(&query, params![]);
 
             // Verify tables match
             verify_tables_match(
-                &limbo_conn,
+                &zefirdb_conn,
                 &sqlite_conn,
                 &query,
                 seed,
@@ -5553,12 +5579,12 @@ mod fuzz_tests {
             // Periodically repopulate table to ensure we have data to work with
             if iter_num % 30 == 29 {
                 // Clear and repopulate
-                limbo_exec_rows(&limbo_conn, "DELETE FROM t1;");
+                zefirdb_exec_rows(&zefirdb_conn, "DELETE FROM t1;");
                 sqlite_conn.execute("DELETE FROM t1;", params![]).unwrap();
                 debug_ddl_dml_string.push_str("DELETE FROM t1;\n");
 
                 populate_table(
-                    &limbo_conn,
+                    &zefirdb_conn,
                     &sqlite_conn,
                     &mut rng,
                     &mut debug_ddl_dml_string,
@@ -5577,7 +5603,7 @@ mod fuzz_tests {
     /// - REPLACE fires before ABORT/FAIL/IGNORE/ROLLBACK (premature row deletion)
     /// - IPK REPLACE is not deferred past index constraint checks
     /// - Commit phase skips non-REPLACE indexes in mixed-mode tables
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn mixed_constraint_mode_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("mixed_constraint_mode_fuzz");
 
@@ -5639,14 +5665,14 @@ mod fuzz_tests {
             let has_col_b = ddl.contains(", b TEXT");
             let has_col_a = ddl.contains(", a TEXT");
 
-            let limbo_db = helpers::builder_from_db(&db)
+            let zefirdb_db = helpers::builder_from_db(&db)
                 .with_db_name(format!("mixed_fuzz_{schema_name}_{seed}.db"))
                 .build();
-            let limbo_conn = limbo_db.connect_limbo();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
             let mut debug_log = format!("{ddl}\n");
-            limbo_exec_rows(&limbo_conn, ddl);
+            zefirdb_exec_rows(&zefirdb_conn, ddl);
             sqlite_exec_rows(&sqlite_conn, ddl);
 
             // Seed 20 rows.
@@ -5660,7 +5686,7 @@ mod fuzz_tests {
                 };
                 debug_log.push_str(&stmt);
                 debug_log.push('\n');
-                limbo_exec_rows(&limbo_conn, &stmt);
+                zefirdb_exec_rows(&zefirdb_conn, &stmt);
                 sqlite_exec_rows(&sqlite_conn, &stmt);
             }
 
@@ -5804,16 +5830,16 @@ mod fuzz_tests {
                 debug_log.push('\n');
 
                 // Execute on both (ignore errors from constraint violations).
-                let limbo_res = limbo_exec_rows_fallible(&limbo_db, &limbo_conn, &stmt);
+                let zefirdb_res = zefirdb_exec_rows_fallible(&zefirdb_db, &zefirdb_conn, &stmt);
                 let sqlite_res = sqlite_conn.execute(&stmt, params![]);
 
                 // Both must agree on success/failure.
-                match (sqlite_res.is_ok(), limbo_res.is_ok()) {
+                match (sqlite_res.is_ok(), zefirdb_res.is_ok()) {
                     (true, true) | (false, false) => {}
                     _ => {
                         panic!(
                             "Outcome mismatch!\nSchema: {schema_name}\nStmt: {stmt}\n\
-                             SQLite: {sqlite_res:?}\nLimbo: {limbo_res:?}\n\
+                             SQLite: {sqlite_res:?}\nZefirDB: {zefirdb_res:?}\n\
                              Seed: {seed}\n\nDDL/DML to reproduce:\n{debug_log}"
                         );
                     }
@@ -5821,12 +5847,12 @@ mod fuzz_tests {
 
                 // Verify table contents match.
                 let verify = "SELECT * FROM t ORDER BY id";
-                let limbo_rows = limbo_exec_rows(&limbo_conn, verify);
+                let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, verify);
                 let sqlite_rows = sqlite_exec_rows(&sqlite_conn, verify);
-                if limbo_rows != sqlite_rows {
+                if zefirdb_rows != sqlite_rows {
                     panic!(
                         "Results mismatch!\nSchema: {schema_name}\nStmt: {stmt}\n\
-                         Limbo: {limbo_rows:?}\nSQLite: {sqlite_rows:?}\n\
+                         ZefirDB: {zefirdb_rows:?}\nSQLite: {sqlite_rows:?}\n\
                          Seed: {seed}\n\nDDL/DML to reproduce:\n{debug_log}"
                     );
                 }
@@ -6278,13 +6304,13 @@ mod fuzz_tests {
                 i + 1,
                 OUTER
             );
-            let (turso_path, sqlite_path) = if i % 2 == 0 {
+            let (zefirdb_path, sqlite_path) = if i % 2 == 0 {
                 (&left, &right)
             } else {
                 (&right, &left)
             };
-            let turso_db = TempDatabase::builder().with_db_path(turso_path).build();
-            let turso_conn = turso_db.connect_limbo();
+            let zefirdb_db = TempDatabase::builder().with_db_path(zefirdb_path).build();
+            let zefirdb_conn = zefirdb_db.connect_zefirdb();
             let sqlite_conn = rusqlite::Connection::open(sqlite_path).unwrap();
             for _ in 0..INNER {
                 let action = pick_action(&mut rng, &state);
@@ -6296,17 +6322,17 @@ mod fuzz_tests {
                         let query = create_table_stmt(&table);
 
                         tracing::info!("table: {}", query);
-                        let turso_result = turso_conn.execute(&query);
+                        let zefirdb_result = zefirdb_conn.execute(&query);
                         let sqlite_result = sqlite_conn.execute(&query, ());
-                        assert_eq!(turso_result.is_ok(), sqlite_result.is_ok());
+                        assert_eq!(zefirdb_result.is_ok(), sqlite_result.is_ok());
 
-                        if turso_result.is_ok() {
+                        if zefirdb_result.is_ok() {
                             let ins_cnt = rng.random_range(0..=30);
                             for ins_stmt in insert_random_rows_stmt(&mut rng, &table, ins_cnt) {
                                 tracing::info!("insert: {}", ins_stmt);
-                                let turso_result = turso_conn.execute(&ins_stmt);
+                                let zefirdb_result = zefirdb_conn.execute(&ins_stmt);
                                 let sqlite_result = sqlite_conn.execute(&ins_stmt, ());
-                                assert_eq!(turso_result.is_ok(), sqlite_result.is_ok());
+                                assert_eq!(zefirdb_result.is_ok(), sqlite_result.is_ok());
                             }
                         }
                         state.tables.push(table);
@@ -6321,9 +6347,9 @@ mod fuzz_tests {
                         let query = create_index_stmt(&tbl, &idx);
 
                         tracing::info!("index: {}", query);
-                        let turso_result = turso_conn.execute(&query);
+                        let zefirdb_result = zefirdb_conn.execute(&query);
                         let sqlite_result = sqlite_conn.execute(&query, ());
-                        assert_eq!(turso_result.is_ok(), sqlite_result.is_ok());
+                        assert_eq!(zefirdb_result.is_ok(), sqlite_result.is_ok());
                         state.indices.push(idx);
                     }
                     Action::InsertData => {
@@ -6332,9 +6358,9 @@ mod fuzz_tests {
                         let ins_cnt = rng.random_range(0..=30);
                         for ins_stmt in insert_random_rows_stmt(&mut rng, &table, ins_cnt) {
                             tracing::info!("insert: {}", ins_stmt);
-                            let turso_result = turso_conn.execute(&ins_stmt);
+                            let zefirdb_result = zefirdb_conn.execute(&ins_stmt);
                             let sqlite_result = sqlite_conn.execute(&ins_stmt, ());
-                            assert_eq!(turso_result.is_ok(), sqlite_result.is_ok());
+                            assert_eq!(zefirdb_result.is_ok(), sqlite_result.is_ok());
                         }
                     }
                     Action::Select => {
@@ -6348,12 +6374,12 @@ mod fuzz_tests {
                         let query = random_select_stmt(&mut rng, tbl);
 
                         tracing::info!("query: {}", query);
-                        let limbo_rows = limbo_exec_rows(&turso_conn, &query);
+                        let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, &query);
                         let sqlite_rows = sqlite_exec_rows(&sqlite_conn, &query);
 
                         assert_eq!(
-                            limbo_rows, sqlite_rows,
-                            "Mismatch on query: {query}\nseed: {seed}\nlimbo: {limbo_rows:?}\nsqlite: {sqlite_rows:?}"
+                            zefirdb_rows, sqlite_rows,
+                            "Mismatch on query: {query}\nseed: {seed}\nzefirdb: {zefirdb_rows:?}\nsqlite: {sqlite_rows:?}"
                         );
                     }
                 }

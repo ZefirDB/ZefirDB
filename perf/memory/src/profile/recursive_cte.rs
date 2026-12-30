@@ -35,19 +35,19 @@ impl Profile for RecursiveCte {
             batches.push(vec![
                 WorkItem {
                     sql: "SELECT (WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM seq WHERE x < ?) SELECT count(*) FROM seq)".to_string(),
-                    params: vec![turso::Value::Integer(rows)],
+                    params: vec![zefirdb::Value::Integer(rows)],
                 },
                 WorkItem {
                     sql: "SELECT (WITH RECURSIVE tree(x, depth) AS (VALUES(1, 0) UNION ALL SELECT x * 2, depth + 1 FROM tree WHERE depth < 20 UNION ALL SELECT x * 2 + 1, depth + 1 FROM tree WHERE depth < 20 ORDER BY 2, 1 LIMIT ?) SELECT count(*) FROM tree)".to_string(),
-                    params: vec![turso::Value::Integer(rows)],
+                    params: vec![zefirdb::Value::Integer(rows)],
                 },
                 WorkItem {
                     sql: "SELECT (WITH RECURSIVE cycle(x) AS (VALUES(0) UNION SELECT (x + 1) % ? FROM cycle) SELECT count(*) FROM cycle)".to_string(),
-                    params: vec![turso::Value::Integer(rows)],
+                    params: vec![zefirdb::Value::Integer(rows)],
                 },
                 WorkItem {
                     sql: "SELECT count(*) FROM (WITH RECURSIVE infinite(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM infinite) SELECT x FROM infinite LIMIT ?)".to_string(),
-                    params: vec![turso::Value::Integer(rows)],
+                    params: vec![zefirdb::Value::Integer(rows)],
                 },
             ]);
         }
@@ -77,7 +77,7 @@ mod tests {
             assert!(
                 batch
                     .iter()
-                    .all(|item| { item.params == vec![turso::Value::Integer(128)] })
+                    .all(|item| { item.params == vec![zefirdb::Value::Integer(128)] })
             );
         }
 
@@ -93,7 +93,7 @@ mod tests {
         assert!(
             batches[0]
                 .iter()
-                .all(|item| item.params == vec![turso::Value::Integer(1)])
+                .all(|item| item.params == vec![zefirdb::Value::Integer(1)])
         );
     }
 }

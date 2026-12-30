@@ -11,8 +11,8 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
-    let rc_path = out_dir.join("turso_sdk_kit_version.rc");
-    let res_path = out_dir.join("turso_sdk_kit_version.res");
+    let rc_path = out_dir.join("zefirdb_sdk_kit_version.rc");
+    let res_path = out_dir.join("zefirdb_sdk_kit_version.res");
     let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set by Cargo");
     let file_version = file_version(&version);
     let file_version_commas = file_version.replace('.', ",");
@@ -35,13 +35,13 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "Turso\0"
-      VALUE "FileDescription", "Turso SDK Kit\0"
+      VALUE "CompanyName", "ZefirDB\0"
+      VALUE "FileDescription", "ZefirDB SDK Kit\0"
       VALUE "FileVersion", "{file_version}\0"
-      VALUE "InternalName", "turso_sdk_kit\0"
-      VALUE "LegalCopyright", "Copyright (c) 2026 Turso\0"
-      VALUE "OriginalFilename", "turso_sdk_kit.dll\0"
-      VALUE "ProductName", "Turso\0"
+      VALUE "InternalName", "zefirdb_sdk_kit\0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 ZefirDB\0"
+      VALUE "OriginalFilename", "zefirdb_sdk_kit.dll\0"
+      VALUE "ProductName", "ZefirDB\0"
       VALUE "ProductVersion", "{version}\0"
     END
   END

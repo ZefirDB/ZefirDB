@@ -13,7 +13,7 @@ root:
 uv run --group antithesis thesis run testing/antithesis/stress-composer --seed 42 --steps 500 --timeout 2m
 ```
 
-The `antithesis` dependency group builds `pyturso` from your checkout, so the run tests your local changes (the first
+The `antithesis` dependency group builds `zefirdb` from your checkout, so the run tests your local changes (the first
 run takes a few minutes to compile). `thesis` seeds the SDK's `get_random()` and `random_choice()`, so the same seed
 replays the same commands with the same random choices. It also evaluates SDK assertions: a failing `always()` or a
 reached `unreachable()` fails the run, as does a command exiting non-zero. On failure it prints a command to reproduce
@@ -42,24 +42,24 @@ filesystem that injects disk faults. Three run parameters turn on the faults:
 
 The `Antithesis experiment` workflow and `scripts/antithesis/launch.sh` always turn on the three faults. They also clear
 `custom.include_for_node_termination`, so that the node kill fault does not also kill the container. The stress tool
-and the integrity checks report an injected EIO as a failure, so a run can report failures that are not Turso bugs.
+and the integrity checks report an injected EIO as a failure, so a run can report failures that are not ZefirDB bugs.
 
-The container sets `TMPDIR` and its working directory to `/data`. Thus `turso_stress`, `mktemp --tmpdir` and the
+The container sets `TMPDIR` and its working directory to `/data`. Thus `zefirdb_stress`, `mktemp --tmpdir` and the
 templates that open a database by a relative path all create their files on the faulted volume.
 
 ## How to Dump Artifacts from a Test Run
 
 To dump the stress tool's log and the database from an Antithesis test run, follow these steps. Note that they require
-access to the Turso tenant (currently only Turso employees and contractors).
+access to the ZefirDB tenant (currently only ZefirDB employees and contractors).
 
 First, start a [multiverse debugging](https://antithesis.com/docs/multiverse_debugging/). In a test run's view, hover
 over the last timestamp in the log view, then click it to copy the "moment" details. Then, replace the session id, input
 hash and vtime with yours in the request below. The `Authorization` header contains a base64-encoded
 `username:password`. The values are in the AWS secret
-manager ([link](https://us-east-1.console.aws.amazon.com/secretsmanager/secret?name=antithesis%2Fturso&region=us-east-1)).
+manager ([link](https://us-east-1.console.aws.amazon.com/secretsmanager/secret?name=antithesis%2Fzefirdb&region=us-east-1)).
 
 ```sh
-curl -X POST --location "https://turso.antithesis.com/api/v1/launch/debugging" \
+curl -X POST --location "https://zefirdb.antithesis.com/api/v1/launch/debugging" \
     -H "Authorization: Basic XXX" \
     -H "Content-Type: application/json" \
     -d '{
@@ -67,7 +67,7 @@ curl -X POST --location "https://turso.antithesis.com/api/v1/launch/debugging" \
             "antithesis.debugging.session_id": "0c5577383578e9291d87c77424671dd7-44-22",
             "antithesis.debugging.input_hash": "5148272061563518",
             "antithesis.debugging.vtime": "23.747334333136678",
-            "antithesis.report.recipients": "you@turso.tech"
+            "antithesis.report.recipients": "you@example.com"
           }
         }'
 ```
@@ -79,7 +79,7 @@ Paste these commands to print a download link to the log:
 
 ```js
 container = environment.containers.list({moment})[0].name
-print(environment.extract_file({moment, path: "limbostress.log", container}))
+print(environment.extract_file({moment, path: "zefirdbstress.log", container}))
 ```
 
 To get the database, find the log line that looks like this:
@@ -92,7 +92,7 @@ Don't forget to get the WAL. If it exists, it will be named something like `.tmp
 
 ## I have the DB and log, now what?
 
-Sometimes it's enough to feed the SQL to Turso to reproduce the issue. Remove the few lines at the start that are just
+Sometimes it's enough to feed the SQL to ZefirDB to reproduce the issue. Remove the few lines at the start that are just
 numbers, add semicolonsto lines that don't already have one, and redirect the file to `cargo run`, using the same VFS as
 the test. Here's a Vim command for to add semicolons to lines that don't already have one:
 
@@ -101,7 +101,7 @@ the test. Here's a Vim command for to add semicolons to lines that don't already
 ```
 
 If that doesn't do it, then it's going to take more work. You can try observing the state of the B-trees
-using [sqlite-viz](https://github.com/LeMikaelF/sqlite-viz). SQLite (and possibly Turso) can mask corruption. sqlite-viz
+using [sqlite-viz](https://github.com/LeMikaelF/sqlite-viz). SQLite (and possibly ZefirDB) can mask corruption. sqlite-viz
 can also dump information about certain pages in a human-readable form (see the `dump` command and the `-p` flag for
 pages, or `-t` for trees), so that you can either reason better about them, or pass them to an LLM.
 

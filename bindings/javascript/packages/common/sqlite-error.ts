@@ -63,7 +63,7 @@ export function ioLoopSync(db: NativeDatabase) {
 }
 
 const convertibleErrorTypes = { TypeError };
-const CONVERTIBLE_ERROR_PREFIX = "[TURSO_CONVERT_TYPE]";
+const CONVERTIBLE_ERROR_PREFIX = "[ZEFIRDB_CONVERT_TYPE]";
 
 export function convertError(err) {
   if ((err.code ?? "").startsWith(CONVERTIBLE_ERROR_PREFIX)) {
@@ -79,7 +79,7 @@ export function convertError(err) {
 function createErrorByName(name, message) {
   const ErrorConstructor = convertibleErrorTypes[name];
   if (!ErrorConstructor) {
-    throw new Error(`unknown error type ${name} from Turso`);
+    throw new Error(`unknown error type ${name} from ZefirDB`);
   }
 
   return new ErrorConstructor(message);

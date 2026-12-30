@@ -12,8 +12,8 @@
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
-use turso_core::NamespaceId;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::NamespaceId;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -22,7 +22,7 @@ use codspeed_criterion_compat::{
 
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     ConnectOpts, Database, DatabaseOpts, OpenFlags, PlatformIO, SessionRole, StepResult,
 };
 
@@ -49,9 +49,9 @@ macro_rules! iter_custom_or_iter {
 
 /// Helper to execute a statement to completion, stepping through IO.
 fn run_to_completion(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     db: &Arc<Database>,
-) -> turso_core::Result<()> {
+) -> zefirdb_core::Result<()> {
     loop {
         match stmt.step()? {
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => {
@@ -69,9 +69,9 @@ fn run_to_completion(
 
 /// Helper to step a statement and count result rows.
 fn run_and_count_rows(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     db: &Arc<Database>,
-) -> turso_core::Result<usize> {
+) -> zefirdb_core::Result<usize> {
     let mut count = 0;
     loop {
         match stmt.step()? {
@@ -183,7 +183,7 @@ fn setup_fts_churn_db(temp_dir: &TempDir, commit_count: usize) -> Arc<Database> 
 /// load hot files, create the Tantivy Index, build a Reader+Searcher,
 /// parse the query, and execute the search. Each iteration uses a fresh
 /// connection to avoid directory cache hits.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_cold_query(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Cold Query");
     group.sample_size(20); // Cold queries are slow; reduce samples
@@ -227,7 +227,7 @@ fn bench_fts_cold_query(criterion: &mut Criterion) {
 /// skip the catalog scan and PreloadingEssentials entirely. This measures
 /// the pure query execution path using the cached Index, Reader, Searcher, and
 /// QueryParser.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_warm_query(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Warm Query");
 
@@ -275,7 +275,7 @@ fn bench_fts_warm_query(criterion: &mut Criterion) {
 /// Each connection owns a snapshot cache. Alternating between readers should
 /// remain close to the single-connection warm path instead of repeatedly
 /// rescanning the FTS directory.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_connection_pool_query(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Connection Pool Query");
     let temp_dir = tempfile::tempdir().unwrap();
@@ -328,7 +328,7 @@ fn bench_fts_connection_pool_query(criterion: &mut Criterion) {
 /// Measures how the number of matching documents affects query time.
 /// "database" matches ~1/7 of docs, "performance" matches ~1/7,
 /// "database performance" (AND) matches fewer.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_query_selectivity(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Query Selectivity");
 
@@ -378,7 +378,7 @@ fn bench_fts_query_selectivity(criterion: &mut Criterion) {
 /// Measures the cost of inserting new rows, committing, and then querying.
 /// This exercises the full write path (IndexWriter, segment creation, BTree flush)
 /// followed by directory cache invalidation and a cold re-query.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_insert_then_query(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Insert+Query Lifecycle");
     group.sample_size(20);
@@ -441,7 +441,7 @@ fn bench_fts_insert_then_query(criterion: &mut Criterion) {
 ///
 /// This isolates the read amplification caused by accumulating many small
 /// Tantivy segments and guards the effectiveness of automatic maintenance.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_segment_churn_query(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Segment Churn");
     group.sample_size(20);
@@ -506,7 +506,7 @@ fn bench_fts_segment_churn_query(criterion: &mut Criterion) {
 /// Each measured iteration starts from an empty indexed table and executes a
 /// fixed number of autocommit inserts. This includes every merge boundary in
 /// that prefix and prevents warmup from growing the measured database.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_single_row_commit_churn(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Single Row Commit Churn");
     group.sample_size(10);
@@ -552,7 +552,7 @@ fn bench_fts_single_row_commit_churn(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_large_merge_boundary(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Large Merge Boundary");
     group.sample_size(10);
@@ -622,7 +622,7 @@ fn bench_fts_large_merge_boundary(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_fragmented_delete(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Fragmented Delete");
     group.sample_size(10);
@@ -669,7 +669,7 @@ fn bench_fts_fragmented_delete(criterion: &mut Criterion) {
     group.finish();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_fragmented_registry_scan(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("FTS Fragmented Registry Scan");
     group.sample_size(20);
@@ -696,7 +696,7 @@ fn bench_fts_fragmented_registry_scan(criterion: &mut Criterion) {
 
 fn setup_fts_fragmented_db(
     segment_count: usize,
-) -> (TempDir, Arc<Database>, Arc<turso_core::Connection>) {
+) -> (TempDir, Arc<Database>, Arc<zefirdb_core::Connection>) {
     let temp_dir = tempfile::tempdir().unwrap();
     let db = setup_fts_db(&temp_dir, 0);
     let conn = db
@@ -705,7 +705,7 @@ fn setup_fts_fragmented_db(
     conn.execute("PRAGMA fts_merge_threshold = 0").unwrap();
     let rows_per_segment = 512 / segment_count;
     assert_eq!(512 % segment_count, 0);
-    assert!(rows_per_segment <= turso_core::index_method::fts::BATCH_COMMIT_SIZE);
+    assert!(rows_per_segment <= zefirdb_core::index_method::fts::BATCH_COMMIT_SIZE);
     for first_id in (0..512).step_by(rows_per_segment) {
         let values = (first_id..first_id + rows_per_segment)
             .map(|id| format!("({id}, 'document {id}', 'common content {id}')"))
@@ -723,16 +723,16 @@ fn setup_fts_fragmented_db(
     {
         conn.execute("BEGIN").unwrap();
         conn.execute("SELECT count(*) FROM docs").unwrap();
-        let mut dumper = turso_core::index_method::fts::FtsBackingRowDumper::new(
+        let mut dumper = zefirdb_core::index_method::fts::FtsBackingRowDumper::new(
             &conn,
-            turso_core::MAIN_DB_ID,
+            zefirdb_core::MAIN_DB_ID,
             "docs_fts",
         )
         .unwrap();
         loop {
             match dumper.step().unwrap() {
-                turso_core::IOResult::Done(()) => break,
-                turso_core::IOResult::IO(completions) => {
+                zefirdb_core::IOResult::Done(()) => break,
+                zefirdb_core::IOResult::IO(completions) => {
                     while !completions.finished() {
                         db.io.step().unwrap();
                     }
@@ -754,12 +754,12 @@ fn setup_fts_fragmented_db(
 }
 
 #[cfg(feature = "test_helper")]
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_fts_searcher_cache(criterion: &mut Criterion) {
-    use turso_core::index_method::{
+    use zefirdb_core::index_method::{
         fts::set_fts_retained_cache_bytes_for_test, IndexMethodContext,
     };
-    use turso_core::IOResult;
+    use zefirdb_core::IOResult;
 
     let mut group = criterion.benchmark_group("FTS Searcher Cache");
     for budget in [1, 192 * 1024 * 1024] {
@@ -811,7 +811,7 @@ fn bench_fts_searcher_cache(criterion: &mut Criterion) {
         conn.execute("SELECT count(*) FROM docs").unwrap();
         let mut cursor = attachment.init().unwrap();
         let context =
-            IndexMethodContext::for_test(&conn, turso_core::MAIN_DB_ID, attachment.as_ref())
+            IndexMethodContext::for_test(&conn, zefirdb_core::MAIN_DB_ID, attachment.as_ref())
                 .unwrap();
         loop {
             match cursor.open_read(&context).unwrap() {
@@ -855,7 +855,7 @@ fn bench_fts_searcher_cache(criterion: &mut Criterion) {
 }
 
 #[cfg(feature = "test_helper")]
-fn check_fts_searcher_cache_query(conn: &Arc<turso_core::Connection>, db: &Arc<Database>) {
+fn check_fts_searcher_cache_query(conn: &Arc<zefirdb_core::Connection>, db: &Arc<Database>) {
     let mut stmt = conn
         .query("SELECT id FROM docs WHERE body MATCH 'needle' ORDER BY id")
         .unwrap()

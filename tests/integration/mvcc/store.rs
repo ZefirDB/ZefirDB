@@ -1,5 +1,5 @@
 use super::test_db::MvccTestDbNoConn;
-use turso_core::sync::Arc;
+use zefirdb_core::sync::Arc;
 
 #[test]
 fn test_mvcc_dual_cursor_transaction_isolation() {
@@ -35,7 +35,7 @@ fn test_mvcc_dual_cursor_transaction_isolation() {
     conn2.execute("COMMIT").unwrap();
 }
 
-fn get_rows(conn: &Arc<turso_core::Connection>, sql: &str) -> Vec<Vec<turso_core::Value>> {
+fn get_rows(conn: &Arc<zefirdb_core::Connection>, sql: &str) -> Vec<Vec<zefirdb_core::Value>> {
     let mut stmt = conn.prepare(sql).unwrap();
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {

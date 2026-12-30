@@ -32,7 +32,6 @@ configure<PublishingExtension> {
                     developer {
                         id.set(prop("pomDeveloperId"))
                         name.set(prop("pomDeveloperName"))
-                        email.set(prop("pomDeveloperEmail"))
                     }
                 }
 

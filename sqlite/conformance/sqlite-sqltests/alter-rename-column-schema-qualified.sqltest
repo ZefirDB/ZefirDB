@@ -3,9 +3,9 @@
 # ALTER TABLE RENAME COLUMN renames the column in references like
 # `main.t.b` in a CHECK constraint, a generated column and the WHERE of a
 # partial index, as SQLite does. SQLite takes any schema name there, so
-# `temp.t.b` in a table of the main schema gets the new name too. Turso and
+# `temp.t.b` in a table of the main schema gets the new name too. ZefirDB and
 # SQLite format the stored SQL differently, so the tests look only for the
-# renamed reference in it. Turso also quotes the schema name "temp".
+# renamed reference in it. ZefirDB also quotes the schema name "temp".
 
 @cross-check-integrity
 test rename-column-rewrites-schema-qualified-check {

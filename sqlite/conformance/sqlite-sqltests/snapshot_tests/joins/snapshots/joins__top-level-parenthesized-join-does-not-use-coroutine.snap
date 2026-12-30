@@ -140,7 +140,7 @@ addr  opcode                p1  p2  p3  p4                                      
 
 OPCODE DIFF
 --- sqlite opcodes
-+++ turso opcodes
++++ zefirdb opcodes
 @@ -5,10 +5,8 @@
  Rewind
 +Integer

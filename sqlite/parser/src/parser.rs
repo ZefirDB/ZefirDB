@@ -3,8 +3,8 @@ use crate::token::TokenType::{self, *};
 use crate::Result;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use turso_ast::error::Error;
-use turso_ast::{
+use zefirdb_ast::error::Error;
+use zefirdb_ast::{
     check::ColumnCount, AlterTable, AlterTableBody, As, Cmd, ColumnConstraint, ColumnDefinition,
     CommonTableExpr, CompoundOperator, CompoundSelect, CreateTableBody, CreateVirtualTable,
     DeferSubclause, Distinctness, EqpFormat, Expr, ForeignKeyClause, FrameBound, FrameClause,
@@ -17,8 +17,8 @@ use turso_ast::{
     TableOptions, TransactionType, TriggerCmd, TriggerEvent, TriggerTime, Type, TypeSize,
     UnaryOperator, Update, Upsert, UpsertDo, UpsertIndex, Window, WindowDef, With,
 };
-use turso_ast::{query_nested_too_deeply_message, MAX_QUERY_DEPTH};
-use turso_macros::match_ignore_ascii_case;
+use zefirdb_ast::{query_nested_too_deeply_message, MAX_QUERY_DEPTH};
+use zefirdb_macros::match_ignore_ascii_case;
 
 macro_rules! peek_expect {
     ( $parser:expr, $( $x:ident ),* $(,)?) => {
@@ -3209,7 +3209,7 @@ impl<'a> Parser<'a> {
             };
 
             // The first term and the terms in `compounds`, plus the one to parse.
-            // SQLite does not count a compound whose last term is VALUES. Turso
+            // SQLite does not count a compound whose last term is VALUES. ZefirDB
             // counts it, because the code generator recurses for its terms too.
             if compounds.len() + 2 > MAX_COMPOUND_SELECT {
                 return Err(too_many_compound_terms_error());

@@ -1,15 +1,15 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Database, DatabaseOpts, IO, OpenFlags, SessionRole, Statement};
-use turso_sqlite::SqliteDialect;
-use turso_whopper::{IOFaultConfig, SimulatorIO};
+use zefirdb_core::{ConnectOpts, Database, DatabaseOpts, IO, OpenFlags, SessionRole, Statement};
+use zefirdb_sqlite::SqliteDialect;
+use zefirdb_whopper::{IOFaultConfig, SimulatorIO};
 
 fn run_to_done(stmt: &mut Statement, io: &SimulatorIO) {
     loop {
         match stmt.step().expect("step") {
-            turso_core::StepResult::Done => return,
-            turso_core::StepResult::IO => io.step().expect("io step"),
+            zefirdb_core::StepResult::Done => return,
+            zefirdb_core::StepResult::IO => io.step().expect("io step"),
             _ => {}
         }
     }
@@ -21,7 +21,7 @@ fn run_to_done(stmt: &mut Statement, io: &SimulatorIO) {
 /// transactions commit simultaneously, the VDBE must yield (return
 /// StepResult::IO) when pager_commit_lock is held by the other connection.
 ///
-/// Before the fix in core/vdbe/mod.rs, Completion::new_yield() had
+/// Before the fix in crates/zefirdb-core/vdbe/mod.rs, Completion::new_yield() had
 /// finished()==true, so the VDBE inner loop retried without ever returning
 /// and both commits could starve.
 #[test]
@@ -87,8 +87,8 @@ fn test_concurrent_commit_no_yield_spin() {
 
         if !done1 {
             match commit1.step().expect("commit1 step") {
-                turso_core::StepResult::Done => done1 = true,
-                turso_core::StepResult::IO => {}
+                zefirdb_core::StepResult::Done => done1 = true,
+                zefirdb_core::StepResult::IO => {}
                 _ => {}
             }
         }
@@ -96,8 +96,8 @@ fn test_concurrent_commit_no_yield_spin() {
 
         if !done2 {
             match commit2.step().expect("commit2 step") {
-                turso_core::StepResult::Done => done2 = true,
-                turso_core::StepResult::IO => {}
+                zefirdb_core::StepResult::Done => done2 = true,
+                zefirdb_core::StepResult::IO => {}
                 _ => {}
             }
         }
@@ -119,7 +119,7 @@ fn test_concurrent_commit_no_yield_spin() {
     let mut count = 0i64;
     loop {
         match stmt.step().expect("step") {
-            turso_core::StepResult::Row => {
+            zefirdb_core::StepResult::Row => {
                 if let Some(row) = stmt.row() {
                     count = row
                         .get_values()
@@ -129,8 +129,8 @@ fn test_concurrent_commit_no_yield_spin() {
                         .expect("count int");
                 }
             }
-            turso_core::StepResult::Done => break,
-            turso_core::StepResult::IO => io.step().expect("io"),
+            zefirdb_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO => io.step().expect("io"),
             _ => {}
         }
     }
@@ -146,12 +146,12 @@ fn test_concurrent_commit_no_yield_spin() {
 /// panics on resume, loses its write, or silently returns wrong rows.
 #[test]
 fn test_checkpoint_probe_rejects_checkpoints_while_statements_are_suspended() {
-    use turso_whopper::properties::{IntegrityCheckProperty, Property};
-    use turso_whopper::workloads::{
+    use zefirdb_whopper::properties::{IntegrityCheckProperty, Property};
+    use zefirdb_whopper::workloads::{
         BeginWorkload, CommitWorkload, InsertWorkload, IntegrityCheckWorkload, RollbackWorkload,
         SelectWorkload, UpdateWorkload, WalCheckpointWorkload, Workload,
     };
-    use turso_whopper::{Whopper, WhopperOpts};
+    use zefirdb_whopper::{Whopper, WhopperOpts};
 
     let workloads: Vec<(u32, Box<dyn Workload>)> = vec![
         (30, Box::new(InsertWorkload)),
@@ -203,11 +203,11 @@ fn test_checkpoint_probe_rejects_checkpoints_while_statements_are_suspended() {
 #[test]
 fn test_dropped_failed_statement_keeps_suspended_sibling_commit_intact() {
     use rand::Rng;
-    use turso_whopper::chaotic_btree::BtreeRebalanceProfile;
-    use turso_whopper::chaotic_elle::ChaoticWorkloadProfile;
-    use turso_whopper::properties::{IntegrityCheckProperty, Property};
-    use turso_whopper::workloads::{IntegrityCheckWorkload, WalCheckpointWorkload, Workload};
-    use turso_whopper::{Whopper, WhopperOpts};
+    use zefirdb_whopper::chaotic_btree::BtreeRebalanceProfile;
+    use zefirdb_whopper::chaotic_elle::ChaoticWorkloadProfile;
+    use zefirdb_whopper::properties::{IntegrityCheckProperty, Property};
+    use zefirdb_whopper::workloads::{IntegrityCheckWorkload, WalCheckpointWorkload, Workload};
+    use zefirdb_whopper::{Whopper, WhopperOpts};
 
     let workloads: Vec<(u32, Box<dyn Workload>)> = vec![
         (20, Box::new(IntegrityCheckWorkload)),
@@ -254,15 +254,15 @@ fn test_dropped_failed_statement_keeps_suspended_sibling_commit_intact() {
 /// for every `fts2/chunk/<uuid>` entry.
 #[test]
 fn test_fts_workloads_use_the_index_and_replay_with_the_seed() {
-    use turso_whopper::operations::Operation;
-    use turso_whopper::properties::{
+    use zefirdb_whopper::operations::Operation;
+    use zefirdb_whopper::properties::{
         FtsResultComparisonProperty, IntegrityCheckProperty, Property,
     };
-    use turso_whopper::workloads::{
+    use zefirdb_whopper::workloads::{
         BeginWorkload, CommitWorkload, FtsDeleteWorkload, FtsInsertWorkload, FtsMatchWorkload,
         FtsOptimizeWorkload, FtsUpdateWorkload, RollbackWorkload, Workload, fts_sim_schema,
     };
-    use turso_whopper::{Stats, Whopper, WhopperOpts};
+    use zefirdb_whopper::{Stats, Whopper, WhopperOpts};
 
     fn run(seed: u64) -> (Stats, Vec<(String, Vec<u8>)>) {
         let workloads: Vec<(u32, Box<dyn Workload>)> = vec![
@@ -347,12 +347,12 @@ fn test_fts_workloads_use_the_index_and_replay_with_the_seed() {
     let mut opcodes = Vec::new();
     loop {
         match stmt.step().expect("step explain") {
-            turso_core::StepResult::Row => {
+            zefirdb_core::StepResult::Row => {
                 let row = stmt.row().expect("explain row");
                 opcodes.push(row.get::<&str>(1).expect("opcode column").to_string());
             }
-            turso_core::StepResult::IO => io.step().expect("io step"),
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO => io.step().expect("io step"),
+            zefirdb_core::StepResult::Done => break,
             other => panic!("unexpected step result {other:?}"),
         }
     }
@@ -369,13 +369,13 @@ fn test_fts_workloads_use_the_index_and_replay_with_the_seed() {
 fn test_swarm_runs_repeat_with_the_seed() {
     fn run(seed: u64) -> String {
         let directory = tempfile::tempdir().expect("create a directory for the run");
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_turso_whopper"))
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_zefirdb_whopper"))
             .args(["--mode", "fast", "--swarm", "--max-steps", "2000"])
             .env("SEED", seed.to_string())
             .env_remove("RUST_LOG")
             .current_dir(directory.path())
             .output()
-            .expect("start turso_whopper");
+            .expect("start zefirdb_whopper");
         let stdout = String::from_utf8(output.stdout).expect("the output is UTF-8");
         assert!(
             output.status.success(),
@@ -406,13 +406,13 @@ fn test_swarm_runs_repeat_with_the_seed() {
 fn test_injected_io_errors_are_expected_errors() {
     fn run(args: &[&str]) {
         let directory = tempfile::tempdir().expect("create a directory for the run");
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_turso_whopper"))
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_zefirdb_whopper"))
             .args(args)
             .env("SEED", "1")
             .env_remove("RUST_LOG")
             .current_dir(directory.path())
             .output()
-            .expect("start turso_whopper");
+            .expect("start zefirdb_whopper");
         assert!(
             output.status.success(),
             "{args:?} failed:\n{}{}",
@@ -445,13 +445,15 @@ fn test_injected_io_errors_are_expected_errors() {
 fn test_elle_passive_seed_keeps_committed_text_pk_on_unique_lookup() {
     use rand::Rng;
     use std::sync::atomic::AtomicI64;
-    use turso_whopper::chaotic_elle::{ChaoticElleProfile, ChaoticWorkloadProfile, ElleModelKind};
-    use turso_whopper::properties::ElleHistoryRecorder;
-    use turso_whopper::workloads::{
+    use zefirdb_whopper::chaotic_elle::{
+        ChaoticElleProfile, ChaoticWorkloadProfile, ElleModelKind,
+    };
+    use zefirdb_whopper::properties::ElleHistoryRecorder;
+    use zefirdb_whopper::workloads::{
         BeginWorkload, CommitWorkload, ElleAppendWorkload, ElleReadWorkload, RollbackWorkload,
         Workload,
     };
-    use turso_whopper::{StepResult, Whopper, WhopperOpts};
+    use zefirdb_whopper::{StepResult, Whopper, WhopperOpts};
 
     let history_path = std::env::temp_dir().join(format!(
         "elle-passive-unique-miss-{}.edn",
@@ -586,12 +588,12 @@ fn parse_edn_read(slice: &str) -> Option<(String, bool, &str)> {
 /// Regression test for #8067 under Whopper's MVCC checkpoint + integrity-check loop.
 #[test]
 fn test_mvcc_checkpointed_upsert_changing_ipk() {
-    use turso_whopper::properties::IntegrityCheckProperty;
-    use turso_whopper::workloads::{
+    use zefirdb_whopper::properties::IntegrityCheckProperty;
+    use zefirdb_whopper::workloads::{
         BeginWorkload, CommitWorkload, IntegrityCheckWorkload, RollbackWorkload,
         TruncateCheckpointWorkload, UpsertRowidWorkload, Workload, upsert_sim_schema,
     };
-    use turso_whopper::{StepResult, Whopper, WhopperOpts};
+    use zefirdb_whopper::{StepResult, Whopper, WhopperOpts};
 
     let workloads: Vec<(u32, Box<dyn Workload>)> = vec![
         (35, Box::new(UpsertRowidWorkload)),

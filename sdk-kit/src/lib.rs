@@ -6,7 +6,7 @@ use std::{
     },
 };
 
-use crate::rsapi::TursoError;
+use crate::rsapi::ZefirDBError;
 
 pub mod capi;
 pub mod rsapi;
@@ -77,7 +77,7 @@ struct ConcurrentGuard {
     /// Statements that were dropped while another call held the guard. Dropping a
     /// stepped statement resets it, and the reset can roll back the transaction of the
     /// connection, so the holder of the guard drops them when it releases the guard.
-    deferred_drops: Mutex<Vec<turso_core::Statement>>,
+    deferred_drops: Mutex<Vec<zefirdb_core::Statement>>,
 }
 
 struct ConcurrentGuardToken<'a> {
@@ -91,20 +91,20 @@ impl ConcurrentGuard {
             deferred_drops: Mutex::new(Vec::new()),
         }
     }
-    pub fn try_use(&self) -> Result<ConcurrentGuardToken<'_>, TursoError> {
+    pub fn try_use(&self) -> Result<ConcurrentGuardToken<'_>, ZefirDBError> {
         if self
             .in_use
             .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(TursoError::Misuse("concurrent use forbidden".to_string()));
+            return Err(ZefirDBError::Misuse("concurrent use forbidden".to_string()));
         };
         Ok(ConcurrentGuardToken { guard: self })
     }
     /// Drop the statement now if the guard is free, or else when the call that holds
     /// the guard releases it. This does not wait, because the holder can need something
     /// that the dropping thread holds, for example the Python GIL.
-    pub fn drop_statement(&self, statement: turso_core::Statement) {
+    pub fn drop_statement(&self, statement: zefirdb_core::Statement) {
         // If the guard is free, drop the statement while the token holds the guard.
         // The common case thus does not push to `deferred_drops`, which allocated the
         // list again after each release of the guard had taken it.

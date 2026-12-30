@@ -19,7 +19,7 @@ use std::{
 
 #[derive(Parser)]
 #[command(name = "sqltest")]
-#[command(about = "SQL test runner for Turso/Limbo")]
+#[command(about = "SQL test runner for ZefirDB")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -38,8 +38,8 @@ enum Commands {
         #[arg(long)]
         backend: Option<String>,
 
-        /// Path to tursodb binary (only used with --backend cli)
-        #[arg(long, default_value = "tursodb")]
+        /// Path to zefirdb binary (only used with --backend cli)
+        #[arg(long, default_value = "zefirdb")]
         binary: PathBuf,
 
         /// Path to node binary (only used with --backend js)
@@ -416,7 +416,7 @@ async fn run_tests(
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bindings/javascript");
 
             // Determine script path - use provided or default to bundled script
-            let script_path = js_script.unwrap_or_else(|| js_dir.join("turso-sql-runner.mjs"));
+            let script_path = js_script.unwrap_or_else(|| js_dir.join("zefirdb-sql-runner.mjs"));
 
             if !script_path.exists() {
                 eprintln!(
@@ -448,8 +448,8 @@ async fn run_tests(
                 eprintln!("Or manually:");
                 eprintln!("  cd bindings/javascript");
                 eprintln!("  yarn install");
-                eprintln!("  yarn workspace @tursodatabase/database-common build");
-                eprintln!("  yarn workspace @tursodatabase/database build");
+                eprintln!("  yarn workspace @zefirdb/common build");
+                eprintln!("  yarn workspace zefirdb build");
                 return ExitCode::from(2);
             }
 

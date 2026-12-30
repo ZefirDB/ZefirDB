@@ -5,7 +5,7 @@ use clap::{
     error::{ContextKind, ContextValue, ErrorKind},
 };
 use serde::{Deserialize, Serialize};
-use turso_core::storage::sqlite3_ondisk::PageSize;
+use zefirdb_core::storage::sqlite3_ondisk::PageSize;
 
 use crate::profiles::ProfileType;
 
@@ -30,7 +30,7 @@ pub enum IoBackend {
 }
 
 #[derive(Parser, Debug, Clone, Serialize, Deserialize, PartialEq, PartialOrd, Eq, Ord)]
-#[command(name = "limbo-simulator")]
+#[command(name = "zefirdb-simulator")]
 #[command(author, version, about, long_about = None)]
 pub(crate) struct SimulatorCLI {
     #[clap(
@@ -85,7 +85,7 @@ pub(crate) struct SimulatorCLI {
     pub(crate) watch: bool,
     #[clap(
         long,
-        help = "run differential testing between sqlite and Limbo",
+        help = "run differential testing between sqlite and ZefirDB",
         conflicts_with = "doublecheck"
     )]
     pub(crate) differential: bool,
@@ -351,7 +351,7 @@ mod tests {
         let invalid = ["0", "1", "256", "1000", "131072"];
         for (sizes, accepted) in [(&valid[..], true), (&invalid[..], false)] {
             for &size in sizes {
-                let parsed = SimulatorCLI::try_parse_from(["limbo_sim", "--page-size", size]);
+                let parsed = SimulatorCLI::try_parse_from(["zefirdb_sim", "--page-size", size]);
                 assert_eq!(parsed.is_ok(), accepted, "--page-size {size}");
             }
         }

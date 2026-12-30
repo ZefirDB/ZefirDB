@@ -1,21 +1,21 @@
-use turso_core::io::clock::Clock;
-use turso_core::io::*;
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::Arc;
-use turso_core::Result;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::io::clock::Clock;
+use zefirdb_core::io::*;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::Result;
+use zefirdb_sqlite::SqliteDialect;
 
 #[test]
 fn ephemeral_table_opens_a_temp_file_only_when_it_spills() {
     let io = Arc::new(TempFileCountingIO::default());
-    let db = turso_core::Database::open_file(
+    let db = zefirdb_core::Database::open_file(
         io.clone(),
         "ephemeral-temp-file.db",
         Arc::new(SqliteDialect),
     )
     .unwrap();
     let conn = db
-        .connect(turso_core::ConnectOpts::new(SessionRole::Superuser))
+        .connect(zefirdb_core::ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     let count_union = |rows: i64| -> i64 {
         let sql = format!(
@@ -43,17 +43,17 @@ fn ephemeral_table_opens_a_temp_file_only_when_it_spills() {
 #[derive(Default)]
 struct TempFileCountingIO {
     inner: MemoryIO,
-    temp_files_opened: turso_core::sync::atomic::AtomicUsize,
+    temp_files_opened: zefirdb_core::sync::atomic::AtomicUsize,
 }
 
-use turso_core::sync::atomic::Ordering;
+use zefirdb_core::sync::atomic::Ordering;
 
-#[turso_macros::delegate(to = self.inner)]
+#[zefirdb_macros::delegate(to = self.inner)]
 impl Clock for TempFileCountingIO {}
 
 impl IO for TempFileCountingIO {
     fn open_file(&self, path: &str, flags: OpenFlags, direct: bool) -> Result<Arc<dyn File>> {
-        if path.ends_with("tursodb_temp_file") {
+        if path.ends_with("zefirdb_temp_file") {
             self.temp_files_opened.fetch_add(1, Ordering::AcqRel);
         }
         self.inner.open_file(path, flags, direct)

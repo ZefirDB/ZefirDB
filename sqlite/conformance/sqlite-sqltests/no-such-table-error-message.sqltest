@@ -2,7 +2,7 @@
 
 # SQLite reports a missing table using the name the user wrote, with quotes
 # stripped but any database qualifier kept: `SELECT * FROM main."t1"` fails
-# with `no such table: main.t1`. Turso used to report the normalized bare
+# with `no such table: main.t1`. ZefirDB used to report the normalized bare
 # name (`no such table: t1`) for every statement kind.
 
 test select-missing-table-plain-name {

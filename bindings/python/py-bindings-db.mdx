@@ -2,12 +2,12 @@
 name: 2025-11-26-py-bindings
 ---
 
-<Output path="./turso/lib.py">
+<Output path="./zefirdb/lib.py">
 
 <Code model="openai/gpt-5" language="python">
 
-Turso - is the SQLite compatible database written in Rust.
-One of the important features of the Turso - is async IO execution which can be used with modern storage backend like IO uring.
+ZefirDB - is the SQLite compatible database written in Rust.
+One of the important features of the ZefirDB - is async IO execution which can be used with modern storage backend like IO uring.
 
 Your task is to generate Python driver with the API similar to the SQLite DB-api2
 
@@ -20,7 +20,7 @@ General rules for driver implementation you **MUST** follow and never go against
 ```py
 # all imports must be at the beginning - no imports in the middle of function
 from typing import ...
-from ._turso import ( ... )
+from ._zefirdb import ( ... )
 
 
 # DB-API 2.0 module attributes
@@ -31,8 +31,8 @@ apilevel = "2.0"
 class Warning(Exception): ... # more
 ...
 
-def _map_turso_exception(exc: Exception) -> Exception:
-    """Maps Turso-specific exceptions to DB-API 2.0 exception hierarchy"""
+def _map_zefirdb_exception(exc: Exception) -> Exception:
+    """Maps ZefirDB-specific exceptions to DB-API 2.0 exception hierarchy"""
     if isinstance(exc, Busy): ...
     ...
 
@@ -57,7 +57,7 @@ def setup_logging(level: Optional[int] = None) -> None: ...
 ```
 - AVOID unnecessary FFI calls as their cost is non zero
 - AVOID unnecessary strings transformations - replace them with more efficient alternatives if possible
-- DO NOT ever mix `PyTursoStatement::execute` and `PyTursoStatement::step` methods: every statement must be either "stepped" or "executed"
+- DO NOT ever mix `PyZefirStatement::execute` and `PyZefirStatement::step` methods: every statement must be either "stepped" or "executed"
     * This is because `execute` ignores all rows
 - NEVER put import in the middle of a function - always put all necessary immports at the beginning of the file
 - SQL query can be arbitrary, be very careful writing the code which relies on properties derived from the simple string analysis
@@ -74,7 +74,7 @@ class T:
 
 # Implementation
 
-- Accept extra_io optional parameter in the driver which will run after stmt.run_io() whenever statement execution returned TURSO_IO status
+- Accept extra_io optional parameter in the driver which will run after stmt.run_io() whenever statement execution returned ZEFIRDB_IO status
 - Put compact citations from the official DB-API doc if this is helpful
 - Driver must implement context API for Python to be used like `with ... as conn:` ...
 - Driver implementation must be type-friendly - emit types everywhere at API boundary (public methods, class fields, etc)
@@ -91,8 +91,8 @@ class Row(Sequence[Any]):
 
 You must use bindings in the lib.rs written with `pyo3` library which has certain conventions.
 
-<File path="./src/turso.rs" />
-<File path="./turso/__init__.py" />
+<File path="./src/zefirdb.rs" />
+<File path="./zefirdb/__init__.py" />
 
 Remember, that it can accept `py: Python` argument which will be passed implicitly and exported bindings will not have this extra arg
 

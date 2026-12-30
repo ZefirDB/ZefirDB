@@ -1,12 +1,12 @@
-use crate::common::{limbo_exec_rows_fallible, sqlite_exec_rows, ExecRows, TempDatabase};
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows_fallible, ExecRows, TempDatabase};
 use asserting::prelude::*;
-use turso_core::LimboError;
+use zefirdb_core::ZefirError;
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn sum_errors_on_integer_overflow(tmp_db: TempDatabase) {
     let _ = env_logger::try_init();
 
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
     conn.execute("CREATE TABLE t(a)").unwrap();
@@ -16,21 +16,21 @@ fn sum_errors_on_integer_overflow(tmp_db: TempDatabase) {
         .unwrap();
     sqlite_exec_rows(&sqlite_conn, "INSERT INTO t VALUES (9223372036854775807)");
 
-    let limbo_before_overflow: Vec<(i64,)> = conn.exec_rows("SELECT sum(a) FROM t");
+    let zefirdb_before_overflow: Vec<(i64,)> = conn.exec_rows("SELECT sum(a) FROM t");
     let sqlite_before_overflow = sqlite_exec_rows(&sqlite_conn, "SELECT sum(a) FROM t");
     assert_eq!(
-        limbo_before_overflow,
+        zefirdb_before_overflow,
         vec![(9223372036854775807i64,)],
-        "limbo mismatch"
+        "zefirdb mismatch"
     );
     assert_that!(sqlite_before_overflow).is_equal_to(vec![row![9223372036854775807i64]]);
 
     conn.execute("INSERT INTO t VALUES (1)").unwrap();
     sqlite_exec_rows(&sqlite_conn, "INSERT INTO t VALUES (1)");
 
-    let err = limbo_exec_rows_fallible(&tmp_db, &conn, "SELECT sum(a) FROM t")
+    let err = zefirdb_exec_rows_fallible(&tmp_db, &conn, "SELECT sum(a) FROM t")
         .expect_err("SUM should report integer overflow");
-    assert!(matches!(err, LimboError::IntegerOverflow));
+    assert!(matches!(err, ZefirError::IntegerOverflow));
 
     use rusqlite::ffi::Error as FfiError;
     use rusqlite::Error::SqliteFailure;

@@ -1,4 +1,4 @@
-# Copyright 2025 the Limbo authors. All rights reserved. MIT license.
+# Copyright 2025 the ZefirDB authors. All rights reserved. MIT license.
 
 [package]
 name = "tatp"
@@ -7,7 +7,7 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "TATP benchmark for Turso and SQLite"
+description = "TATP benchmark for ZefirDB and SQLite"
 publish = false
 
 [lints]
@@ -24,4 +24,4 @@ rand = { workspace = true }
 rand_chacha = { workspace = true }
 rusqlite = { workspace = true }
 tokio = { workspace = true, default-features = true, features = ["full"] }
-turso = { workspace = true }
+zefirdb = { workspace = true }

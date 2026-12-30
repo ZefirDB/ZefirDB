@@ -1,5 +1,5 @@
 [package]
-name = "limbo_sqlite_test_ext"
+name = "zefirdb_sqlite_test_ext"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

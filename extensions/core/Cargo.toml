@@ -1,11 +1,11 @@
 [package]
-name = "turso_ext"
+name = "zefirdb_ext"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Limbo extensions core"
+description = "ZefirDB extensions core"
 
 [features]
 vfs = []
@@ -13,7 +13,7 @@ core_only = []
 static = []
 
 [dependencies]
-turso_macros = { workspace = true }
+zefirdb_macros = { workspace = true }
 
 getrandom = { workspace = true }
 chrono = { workspace = true, default-features = true }

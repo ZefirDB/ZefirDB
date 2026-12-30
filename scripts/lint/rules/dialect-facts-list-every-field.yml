@@ -1,5 +1,5 @@
 # Refuses `..base` in a literal of DialectFacts and of the structs in it, such
-# as ValueFacts (core/dialect/facts.rs).
+# as ValueFacts (crates/zefirdb-core/dialect/facts.rs).
 # With `..SQLITE_FACTS`, a dialect would take SQLite's answer for each new
 # field, without a decision. A dialect that lists every field does not compile
 # until it answers the new one.

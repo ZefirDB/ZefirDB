@@ -1,8 +1,8 @@
 # Dockerfile for SQLancer ECS Runner
-# Multi-stage build: builds Limbo JDBC driver and sets up SQLancer runner
+# Multi-stage build: builds ZefirDB JDBC driver and sets up SQLancer runner
 
 #
-# Stage 1: Build the Limbo native library and JDBC JAR
+# Stage 1: Build the ZefirDB native library and JDBC JAR
 #
 FROM lukemathwalker/cargo-chef:latest-rust-1.88.0 AS chef
 # Install OpenJDK 11 from Adoptium (Temurin)
@@ -29,7 +29,7 @@ FROM chef AS builder
 COPY --from=planner /tmp/recipe.json recipe.json
 # The recipe has .cargo/config.toml, and its linker is this script.
 COPY scripts/link-with-rust-lld.sh scripts/link-with-rust-lld.sh
-RUN cargo chef cook --release -p turso-java --recipe-path recipe.json
+RUN cargo chef cook --release -p zefirdb-java --recipe-path recipe.json
 
 # Copy full source
 COPY . .
@@ -39,7 +39,7 @@ COPY . .
 WORKDIR /app/bindings/java
 RUN mkdir -p libs/linux_x86 temp \
     && CARGO_TARGET_DIR=temp cargo build --release --target x86_64-unknown-linux-gnu \
-    && cp temp/x86_64-unknown-linux-gnu/release/lib_turso_java.so libs/linux_x86/ \
+    && cp temp/x86_64-unknown-linux-gnu/release/lib_zefirdb_java.so libs/linux_x86/ \
     && rm -rf temp
 
 # Build JAR
@@ -84,16 +84,16 @@ ENV RUST_BACKTRACE=1
 WORKDIR /app
 
 # Copy native library and JAR from builder
-COPY --from=builder /app/bindings/java/build/libs/turso-*.jar /app/turso.jar
-COPY --from=builder /app/bindings/java/libs/linux_x86/lib_turso_java.so /app/native/
+COPY --from=builder /app/bindings/java/build/libs/zefirdb-*.jar /app/zefirdb.jar
+COPY --from=builder /app/bindings/java/libs/linux_x86/lib_zefirdb_java.so /app/native/
 
 # Set up native library path
-ENV LIMBO_JAR=/app/turso.jar
+ENV ZEFIRDB_JAR=/app/zefirdb.jar
 ENV NATIVE_LIB_DIR=/app/native
 ENV LD_LIBRARY_PATH=/app/native:$LD_LIBRARY_PATH
 
 # Copy SQLancer patches
-COPY testing/sqlancer/patches/LimboProvider.java /app/LimboProvider.java
+COPY testing/sqlancer/patches/ZefirProvider.java /app/ZefirProvider.java
 COPY testing/sqlancer/patches/SQLite3Schema.patch /app/SQLite3Schema.patch
 
 # Copy corruption debug tools

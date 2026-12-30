@@ -2,7 +2,7 @@
  * Local Database Encryption Example
  *
  * This example demonstrates how to use local database encryption
- * with the Turso JavaScript SDK.
+ * with the ZefirDB JavaScript SDK.
  *
  * Supported ciphers:
  *   - Aes128Gcm
@@ -24,7 +24,7 @@ const ENCRYPTION_KEY =
   "b1bbfda4f589dc9daaf004fe21111e00dc00c98237102f5c7002a5669fc76327";
 
 function main() {
-  console.log("=== Turso Local Encryption Example ===\n");
+  console.log("=== ZefirDB Local Encryption Example ===\n");
 
   // Create an encrypted database
   console.log("1. Creating encrypted database...");

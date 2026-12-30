@@ -9,7 +9,7 @@
 # - it asks the dialect one named rule (a field of DialectFacts, or a method of
 #   Dialect or DialectChecks).
 #
-# core/translate/typing.rs holds the one type that knows that a statement can
+# crates/zefirdb-core/translate/typing.rs holds the one type that knows that a statement can
 # have no typer, so the rule does not read it.
 #
 # The places that stay are listed below, one rule for each file. A file of the
@@ -23,16 +23,16 @@ language: rust
 severity: error
 message: "Do not test whether the statement or the dialect has a typer. Read a typed node or the type of a column, call a step of TyperHandle, or ask the dialect a named rule. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/**/*.rs
+  - crates/zefirdb-core/**/*.rs
 ignores:
-  - core/translate/typing.rs
-  - core/schema.rs
-  - core/translate/expr/binding.rs
-  - core/translate/planner.rs
-  - core/translate/schema/mod.rs
-  - core/vtab.rs
-  - core/translate/index.rs
-  - core/translate/expand.rs
+  - crates/zefirdb-core/translate/typing.rs
+  - crates/zefirdb-core/schema.rs
+  - crates/zefirdb-core/translate/expr/binding.rs
+  - crates/zefirdb-core/translate/planner.rs
+  - crates/zefirdb-core/translate/schema/mod.rs
+  - crates/zefirdb-core/vtab.rs
+  - crates/zefirdb-core/translate/index.rs
+  - crates/zefirdb-core/translate/expand.rs
 rule:
   matches: typing-mode-test
 ---
@@ -43,7 +43,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in declared_value_type. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/schema.rs
+  - crates/zefirdb-core/schema.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -63,7 +63,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in analyze_names. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/translate/expr/binding.rs
+  - crates/zefirdb-core/translate/expr/binding.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -84,7 +84,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in parse_where. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/translate/planner.rs
+  - crates/zefirdb-core/translate/planner.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -106,7 +106,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in validate. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/translate/schema/mod.rs
+  - crates/zefirdb-core/translate/schema/mod.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -127,7 +127,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in columns_from_definitions. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/vtab.rs
+  - crates/zefirdb-core/vtab.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -148,7 +148,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in resolve_sorted_columns_with_catalog. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/translate/index.rs
+  - crates/zefirdb-core/translate/index.rs
 rule:
   all:
     - matches: typing-mode-test
@@ -175,7 +175,7 @@ language: rust
 severity: error
 message: "This file may test whether the statement or the dialect has a typer only in parse_named_table and parenthesized_join_output_columns. See scripts/lint/rules/no-typing-mode-test.yml."
 files:
-  - core/translate/expand.rs
+  - crates/zefirdb-core/translate/expand.rs
 rule:
   all:
     - matches: typing-mode-test

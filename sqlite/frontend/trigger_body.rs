@@ -1,7 +1,7 @@
 //! The statements of the bodies of SQLite triggers.
 
-use turso_core::ast;
-use turso_core::trigger_body::TriggerBodyBuilder;
+use zefirdb_core::ast;
+use zefirdb_core::trigger_body::TriggerBodyBuilder;
 
 /// Converts a command of a trigger body to the statement that the body runs,
 /// by the rules of SQLite. The statement takes the conflict resolution of

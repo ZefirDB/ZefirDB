@@ -2,15 +2,17 @@
 #![feature(allocator_api)]
 
 use std::{cell::Cell, ptr::NonNull, sync::Arc};
-use turso_core::{
+use zefirdb_core::{
     alloc::{
         current_allocation_site, set_allocator, AllocError, AllocationSite, ApiAllocator, Global,
-        Layout, SchemaAllocationSite, TursoAllocBackend,
+        Layout, SchemaAllocationSite, ZefirAllocBackend,
     },
     SessionRole,
 };
-use turso_core::{ConnectOpts, Database, DatabaseOpts, LimboError, OpenOptions, PlatformIO, Value};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{
+    ConnectOpts, Database, DatabaseOpts, OpenOptions, PlatformIO, Value, ZefirError,
+};
+use zefirdb_sqlite::SqliteDialect;
 
 thread_local! {
     static FAIL_VIEW_COLUMNS: Cell<bool> = const { Cell::new(false) };
@@ -18,7 +20,7 @@ thread_local! {
 
 struct ViewColumnFaultBackend;
 
-unsafe impl TursoAllocBackend for ViewColumnFaultBackend {
+unsafe impl ZefirAllocBackend for ViewColumnFaultBackend {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         if FAIL_VIEW_COLUMNS.get()
             && current_allocation_site()
@@ -61,7 +63,7 @@ fn view_column_allocation_failure_returns_out_of_memory() {
     FAIL_VIEW_COLUMNS.set(true);
     let result = Database::open(io.clone(), path.to_str().unwrap(), options.clone());
     FAIL_VIEW_COLUMNS.set(false);
-    assert!(matches!(result, Err(LimboError::OutOfMemory)));
+    assert!(matches!(result, Err(ZefirError::OutOfMemory)));
 
     let db = Database::open(io.clone(), path.to_str().unwrap(), options.clone()).unwrap();
     let conn = db
@@ -79,7 +81,7 @@ fn view_column_allocation_failure_returns_out_of_memory() {
     FAIL_VIEW_COLUMNS.set(true);
     let result = conn.prepare(create_view);
     FAIL_VIEW_COLUMNS.set(false);
-    assert!(matches!(result, Err(LimboError::OutOfMemory)));
+    assert!(matches!(result, Err(ZefirError::OutOfMemory)));
     conn.execute(create_view).unwrap();
 
     for sql in [
@@ -107,7 +109,7 @@ fn view_column_allocation_failure_returns_out_of_memory() {
     FAIL_VIEW_COLUMNS.set(true);
     let result = Database::open(io.clone(), path.to_str().unwrap(), options.clone());
     FAIL_VIEW_COLUMNS.set(false);
-    assert!(matches!(result, Err(LimboError::OutOfMemory)));
+    assert!(matches!(result, Err(ZefirError::OutOfMemory)));
 
     let db = Database::open(io, path.to_str().unwrap(), options).unwrap();
     let conn = db

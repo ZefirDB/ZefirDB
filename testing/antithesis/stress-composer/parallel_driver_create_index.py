@@ -3,12 +3,12 @@
 import json
 import string
 
-import turso
+import zefirdb
 from antithesis.random import get_random, random_choice
 
 # Get initial state
 try:
-    con_init = turso.connect("init_state.db")
+    con_init = zefirdb.connect("init_state.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)
@@ -29,7 +29,7 @@ tbl_schema = json.loads(schema_json)
 
 # Connect to the main database
 try:
-    con = turso.connect("stress_composer.db")
+    con = zefirdb.connect("stress_composer.db")
 except Exception as e:
     print(f"Failed to open stress_composer.db. Exiting... {e}")
     exit(0)
@@ -90,10 +90,10 @@ if create_composite:
             """)
             con_init.commit()
             print(f"Successfully created composite index: {index_name}")
-        except turso.ProgrammingError as e:
+        except zefirdb.ProgrammingError as e:
             print(f"Table/column might have been dropped in parallel: {e}")
             con.rollback()
-        except turso.OperationalError as e:
+        except zefirdb.OperationalError as e:
             print(f"Failed to create composite index: {e}")
             con.rollback()
     else:
@@ -140,10 +140,10 @@ else:
             """)
             con_init.commit()
             print(f"Successfully created {idx_type} index: {index_name}")
-        except turso.ProgrammingError as e:
+        except zefirdb.ProgrammingError as e:
             print(f"Table/column might have been dropped in parallel: {e}")
             con.rollback()
-        except turso.OperationalError as e:
+        except zefirdb.OperationalError as e:
             print(f"Failed to create index: {e}")
             con.rollback()
     else:

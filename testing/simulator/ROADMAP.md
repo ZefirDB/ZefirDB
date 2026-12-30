@@ -5,11 +5,11 @@ are 5 crucial aspects in the development of the simulator:
 
 1. Coverage: The reliability provided by random testing
 is as strong as the input space of the random generation. We keep a detailed
-[`COVERAGE.md`](./COVERAGE.md) file that describes how each feature of Turso is
+[`COVERAGE.md`](./COVERAGE.md) file that describes how each feature of ZefirDB is
 covered by the simulator testing.
 2. Input generation: For an input space as large as SQL, and a system as complex as
-Turso, we cannot naively generate the whole input space, we must be selective and smart.
-3. Correctness: What does it mean for Turso to be correct? We primarily rely on
+ZefirDB, we cannot naively generate the whole input space, we must be selective and smart.
+3. Correctness: What does it mean for ZefirDB to be correct? We primarily rely on
 [*properties*](#properties) as well as several [oracles](#oracles).
 4. Debugging: Finding bugs is only the first half of testing a system, we must also
 aim to help fix them. This is why simulator provides input shrinking as well as interactive
@@ -30,11 +30,11 @@ Actionable items:
       a shadow operation for keeping track. For some oracles such as `doublecheck` or `differential`, we do not
       need the shadowing. So we should separate the generation into `shadowable/not shadowable` paths, and generate
       based on the current oracle.
-- [ ] Run the simulator with coverage measurement, highlighting parts of Turso not touched by the simulator.
+- [ ] Run the simulator with coverage measurement, highlighting parts of ZefirDB not touched by the simulator.
 
 ## Input Generation
 
-- [x] Single client generation: In the current form, we generate a single client, although that may interact with Turso
+- [x] Single client generation: In the current form, we generate a single client, although that may interact with ZefirDB
 from multiple connections.
 - [ ] Multi-client generation: Instead of a single client making multiple connections, what would be more manageable is
 having multiple clients, and the orchestrator picking a next client. This would also follow into concurrent client
@@ -64,14 +64,14 @@ include/exclude certain properties, change them in small ways based on the requi
 - [ ] SQL with Contracts (SQL-C): There's a work-in-progress pull request ([https://github.com/tursodatabase/turso/pull/3715](https://github.com/tursodatabase/turso/pull/3715))
 for a SQL extension that includes inline bindings and assertions reasoning about dataframes. As this is done, the simulator will
 output SQL-C files, which can be consumed by any SQL-C executor, decoupling the generation/execution in the simulator.
-- [ ] Shadow State Abstraction: We currently maintain a shadow Turso, a simple in-memory key-value store that mimics the semantics
+- [ ] Shadow State Abstraction: We currently maintain a shadow ZefirDB, a simple in-memory key-value store that mimics the semantics
 of the SQL statements. We use this shadow state for both random input generation as well as correctness checking in some of the
 properties. However, maintaining a shadow state for all of SQL is virtually impossible, hence we would like to have alternative
 solutions that make it easier to extend our reach, because a shadow implementation of any feature is required in order to use the simulator.
 In this direction, we shall abstract away the shadow state, allowing multiple implementation of shadowing, and the ability to switch between them.
-- [ ] SQLite as shadow state: Currently, we have a custom shadow state implementation that mimics Turso's behavior.
+- [ ] SQLite as shadow state: Currently, we have a custom shadow state implementation that mimics ZefirDB's behavior.
 Another approach would be to use SQLite as the shadow state, using SQLite to be the source of truth for the contents
-of the database. We can generally rely on this fact because Turso binary format is compatible with SQLite, but
+of the database. We can generally rely on this fact because ZefirDB binary format is compatible with SQLite, but
 the ephemeral state that's in-process will be an issue.
 
 ### Properties
@@ -117,10 +117,10 @@ values in the database and then checking the result of the DELETE, mainly by che
 
 #### Shadow State Properties
 
-These properties are invariants that check the consistency between Turso and the shadow state.
+These properties are invariants that check the consistency between ZefirDB and the shadow state.
 
-- [x] TableHasExpectedContent: This property checks that a specific table in Turso has the same content as the shadow state.
-- [x] AllTableHaveExpectedContent: This property checks that all tables in Turso have the same content as the shadow state.
+- [x] TableHasExpectedContent: This property checks that a specific table in ZefirDB has the same content as the shadow state.
+- [x] AllTableHaveExpectedContent: This property checks that all tables in ZefirDB have the same content as the shadow state.
 
 #### Fault Injection Properties
 
@@ -130,8 +130,8 @@ These properties are invariants that check the consistency between Turso and the
 ### Oracles
 
 - [x] Property: The `property` oracle tests the properties presented above by generating random SQL statements and assertions that follow them.
-- [x] Differential: The `differential` oracle tests Turso against SQLite.
-- [x] Doublecheck: The `doublecheck` oracle tests Turso against itself for checking determinism across runs.
+- [x] Differential: The `differential` oracle tests ZefirDB against SQLite.
+- [x] Doublecheck: The `doublecheck` oracle tests ZefirDB against itself for checking determinism across runs.
 - [ ] Oracle-based Generation: Currently, we generate regardless the oracle, but `property` oracle actually poses limitations compared to `differential`
 and `doublecheck` oracles, in those oracles we have much more freedom to generate random inputs. We must leverage this freedom.
 

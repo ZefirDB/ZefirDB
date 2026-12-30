@@ -832,7 +832,7 @@ test where-null-comparison-index-seek-regression-test {
 expect {
 }
 
-# We had a bug where Limbo tried to use an index when there was a WHERE term like 't.x = t.x'
+# We had a bug where ZefirDB tried to use an index when there was a WHERE term like 't.x = t.x'
 test where-self-referential-regression {
     select count(1) from users where id = id;
 }

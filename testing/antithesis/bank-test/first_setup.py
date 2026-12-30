@@ -1,10 +1,10 @@
 #!/usr/bin/env -S python3 -u
 
-import turso
+import zefirdb
 from antithesis.random import get_random
 
 try:
-    con = turso.connect("bank_test.db")
+    con = zefirdb.connect("bank_test.db")
 except Exception as e:
     print(f"Error connecting to database: {e}")
     exit(0)

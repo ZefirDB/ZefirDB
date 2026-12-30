@@ -20,8 +20,8 @@ use crate::model::table::{
 use indexmap::IndexSet;
 use rand::seq::IndexedRandom;
 use rand::Rng;
-use turso_core::alloc::{TursoSliceExt, ALLOC_ERR_MSG};
-use turso_core::ast::{ColumnConstraint, Expr, SortOrder};
+use zefirdb_core::alloc::{ZefirSliceExt, ALLOC_ERR_MSG};
+use zefirdb_core::ast::{ColumnConstraint, Expr, SortOrder};
 
 use super::{backtrack, pick};
 
@@ -552,7 +552,7 @@ fn gen_insert_upsert_values<R: Rng + ?Sized, C: GenerationContext>(
         .iter()
         .filter(|r| {
             r.get(target_idx)
-                .is_some_and(|v| v.0 != turso_core::Value::Null)
+                .is_some_and(|v| v.0 != zefirdb_core::Value::Null)
         })
         .collect();
     let conflict_row = *conflict_rows.choose(rng)?;
@@ -806,11 +806,11 @@ impl Arbitrary for Update {
                 Some(size) => {
                     let p = "X".repeat(size);
                     if matches!(marker_col.column_type, ColumnType::Blob) {
-                        SimValue(turso_core::Value::Blob(
+                        SimValue(zefirdb_core::Value::Blob(
                             p.as_bytes().try_to_vec().expect(ALLOC_ERR_MSG),
                         ))
                     } else {
-                        SimValue(turso_core::Value::Text(p.into()))
+                        SimValue(zefirdb_core::Value::Text(p.into()))
                     }
                 }
                 None => SimValue::arbitrary_from(rng, env, &marker_col.column_type),
@@ -967,7 +967,7 @@ impl ArbitraryFrom<(&Table, &[AlterTableTypeDiscriminants])> for AlterTableType 
                 new_name: Name::arbitrary(rng, context).0,
             },
             AlterTableTypeDiscriminants::AddColumn => {
-                use turso_core::ast::ColumnConstraint;
+                use zefirdb_core::ast::ColumnConstraint;
 
                 let mut column = Column::arbitrary(rng, context);
                 // can't be dropped acc to sqlite
@@ -977,7 +977,7 @@ impl ArbitraryFrom<(&Table, &[AlterTableTypeDiscriminants])> for AlterTableType 
                 AlterTableType::AddColumn { column }
             }
             AlterTableTypeDiscriminants::AlterColumn => {
-                use turso_core::ast::ColumnConstraint;
+                use zefirdb_core::ast::ColumnConstraint;
 
                 let col_diff = get_column_diff(table);
 
@@ -1114,12 +1114,12 @@ mod insert_tests {
             ],
             rows: vec![
                 vec![
-                    SimValue(turso_core::Value::from_i64(1)),
-                    SimValue(turso_core::Value::build_text("a")),
+                    SimValue(zefirdb_core::Value::from_i64(1)),
+                    SimValue(zefirdb_core::Value::build_text("a")),
                 ],
                 vec![
-                    SimValue(turso_core::Value::from_i64(2)),
-                    SimValue(turso_core::Value::build_text("b")),
+                    SimValue(zefirdb_core::Value::from_i64(2)),
+                    SimValue(zefirdb_core::Value::build_text("b")),
                 ],
             ],
             indexes: vec![],

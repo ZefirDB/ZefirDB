@@ -3,7 +3,7 @@
 # An index range seek uses a bound expression as its seek key. When that
 # expression evaluates to NULL, no row satisfies the comparison (NULL
 # comparisons are never true), so SQLite guards the seek with an IsNull jump.
-# Turso decided whether to emit that guard with is_nonnull(), which wrongly
+# ZefirDB decided whether to emit that guard with is_nonnull(), which wrongly
 # treated a CASE with no ELSE as never-NULL — but such a CASE yields NULL when
 # no WHEN matches. The seek then ran on a NULL key and returned rows.
 

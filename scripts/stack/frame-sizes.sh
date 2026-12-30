@@ -4,18 +4,18 @@
 # Usage:
 #   scripts/stack/frame-sizes.sh [-b BINARY] [-c BASELINE] [-n TOP] [PATTERN...]
 #
-#   -b BINARY    binary to inspect (default: target/release/tursodb)
+#   -b BINARY    binary to inspect (default: target/release/zefirdb)
 #   -c BASELINE  also inspect BASELINE and print before, after, and the difference
 #   -n TOP       print at most TOP rows (default: 30 without PATTERN, all with PATTERN)
 #   PATTERN      extended regex matched against the demangled function name;
 #                a function is printed if it matches any PATTERN
 #
 # Examples:
-#   scripts/stack/frame-sizes.sh                       # 30 largest frames in tursodb
+#   scripts/stack/frame-sizes.sh                       # 30 largest frames in zefirdb
 #   scripts/stack/frame-sizes.sh 'translate::expr::'   # all expression translation functions
-#   scripts/stack/frame-sizes.sh -c /tmp/tursodb-main 'translate_expr$' 'binary_expr_shared$'
+#   scripts/stack/frame-sizes.sh -c /tmp/zefirdb-main 'translate_expr$' 'binary_expr_shared$'
 #
-# Build first with `cargo build --release --bin tursodb`. Debug builds do not
+# Build first with `cargo build --release --bin zefirdb`. Debug builds do not
 # reuse stack slots, so their frame sizes say little about what users run.
 #
 # The size is the number of bytes the prologue moves the stack pointer by:
@@ -34,7 +34,7 @@ usage() {
   exit "${1:-0}"
 }
 
-binary=target/release/tursodb
+binary=target/release/zefirdb
 baseline=""
 top=""
 while getopts "b:c:n:h" opt; do

@@ -110,30 +110,30 @@ impl Value {
     }
 }
 
-impl From<turso_sdk_kit::rsapi::Value> for Value {
-    fn from(val: turso_sdk_kit::rsapi::Value) -> Self {
+impl From<zefirdb_sdk_kit::rsapi::Value> for Value {
+    fn from(val: zefirdb_sdk_kit::rsapi::Value) -> Self {
         match val {
-            turso_sdk_kit::rsapi::Value::Null => Value::Null,
-            turso_sdk_kit::rsapi::Value::Numeric(turso_sdk_kit::rsapi::Numeric::Integer(n)) => {
+            zefirdb_sdk_kit::rsapi::Value::Null => Value::Null,
+            zefirdb_sdk_kit::rsapi::Value::Numeric(zefirdb_sdk_kit::rsapi::Numeric::Integer(n)) => {
                 Value::Integer(n)
             }
-            turso_sdk_kit::rsapi::Value::Numeric(turso_sdk_kit::rsapi::Numeric::Float(n)) => {
+            zefirdb_sdk_kit::rsapi::Value::Numeric(zefirdb_sdk_kit::rsapi::Numeric::Float(n)) => {
                 Value::Real(f64::from(n))
             }
-            turso_sdk_kit::rsapi::Value::Text(t) => Value::Text(t.into()),
-            turso_sdk_kit::rsapi::Value::Blob(items) => Value::Blob(items),
+            zefirdb_sdk_kit::rsapi::Value::Text(t) => Value::Text(t.into()),
+            zefirdb_sdk_kit::rsapi::Value::Blob(items) => Value::Blob(items),
         }
     }
 }
 
-impl From<Value> for turso_sdk_kit::rsapi::Value {
+impl From<Value> for zefirdb_sdk_kit::rsapi::Value {
     fn from(val: Value) -> Self {
         match val {
-            Value::Null => turso_sdk_kit::rsapi::Value::Null,
-            Value::Integer(n) => turso_sdk_kit::rsapi::Value::from_i64(n),
-            Value::Real(n) => turso_sdk_kit::rsapi::Value::from_f64(n),
-            Value::Text(t) => turso_sdk_kit::rsapi::Value::from_text(t),
-            Value::Blob(items) => turso_sdk_kit::rsapi::Value::from_blob(items),
+            Value::Null => zefirdb_sdk_kit::rsapi::Value::Null,
+            Value::Integer(n) => zefirdb_sdk_kit::rsapi::Value::from_i64(n),
+            Value::Real(n) => zefirdb_sdk_kit::rsapi::Value::from_f64(n),
+            Value::Text(t) => zefirdb_sdk_kit::rsapi::Value::from_text(t),
+            Value::Blob(items) => zefirdb_sdk_kit::rsapi::Value::from_blob(items),
         }
     }
 }

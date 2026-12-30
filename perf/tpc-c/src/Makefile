@@ -1,21 +1,21 @@
 #
 # "make all" to build necessary executables.
 #
-# Build with turso (default):  make all
+# Build with zefirdb (default):  make all
 # Build with system sqlite3:   make all BACKEND=sqlite
 #
 
-BACKEND ?= turso
+BACKEND ?= zefirdb
 
-TURSO_ROOT ?=	../../..
-TURSO_INC=	$(TURSO_ROOT)/bindings/c/include
-TURSO_PROFILE ?= release
-TURSO_LIB=	$(TURSO_ROOT)/target/$(TURSO_PROFILE)
+ZEFIRDB_ROOT ?=	../../..
+ZEFIRDB_INC=	$(ZEFIRDB_ROOT)/bindings/c/include
+ZEFIRDB_PROFILE ?= release
+ZEFIRDB_LIB=	$(ZEFIRDB_ROOT)/target/$(ZEFIRDB_PROFILE)
 
-ifeq ($(BACKEND),turso)
-  LIBS=		-lrt -L$(TURSO_LIB) -lturso_sqlite3 -lpthread -lm -ldl
-  RPATH=	-Wl,-rpath,$(shell realpath $(TURSO_LIB))
-  INC=		-I. -I$(TURSO_INC)
+ifeq ($(BACKEND),zefirdb)
+  LIBS=		-lrt -L$(ZEFIRDB_LIB) -lzefirdb_sqlite3 -lpthread -lm -ldl
+  RPATH=	-Wl,-rpath,$(shell realpath $(ZEFIRDB_LIB))
+  INC=		-I. -I$(ZEFIRDB_INC)
   SUFFIX=
   DB_NAME=	tpcc.db
 else
@@ -47,8 +47,8 @@ all: ../tpcc_load$(SUFFIX) ../tpcc_start$(SUFFIX)
 ../tpcc_start$(SUFFIX) : $(OBJS)
 	$(CC) $(OBJS) $(LIBS) $(RPATH) -o $@
 
-turso:
-	cd $(TURSO_ROOT) && cargo build -p turso_sqlite3 --quiet $(if $(filter release,$(TURSO_PROFILE)),--release,)
+zefirdb:
+	cd $(ZEFIRDB_ROOT) && cargo build -p zefirdb_sqlite3 --quiet $(if $(filter release,$(ZEFIRDB_PROFILE)),--release,)
 
 load: ../tpcc_load$(SUFFIX)
 	cd .. && rm -f $(DB_NAME) $(DB_NAME)-wal $(DB_NAME)-shm $(DB_NAME)-journal \

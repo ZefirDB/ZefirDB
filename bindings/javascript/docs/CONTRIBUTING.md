@@ -1,6 +1,6 @@
 # Contributing
 
-So you want to contribute to Limbo's binding for the ~second~ best language in the world? Awesome.
+So you want to contribute to ZefirDB's binding for the ~second~ best language in the world? Awesome.
 
 First things first you'll need to install [napi-rs](https://napi.rs/), follow the instructions [here](https://napi.rs/docs/introduction/getting-started) although is highly recommended to use `yarn` with:
 

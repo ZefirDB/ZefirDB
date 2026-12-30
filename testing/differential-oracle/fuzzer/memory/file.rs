@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use turso_core::{Completion, File, Result};
+use zefirdb_core::{Completion, File, Result};
 
 /// An in-memory file for simulation.
 ///
@@ -75,7 +75,7 @@ impl File for MemorySimFile {
     fn pwrite(
         &self,
         pos: u64,
-        buffer: Arc<turso_core::Buffer>,
+        buffer: Arc<zefirdb_core::Buffer>,
         c: Completion,
     ) -> Result<Completion> {
         let written = self.write_buf(buffer.as_slice(), pos as usize);
@@ -86,7 +86,7 @@ impl File for MemorySimFile {
     fn pwritev(
         &self,
         pos: u64,
-        buffers: Vec<Arc<turso_core::Buffer>>,
+        buffers: Vec<Arc<zefirdb_core::Buffer>>,
         c: Completion,
     ) -> Result<Completion> {
         if buffers.is_empty() {
@@ -107,7 +107,11 @@ impl File for MemorySimFile {
         Ok(c)
     }
 
-    fn sync(&self, c: Completion, _sync_type: turso_core::io::FileSyncType) -> Result<Completion> {
+    fn sync(
+        &self,
+        c: Completion,
+        _sync_type: zefirdb_core::io::FileSyncType,
+    ) -> Result<Completion> {
         // No-op for in-memory files
         c.complete(0);
         Ok(c)

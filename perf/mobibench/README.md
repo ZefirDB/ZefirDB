@@ -1,13 +1,13 @@
-# Mobibench: SQLite vs Turso
+# Mobibench: SQLite vs ZefirDB
 
-Experimental evaluation comparing SQLite and Turso using
+Experimental evaluation comparing SQLite and ZefirDB using
 [Mobibench](https://github.com/penberg/Mobibench), inspired by
 Purohith et al., "The Dangers and Complexities of SQLite Benchmarking"
 (APSys'17).
 
 ## Build
 
-Build Turso from the repo root:
+Build ZefirDB from the repo root:
 
 ```
 cargo build --release
@@ -21,7 +21,7 @@ git clone git@github.com:penberg/Mobibench.git
 cd Mobibench/shell
 LIBS=sqlite3.c make && mv mobibench mobibench-sqlite3
 make clean
-LIBS="../../../../target/release/libturso_sqlite3.a -lm" make && mv mobibench mobibench-turso
+LIBS="../../../../target/release/libzefirdb_sqlite3.a -lm" make && mv mobibench mobibench-zefirdb
 ```
 
 ## Run evaluation
@@ -33,7 +33,7 @@ From `perf/mobibench/`:
 ```
 
 Runs Insert, Update, and Delete workloads (5 iterations each) under
-WAL journal mode + FULL synchronous for both SQLite and Turso.
+WAL journal mode + FULL synchronous for both SQLite and ZefirDB.
 
 Results are written to `plot/results.csv`.
 
@@ -47,7 +47,7 @@ uv run python plot.py
 ```
 
 Produces `plot/mobibench.pdf` — a grouped bar chart comparing
-SQLite and Turso across Insert/Update/Delete operations.
+SQLite and ZefirDB across Insert/Update/Delete operations.
 
 ## Mobibench parameters
 
@@ -66,5 +66,5 @@ SQLite and Turso across Insert/Update/Delete operations.
 
 ```
 ./Mobibench/shell/mobibench-sqlite3 -p mobibench-data -f 1024 -r 4 -a 0 -y 2 -t 1 -d 0 -n 1000 -j 3 -s 2
-./Mobibench/shell/mobibench-turso   -p mobibench-data -f 1024 -r 4 -a 0 -y 2 -t 1 -d 0 -n 1000 -j 3 -s 2
+./Mobibench/shell/mobibench-zefirdb   -p mobibench-data -f 1024 -r 4 -a 0 -y 2 -t 1 -d 0 -n 1000 -j 3 -s 2
 ```

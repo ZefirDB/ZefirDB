@@ -17,7 +17,7 @@ const slack = new SlackClient();
 
 process.env.RUST_BACKTRACE = "1";
 
-console.log("Starting limbo_sim in a loop...");
+console.log("Starting zefirdb_sim in a loop...");
 console.log(`Git hash: ${github.GIT_HASH}`);
 console.log(`GitHub issues enabled: ${github.mode === 'real'}`);
 console.log(`Slack notifications enabled: ${slack.mode === 'real'}`);
@@ -173,13 +173,13 @@ const getRandomSimulatorProfile = (): SimulatorProfile => {
 
 // Main execution loop
 const startTime = new Date();
-const limboSimArgs = process.argv.slice(2);
+const zefirdbSimArgs = process.argv.slice(2);
 let runNumber = 0;
 let totalIssuesPosted = 0;
 
 while (new Date().getTime() - startTime.getTime() < TIME_LIMIT_MINUTES * 60 * 1000) {
   const timestamp = new Date().toISOString();
-  const args = [...limboSimArgs];
+  const args = [...zefirdbSimArgs];
   const seed = randomSeed();
   // Reproducible seed
   args.push('--seed', seed);
@@ -200,8 +200,8 @@ while (new Date().getTime() - startTime.getTime() < TIME_LIMIT_MINUTES * 60 * 10
 
   args.push(...["--minimum-tests", "100", "--maximum-tests", "1000"]);
 
-  console.log(`[${timestamp}]: Running "limbo_sim ${args.join(" ")}" - (seed ${seed}, run number ${runNumber})`);
-  const issuePosted = await run(seed, "limbo_sim", args);
+  console.log(`[${timestamp}]: Running "zefirdb_sim ${args.join(" ")}" - (seed ${seed}, run number ${runNumber})`);
+  const issuePosted = await run(seed, "zefirdb_sim", args);
   
   if (issuePosted) {
     totalIssuesPosted++;

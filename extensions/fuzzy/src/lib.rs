@@ -1,6 +1,6 @@
 // Adapted from sqlean fuzzy
 use std::cmp;
-use turso_ext::{register_extension, scalar, ResultCode, Value};
+use zefirdb_ext::{register_extension, scalar, ResultCode, Value};
 mod caver;
 mod common;
 mod editdist;

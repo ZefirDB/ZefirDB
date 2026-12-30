@@ -1,15 +1,15 @@
-import { setupMainThread } from "@tursodatabase/database-wasm-common";
-import { tursoWasm } from "./wasm-inline.js";
+import { setupMainThread } from "@zefirdb/wasm-common";
+import { zefirdbWasm } from "./wasm-inline.js";
 
 // Next (turbopack) has issues with loading wasm module: https://github.com/vercel/next.js/issues/82520
 // So, we inline wasm binary in the source code in order to avoid issues with loading it from the file
-const __wasmFile = await tursoWasm();
+const __wasmFile = await zefirdbWasm();
 
 export let MainWorker = null;
 
 const napiModule = await setupMainThread(__wasmFile, () => {
   const worker = new Worker(new URL('./worker.js', import.meta.url), {
-    name: 'turso-database',
+    name: 'zefirdb-database',
     type: 'module',
   })
   MainWorker = worker;

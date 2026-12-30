@@ -59,14 +59,14 @@ expected results, not the SQL.
 Use the helpers in `tests/integration/`:
 
 ```rust
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 
 #[test]
 fn test_something() {
     let db = TempDatabase::new_empty();
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT)").unwrap();
-    let rows = limbo_exec_rows(&conn, "SELECT id, name FROM t");
+    let rows = zefirdb_exec_rows(&conn, "SELECT id, name FROM t");
     // ...
 }
 ```
@@ -102,7 +102,7 @@ or `EXPLAIN QUERY PLAN`:
 ```rust
 use crate::assertions::AssertProgram;
 
-assert_that!(limbo_exec_rows(
+assert_that!(zefirdb_exec_rows(
     &conn,
     "EXPLAIN INSERT INTO t(rowid, d) SELECT rowid + 10, a FROM t",
 ))
@@ -128,5 +128,5 @@ the check fails, call `do_fail_with_message` with the output that the assertion 
 
 ## Logging
 
-Trace logs from the engine: `RUST_LOG=turso_core=trace cargo test <name> -- --nocapture`
+Trace logs from the engine: `RUST_LOG=zefirdb_core=trace cargo test <name> -- --nocapture`
 (very verbose). `make` overrides `RUST_LOG` to `off`.

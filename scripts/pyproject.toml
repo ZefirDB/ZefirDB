@@ -1,6 +1,6 @@
 [project]
 name = "scripts"
 version = "0.1.0"
-description = "Assorted scripts for tursodb"
+description = "Assorted scripts for zefirdb"
 readme = "README.md"
 requires-python = ">=3.13"

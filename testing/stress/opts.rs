@@ -23,7 +23,7 @@ impl fmt::Display for TxMode {
 }
 
 #[derive(Parser, Clone)]
-#[command(name = "turso_stress")]
+#[command(name = "zefirdb_stress")]
 #[command(author, version, about, long_about = None)]
 #[command(args_override_self = true)]
 pub struct Opts {
@@ -90,7 +90,7 @@ pub struct Opts {
 
     #[clap(
         long,
-        help = "If true, this will run a modified minimal version of turso_stress that ensure the DB is deterministic (no sources of randomness that are not controlled by the seed)"
+        help = "If true, this will run a modified minimal version of zefirdb_stress that ensure the DB is deterministic (no sources of randomness that are not controlled by the seed)"
     )]
     pub check_uncontrolled_nondeterminism: bool,
 }

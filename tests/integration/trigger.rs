@@ -2,16 +2,16 @@ use crate::common::{do_flush, rusqlite_integrity_check, ExecRows, TempDatabase};
 use asserting::expectations::{any, StringContains};
 use asserting::prelude::*;
 use std::sync::Arc;
-use turso_core::{ConnectOpts, Database, MemoryIO, SessionRole};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, MemoryIO, SessionRole};
+use zefirdb_sqlite::SqliteDialect;
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_create_trigger(db: TempDatabase) {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init();
 
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x, y TEXT)").unwrap();
 
@@ -32,9 +32,9 @@ fn test_create_trigger(db: TempDatabase) {
     assert_eq!(results[1], (1, "hello".to_string()));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_drop_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY)")
         .unwrap();
@@ -55,9 +55,9 @@ fn test_drop_trigger(db: TempDatabase) {
     assert_eq!(results.len(), 0);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_after_insert(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY, y TEXT)")
         .unwrap();
@@ -80,9 +80,9 @@ fn test_trigger_after_insert(db: TempDatabase) {
     assert_eq!(results[0], (1, "hello".to_string()));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_when_clause(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY, y INTEGER)")
         .unwrap();
@@ -104,9 +104,9 @@ fn test_trigger_when_clause(db: TempDatabase) {
     assert_eq!(results[0], (2,));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_drop_table_drops_triggers(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY)")
         .unwrap();
@@ -126,9 +126,9 @@ fn test_trigger_drop_table_drops_triggers(db: TempDatabase) {
     assert_eq!(results.len(), 0);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_new_old_references(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY, y TEXT)")
         .unwrap();
@@ -153,9 +153,9 @@ fn test_trigger_new_old_references(db: TempDatabase) {
     assert_eq!(results[0], ("old=hello new=world".to_string(),));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_multiple_triggers_same_event(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x INTEGER PRIMARY KEY)")
         .unwrap();
@@ -184,9 +184,9 @@ fn test_multiple_triggers_same_event(db: TempDatabase) {
     assert_eq!(results[1], ("trigger2".to_string(),));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_two_triggers_on_same_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE test (x, msg TEXT)").unwrap();
     conn.execute("CREATE TABLE log (msg TEXT)").unwrap();
@@ -232,9 +232,9 @@ fn test_two_triggers_on_same_table(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_mutual_recursion(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (id INTEGER, msg TEXT)")
         .unwrap();
@@ -275,9 +275,9 @@ fn test_trigger_mutual_recursion(db: TempDatabase) {
     assert_eq!(u_results[0], (1001, "from_t".to_string()));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_after_insert_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table and log table
     conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
@@ -310,9 +310,9 @@ fn test_after_insert_trigger(db: TempDatabase) {
     assert_eq!(results[1], ("INSERT".to_string(), 2, "banana".to_string()));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_before_update_of_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with multiple columns
     conn.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, price INTEGER)")
@@ -360,9 +360,9 @@ fn test_before_update_of_trigger(db: TempDatabase) {
     assert_eq!(results[1], (2, 200, 250));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_after_update_of_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT, salary INTEGER)")
@@ -406,9 +406,9 @@ fn log(s: &str) -> &str {
     s
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_before_delete_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create tables
     conn.execute(log(
@@ -453,9 +453,9 @@ fn test_before_delete_trigger(db: TempDatabase) {
     assert_eq!(count[0], (1,));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_after_delete_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create tables
     conn.execute(
@@ -498,9 +498,9 @@ fn test_after_delete_trigger(db: TempDatabase) {
     assert_eq!(results[1], (3, 100, 100));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_trigger_with_multiple_statements(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create tables
     conn.execute("CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER)")
@@ -556,10 +556,10 @@ fn test_trigger_with_multiple_statements(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 /// This test input used to cause corruption (https://github.com/tursodatabase/turso/issues/4017)
 fn test_trigger_self_insert_regression(db: TempDatabase) -> anyhow::Result<()> {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create a table
     conn.execute(
@@ -626,9 +626,9 @@ fn test_trigger_self_insert_regression(db: TempDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_fails_when_trigger_references_new_column(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with columns
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -650,9 +650,9 @@ fn test_alter_table_drop_column_fails_when_trigger_references_new_column(db: Tem
         .contains("after drop column");
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_fails_when_trigger_references_old_column(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with columns
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -674,9 +674,9 @@ fn test_alter_table_drop_column_fails_when_trigger_references_old_column(db: Tem
         .contains("after drop column");
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_fails_when_trigger_references_unqualified_column(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table with columns
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -698,9 +698,9 @@ fn test_alter_table_drop_column_fails_when_trigger_references_unqualified_column
         .contains("after drop column");
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_succeeds_when_trigger_references_other_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -726,11 +726,11 @@ fn test_alter_table_drop_column_succeeds_when_trigger_references_other_table(db:
     assert_eq!(columns[0], ("x".to_string(),));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_from_other_table_causes_parse_error_when_trigger_fires(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY)")
@@ -768,9 +768,9 @@ fn test_alter_table_drop_column_from_other_table_causes_parse_error_when_trigger
         )));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_propagates_to_trigger_on_owning_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -801,9 +801,9 @@ fn test_alter_table_rename_column_propagates_to_trigger_on_owning_table(db: Temp
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_propagates_to_trigger_referencing_other_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY)")
@@ -836,9 +836,9 @@ fn test_alter_table_rename_column_propagates_to_trigger_referencing_other_table(
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_propagates_to_trigger_with_multiple_references(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -871,11 +871,11 @@ fn test_alter_table_rename_column_propagates_to_trigger_with_multiple_references
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_fails_when_trigger_when_clause_references_column(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -897,9 +897,9 @@ fn test_alter_table_rename_column_fails_when_trigger_when_clause_references_colu
         .contains("no such column");
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_propagates_to_multiple_triggers(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -950,9 +950,9 @@ fn test_alter_table_rename_column_propagates_to_multiple_triggers(db: TempDataba
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_fails_with_old_reference_in_update_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -970,9 +970,9 @@ fn test_alter_table_drop_column_fails_with_old_reference_in_update_trigger(db: T
     assert_that!(conn.execute("ALTER TABLE t DROP COLUMN y")).is_err();
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_in_insert_column_list(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY)")
@@ -1005,11 +1005,11 @@ fn test_alter_table_rename_column_in_insert_column_list(db: TempDatabase) {
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_in_trigger_table_does_not_rewrite_other_table_column(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -1053,11 +1053,11 @@ fn test_alter_table_rename_column_in_trigger_table_does_not_rewrite_other_table_
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_in_insert_target_table_does_not_rewrite_trigger_table_column(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)")
@@ -1106,11 +1106,11 @@ fn test_alter_table_rename_column_in_insert_target_table_does_not_rewrite_trigge
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_update_where_clause_does_not_rewrite_target_table_column(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1152,9 +1152,9 @@ fn test_alter_table_rename_column_update_where_clause_does_not_rewrite_target_ta
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_update_set_column_name_rewritten(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1196,11 +1196,11 @@ fn test_alter_table_rename_column_update_set_column_name_rewritten(db: TempDatab
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_delete_where_clause_does_not_rewrite_target_table_column(
     db: TempDatabase,
 ) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1242,9 +1242,9 @@ fn test_alter_table_rename_column_delete_where_clause_does_not_rewrite_target_ta
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_update_of_column_list_rewritten(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1281,9 +1281,9 @@ fn test_alter_table_rename_column_update_of_column_list_rewritten(db: TempDataba
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_update_of_multiple_columns_rewritten(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1321,9 +1321,9 @@ fn test_alter_table_rename_column_update_of_multiple_columns_rewritten(db: TempD
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_allows_when_insert_targets_other_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables, both with column 'x'
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1343,9 +1343,9 @@ fn test_alter_table_drop_column_allows_when_insert_targets_other_table(db: TempD
     conn.execute("ALTER TABLE t DROP COLUMN x").unwrap();
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_allows_when_insert_targets_owning_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1367,9 +1367,9 @@ fn test_alter_table_drop_column_allows_when_insert_targets_owning_table(db: Temp
     assert_that!(conn.execute("INSERT INTO t VALUES (5)")).is_err();
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_drop_column_allows_when_update_set_targets_owning_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create table
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1391,9 +1391,9 @@ fn test_alter_table_drop_column_allows_when_update_set_targets_owning_table(db: 
     assert_that!(conn.execute("INSERT INTO t VALUES (5)")).is_err();
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_qualified_reference_to_trigger_table(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     // Create two tables
     conn.execute("CREATE TABLE t (x INTEGER, y INTEGER)")
@@ -1426,9 +1426,9 @@ fn test_alter_table_rename_column_qualified_reference_to_trigger_table(db: TempD
         )));
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_same_connection_cross_table_update_new_ref(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src(id INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1451,9 +1451,9 @@ fn test_alter_table_rename_column_same_connection_cross_table_update_new_ref(db:
     assert_eq!(results, vec![(5,)]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_same_connection_upsert_new_ref(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src(id INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1478,9 +1478,9 @@ fn test_alter_table_rename_column_same_connection_upsert_new_ref(db: TempDatabas
     assert_eq!(results, vec![(6,)]);
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_alter_table_rename_column_upsert_does_not_rewrite_other_table_column(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src(id INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1536,9 +1536,9 @@ fn test_alter_table_rename_column_upsert_does_not_rewrite_other_table_column(db:
 /// A statement keeps the program of a trigger to run it again. The cursors of
 /// the program must not stay open, because each write to a table saves the
 /// position of the other cursors that are open on this table (#13451).
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn trigger_program_that_ended_has_no_open_cursors(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     for sql in [
         "CREATE TABLE t(x)",
         "CREATE TABLE log(x)",
@@ -1574,9 +1574,9 @@ fn trigger_program_that_ended_has_no_open_cursors(db: TempDatabase) {
 ///
 /// This test uses the exact SQL from the fuzz test seed 1768993693555 that exposed the bug
 /// in the test 'table_index_mutation_fuzz'.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_after_trigger_insert_does_not_corrupt_index_cursor(db: TempDatabase) {
-    use crate::common::{limbo_exec_rows, sqlite_exec_rows};
+    use crate::common::{sqlite_exec_rows, zefirdb_exec_rows};
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
@@ -1608,32 +1608,32 @@ fn test_after_trigger_insert_does_not_corrupt_index_cursor(db: TempDatabase) {
     // Setup SQLite connection
     let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
-    // Setup Limbo connection
-    let limbo_conn = db.connect_limbo();
+    // Setup ZefirDB connection
+    let zefirdb_conn = db.connect_zefirdb();
 
     // Execute all setup statements on both databases
     for stmt in &setup_stmts {
         sqlite_conn.execute(stmt, []).unwrap();
-        limbo_conn.execute(stmt).unwrap();
+        zefirdb_conn.execute(stmt).unwrap();
     }
 
     // Compare results
     let query = "SELECT id, c0, c1, c2, c3 FROM t ORDER BY id";
     let sqlite_rows = sqlite_exec_rows(&sqlite_conn, query);
-    let limbo_rows = limbo_exec_rows(&limbo_conn, query);
+    let zefirdb_rows = zefirdb_exec_rows(&zefirdb_conn, query);
 
     assert_eq!(
         sqlite_rows.len(),
-        limbo_rows.len(),
-        "Row count mismatch: SQLite={}, Limbo={}",
+        zefirdb_rows.len(),
+        "Row count mismatch: SQLite={}, ZefirDB={}",
         sqlite_rows.len(),
-        limbo_rows.len()
+        zefirdb_rows.len()
     );
 
-    for (i, (sqlite_row, limbo_row)) in sqlite_rows.iter().zip(limbo_rows.iter()).enumerate() {
+    for (i, (sqlite_row, zefirdb_row)) in sqlite_rows.iter().zip(zefirdb_rows.iter()).enumerate() {
         assert_eq!(
-            sqlite_row, limbo_row,
-            "Row {i} differs!\nSQLite: {sqlite_row:?}\nLimbo:  {limbo_row:?}\n\
+            sqlite_row, zefirdb_row,
+            "Row {i} differs!\nSQLite: {sqlite_row:?}\nZefirDB:  {zefirdb_row:?}\n\
              This indicates either a regression back to the bug in issue #4801 or a new bug",
         );
     }
@@ -1648,7 +1648,7 @@ fn test_trigger_cross_table_rename_column_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_rename_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1673,7 +1673,7 @@ fn test_trigger_cross_table_rename_column_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
     let results2: Vec<(i64,)> = conn2.exec_rows("SELECT v FROM log");
@@ -1688,7 +1688,7 @@ fn test_trigger_cross_table_qualified_ref_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_qualified_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1709,7 +1709,7 @@ fn test_trigger_cross_table_qualified_ref_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
     let results: Vec<(i64,)> = conn2.exec_rows("SELECT v FROM log");
@@ -1724,7 +1724,7 @@ fn test_trigger_cross_table_update_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_update_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1744,7 +1744,7 @@ fn test_trigger_cross_table_update_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
@@ -1760,7 +1760,7 @@ fn test_trigger_cross_table_delete_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_delete_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1781,7 +1781,7 @@ fn test_trigger_cross_table_delete_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 100)").unwrap();
     let results: Vec<(i64, i64)> = conn2.exec_rows("SELECT a, c FROM src");
@@ -1797,7 +1797,7 @@ fn test_trigger_no_false_rename_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_no_false_rename");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1821,7 +1821,7 @@ fn test_trigger_no_false_rename_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
     let results: Vec<(i64,)> = conn2.exec_rows("SELECT v FROM log");
@@ -1836,7 +1836,7 @@ fn test_trigger_same_table_new_ref_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_same_table_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t1 (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1854,7 +1854,7 @@ fn test_trigger_same_table_new_ref_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO t1 VALUES (1, 77)").unwrap();
     let results: Vec<(i64,)> = conn2.exec_rows("SELECT v FROM log");
@@ -1869,7 +1869,7 @@ fn test_trigger_cross_table_aggregate_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_agg_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1891,7 +1891,7 @@ fn test_trigger_cross_table_aggregate_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
     let results: Vec<(i64,)> = conn2.exec_rows("SELECT v FROM log");
@@ -1906,7 +1906,7 @@ fn test_trigger_mixed_same_and_cross_table_persists() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_mixed_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src (a INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1935,7 +1935,7 @@ fn test_trigger_mixed_same_and_cross_table_persists() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     // Fire cross-table trigger
     conn2.execute("INSERT INTO dst VALUES (1, 0)").unwrap();
@@ -1953,7 +1953,7 @@ fn test_trigger_upsert_clause_persists_after_rename() -> anyhow::Result<()> {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let path = temp_dir.path().join("trigger_upsert_persist");
     let db = TempDatabase::new_with_existent(&path);
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE src(id INTEGER PRIMARY KEY, b)")
         .unwrap();
@@ -1985,7 +1985,7 @@ fn test_trigger_upsert_clause_persists_after_rename() -> anyhow::Result<()> {
     conn.close()?;
 
     let db2 = TempDatabase::new_with_existent(&path);
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
 
     conn2.execute("INSERT INTO dst VALUES (1, 5)").unwrap();
     let results: Vec<(i64,)> = conn2.exec_rows("SELECT c FROM src WHERE id = 1");
@@ -1994,9 +1994,9 @@ fn test_trigger_upsert_clause_persists_after_rename() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_changes_after_trigger_abort_resets_to_zero(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE seed(x)").unwrap();
     conn.execute("INSERT INTO seed VALUES (1), (2)").unwrap();
@@ -2022,9 +2022,9 @@ fn test_changes_after_trigger_abort_resets_to_zero(db: TempDatabase) {
     assert_eq!(total_changes, vec![(3,)]);
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_changes_after_trigger_fail_keeps_direct_row_count(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE seed(x)").unwrap();
     conn.execute("INSERT INTO seed VALUES (1), (2)").unwrap();
@@ -2050,9 +2050,9 @@ fn test_changes_after_trigger_fail_keeps_direct_row_count(db: TempDatabase) {
     assert_eq!(total_changes, vec![(4,)]);
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_changes_after_trigger_rollback_resets_to_zero(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE seed(x)").unwrap();
     conn.execute("INSERT INTO seed VALUES (1), (2)").unwrap();
@@ -2078,9 +2078,9 @@ fn test_changes_after_trigger_rollback_resets_to_zero(db: TempDatabase) {
     assert_eq!(total_changes, vec![(3,)]);
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_changes_after_trigger_ignore_preserves_outer_and_trigger_counts(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t(a)").unwrap();
     conn.execute("CREATE TABLE log(msg)").unwrap();
@@ -2101,9 +2101,9 @@ fn test_changes_after_trigger_ignore_preserves_outer_and_trigger_counts(db: Temp
     assert_eq!(total_changes, vec![(2,)]);
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_changes_after_foreign_key_failure_reset_to_zero(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("CREATE TABLE seed(x)").unwrap();
     conn.execute("INSERT INTO seed VALUES (1), (2)").unwrap();
@@ -2143,7 +2143,7 @@ fn test_update_with_before_trigger_keeps_real_column_real_in_index_key() {
          CREATE INDEX i ON t(typeof(a), b);
          CREATE TRIGGER g BEFORE UPDATE ON t BEGIN SELECT 1; END;",
     );
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     for sql in [
         "UPDATE t SET b = 2 WHERE rowid = 1",
@@ -2181,7 +2181,7 @@ fn test_old_values_and_returning_read_real_column_as_real() {
            INSERT INTO log VALUES ('after delete ' || typeof(OLD.a));
          END;",
     );
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("UPDATE t SET b = 3 WHERE b = 1").unwrap();
     let rows: Vec<(String, String)> =
@@ -2205,9 +2205,9 @@ fn test_old_values_and_returning_read_real_column_as_real() {
 // (#10147). These tests cover the setting itself, not the replay: see
 // `sync/engine/src/database_tape.rs` for the replay-session tests.
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_triggers_enabled_false_skips_non_temp_trigger(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x)").unwrap();
     conn.execute("CREATE TABLE log(msg)").unwrap();
     conn.execute("CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO log VALUES ('fired'); END")
@@ -2225,9 +2225,9 @@ fn test_triggers_enabled_false_skips_non_temp_trigger(db: TempDatabase) {
 // A TEMP trigger keeps firing even while non-TEMP triggers are off, matching
 // SQLite's SQLITE_DBCONFIG_ENABLE_TRIGGER=0 rule (trigger.c: triggersReallyExist
 // truncates the trigger list to TEMP triggers only, it does not empty it).
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_triggers_enabled_false_keeps_temp_trigger_firing(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x)").unwrap();
     conn.execute("CREATE TABLE log(msg)").unwrap();
     conn.execute(
@@ -2246,9 +2246,9 @@ fn test_triggers_enabled_false_keeps_temp_trigger_firing(db: TempDatabase) {
 // triggers again: the same `Statement` is reused (reset + stepped) across the
 // setting change, so this exercises `PrepareContext::matches_connection` /
 // `Statement::reprepare`, not just a fresh compile picking up the new setting.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_triggers_enabled_reprepare_on_setting_change(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x)").unwrap();
     conn.execute("CREATE TABLE log(msg)").unwrap();
     conn.execute("CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO log VALUES ('fired'); END")
@@ -2276,9 +2276,9 @@ fn test_triggers_enabled_reprepare_on_setting_change(db: TempDatabase) {
 /// trigger-driven stable-write-set path) must agree with `get_triggers_including_temp`
 /// (used to actually fire triggers) about whether `triggers_enabled` is off: with it off,
 /// no AFTER UPDATE trigger fires, so the UPDATE must not take that path either.
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_update_skips_stable_write_set_when_triggers_disabled(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, x)")
         .unwrap();
     conn.execute("CREATE TABLE log(msg)").unwrap();
@@ -2286,7 +2286,7 @@ fn test_update_skips_stable_write_set_when_triggers_disabled(db: TempDatabase) {
         .unwrap();
 
     conn.set_triggers_enabled(false);
-    let rows = crate::common::limbo_exec_rows(&conn, "EXPLAIN UPDATE t SET x = 1");
+    let rows = crate::common::zefirdb_exec_rows(&conn, "EXPLAIN UPDATE t SET x = 1");
     let uses_stable_write_set = rows.iter().any(
         |row| matches!(&row[1], rusqlite::types::Value::Text(op) if op.as_str() == "OpenEphemeral"),
     );

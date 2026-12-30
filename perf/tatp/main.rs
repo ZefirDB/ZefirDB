@@ -8,8 +8,8 @@
 //! transaction kind, the CPU the process spent and what the disk did.
 
 mod sqlite_engine;
-mod turso_engine;
 mod workload;
+mod zefirdb_engine;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::{
@@ -26,14 +26,14 @@ use workload::{Kind, Mix};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Engine {
     Sqlite,
-    Turso,
+    ZefirDB,
 }
 
 impl Engine {
     fn label(self) -> &'static str {
         match self {
             Engine::Sqlite => "sqlite",
-            Engine::Turso => "turso",
+            Engine::ZefirDB => "zefirdb",
         }
     }
 }
@@ -63,7 +63,7 @@ enum MixArg {
 
 #[derive(Parser)]
 #[command(name = "tatp")]
-#[command(about = "TATP benchmark for SQLite and Turso")]
+#[command(about = "TATP benchmark for SQLite and ZefirDB")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -88,14 +88,14 @@ struct EngineArgs {
     #[arg(
         short = 'm',
         long = "mode",
-        help = "Defaults to immediate for SQLite and concurrent for Turso"
+        help = "Defaults to immediate for SQLite and concurrent for ZefirDB"
     )]
     mode: Option<TxnMode>,
 
     #[arg(
         long = "io",
         default_value = DEFAULT_IO,
-        help = "Turso IO backend: io_uring (default on Linux) or syscall. SQLite ignores this"
+        help = "ZefirDB IO backend: io_uring (default on Linux) or syscall. SQLite ignores this"
     )]
     io: String,
 
@@ -111,7 +111,7 @@ impl EngineArgs {
     fn mode(&self) -> TxnMode {
         let mode = self.mode.unwrap_or(match self.engine {
             Engine::Sqlite => TxnMode::Immediate,
-            Engine::Turso => TxnMode::Concurrent,
+            Engine::ZefirDB => TxnMode::Concurrent,
         });
         assert!(
             self.engine != Engine::Sqlite || mode == TxnMode::Immediate,
@@ -209,7 +209,7 @@ struct RunArgs {
 
     #[arg(
         long = "no-group-commit",
-        help = "Turn off Turso MVCC group commit. SQLite ignores this"
+        help = "Turn off ZefirDB MVCC group commit. SQLite ignores this"
     )]
     no_group_commit: bool,
 
@@ -418,7 +418,7 @@ fn populate(args: PopulateArgs) {
     let started = Instant::now();
     let counts = match args.engine.engine {
         Engine::Sqlite => sqlite_engine::populate(&config),
-        Engine::Turso => turso_engine::populate(&config),
+        Engine::ZefirDB => zefirdb_engine::populate(&config),
     };
     let took = started.elapsed().as_secs_f64();
     assert_eq!(
@@ -517,7 +517,7 @@ fn run(args: RunArgs) {
     };
     let run = match args.engine.engine {
         Engine::Sqlite => sqlite_engine::run(&config),
-        Engine::Turso => turso_engine::run(&config),
+        Engine::ZefirDB => zefirdb_engine::run(&config),
     };
     stop_sampling.store(true, Ordering::Relaxed);
     let ticks = sampler.join().expect("sampler thread panicked");

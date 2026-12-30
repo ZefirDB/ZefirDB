@@ -2,7 +2,7 @@ use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use turso_core::{Clock, Completion, File, MonotonicInstant, WallClockInstant, IO};
+use zefirdb_core::{Clock, Completion, File, MonotonicInstant, WallClockInstant, IO};
 
 pub struct NoopTask;
 
@@ -18,7 +18,7 @@ impl Task for NoopTask {
 }
 
 #[napi]
-/// turso-db in the the browser requires explicit thread pool initialization
+/// zefirdb-db in the the browser requires explicit thread pool initialization
 /// so, we just put no-op task on the thread pool and force emnapi to allocate web worker
 pub fn init_thread_pool() -> napi::Result<AsyncTask<NoopTask>> {
     Ok(AsyncTask::new(NoopTask))
@@ -129,9 +129,9 @@ impl IO for Opfs {
     fn open_file(
         &self,
         path: &str,
-        _: turso_core::OpenFlags,
+        _: zefirdb_core::OpenFlags,
         _: bool,
-    ) -> turso_core::Result<std::sync::Arc<dyn turso_core::File>> {
+    ) -> zefirdb_core::Result<std::sync::Arc<dyn zefirdb_core::File>> {
         tracing::info!("open_file: {}", path);
         let result = unsafe { lookup_file(path.as_ptr(), path.len()) };
         if result >= 0 {
@@ -142,39 +142,39 @@ impl IO for Opfs {
                 },
             }))
         } else if result == -404 {
-            Err(turso_core::LimboError::InternalError(format!(
+            Err(zefirdb_core::ZefirError::InternalError(format!(
                 "unexpected path {path}: files must be created in advance for OPFS IO"
             )))
         } else {
-            Err(turso_core::LimboError::InternalError(format!(
+            Err(zefirdb_core::ZefirError::InternalError(format!(
                 "unexpected file lookup error: {result}"
             )))
         }
     }
 
-    fn remove_file(&self, _: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, _: &str) -> zefirdb_core::Result<()> {
         Ok(())
     }
 
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
-        Ok(turso_core::io::FileId::from_path_hash(path))
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
+        Ok(zefirdb_core::io::FileId::from_path_hash(path))
     }
 }
 
 impl File for OpfsFile {
-    fn lock_file(&self, _: bool) -> turso_core::Result<()> {
+    fn lock_file(&self, _: bool) -> zefirdb_core::Result<()> {
         Ok(())
     }
 
-    fn unlock_file(&self) -> turso_core::Result<()> {
+    fn unlock_file(&self) -> zefirdb_core::Result<()> {
         Ok(())
     }
 
     fn pread(
         &self,
         pos: u64,
-        c: turso_core::Completion,
-    ) -> turso_core::Result<turso_core::Completion> {
+        c: zefirdb_core::Completion,
+    ) -> zefirdb_core::Result<zefirdb_core::Completion> {
         let web_worker = is_web_worker_safe();
         tracing::debug!(
             "pread({}, is_web_worker={}): pos={}",
@@ -207,9 +207,9 @@ impl File for OpfsFile {
     fn pwrite(
         &self,
         pos: u64,
-        buffer: Arc<turso_core::Buffer>,
-        c: turso_core::Completion,
-    ) -> turso_core::Result<turso_core::Completion> {
+        buffer: Arc<zefirdb_core::Buffer>,
+        c: zefirdb_core::Completion,
+    ) -> zefirdb_core::Result<zefirdb_core::Completion> {
         let web_worker = is_web_worker_safe();
         tracing::debug!(
             "pwrite({}, is_web_worker={}): pos={}",
@@ -242,9 +242,9 @@ impl File for OpfsFile {
 
     fn sync(
         &self,
-        c: turso_core::Completion,
-        _sync_type: turso_core::io::FileSyncType,
-    ) -> turso_core::Result<turso_core::Completion> {
+        c: zefirdb_core::Completion,
+        _sync_type: zefirdb_core::io::FileSyncType,
+    ) -> zefirdb_core::Result<zefirdb_core::Completion> {
         let web_worker = is_web_worker_safe();
         tracing::debug!("sync({}, is_web_worker={})", self.handle, web_worker);
         let handle = self.handle;
@@ -261,8 +261,8 @@ impl File for OpfsFile {
     fn truncate(
         &self,
         len: u64,
-        c: turso_core::Completion,
-    ) -> turso_core::Result<turso_core::Completion> {
+        c: zefirdb_core::Completion,
+    ) -> zefirdb_core::Result<zefirdb_core::Completion> {
         let web_worker = is_web_worker_safe();
         tracing::debug!(
             "truncate({}, is_web_worker={}): len={}",
@@ -281,9 +281,9 @@ impl File for OpfsFile {
         Ok(c)
     }
 
-    fn size(&self) -> turso_core::Result<u64> {
+    fn size(&self) -> zefirdb_core::Result<u64> {
         if !is_web_worker_safe() {
-            return Err(turso_core::LimboError::InternalError(
+            return Err(zefirdb_core::ZefirError::InternalError(
                 "size can be called only from web worker context".to_string(),
             ));
         }
@@ -301,9 +301,9 @@ fn complete_opfs_result(completion: &Completion, result: i32) {
     }
 }
 
-fn opfs_result(result: i32) -> std::result::Result<i32, turso_core::CompletionError> {
+fn opfs_result(result: i32) -> std::result::Result<i32, zefirdb_core::CompletionError> {
     if result < 0 {
-        Err(turso_core::CompletionError::IOError(
+        Err(zefirdb_core::CompletionError::IOError(
             std::io::ErrorKind::Other,
             "OPFS",
         ))
@@ -324,7 +324,7 @@ mod tests {
             Completion::new_sync(|_| {}),
             Completion::new_trunc(|_| {}),
             Completion::new_write(|_| {}),
-            Completion::new_read(Arc::new(turso_core::Buffer::new_temporary(16)), |_| None),
+            Completion::new_read(Arc::new(zefirdb_core::Buffer::new_temporary(16)), |_| None),
         ] {
             let opfs = Opfs::default();
             let id = opfs.register_completion(completion.clone());

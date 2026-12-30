@@ -2,7 +2,7 @@
 
 # ALTER TABLE DROP COLUMN tests the views in the order of their rows in
 # sqlite_schema, as SQLite does. When more than one view reads the column,
-# the error names the first one. The error text of Turso is not the text of
+# the error names the first one. The error text of ZefirDB is not the text of
 # SQLite, so the pattern checks only the name of the view.
 
 @skip-if mvcc "views not supported in MVCC mode"

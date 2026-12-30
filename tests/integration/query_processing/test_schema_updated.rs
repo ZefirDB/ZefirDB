@@ -2,7 +2,7 @@ use asserting::prelude::*;
 use std::sync::Arc;
 use tempfile::TempDir;
 
-use turso_core::{Connection, LimboError, Result, StatementStatusCounter, Value};
+use zefirdb_core::{Connection, Result, StatementStatusCounter, Value, ZefirError};
 
 use crate::common::{ExecRows, TempDatabase};
 
@@ -14,10 +14,10 @@ use crate::common::{ExecRows, TempDatabase};
 /// 3. Connection 1 tries to execute the prepared statement - gets SchemaUpdated
 /// 4. Verify the transaction is still active (can execute other statements)
 /// 5. Verify the statement can be retried and will succeed after reprepare
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_schema_update_reprepares_statement(tmp_db: TempDatabase) -> Result<()> {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     // Create initial table
     conn1.execute("CREATE TABLE t (a INTEGER, b TEXT)")?;
@@ -72,9 +72,9 @@ fn test_schema_update_reprepares_statement(tmp_db: TempDatabase) -> Result<()> {
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_temp_shadowing_reprepares_prepared_statement(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE t (x INTEGER)")?;
     conn.execute("INSERT INTO main.t VALUES (1)")?;
@@ -99,11 +99,11 @@ fn test_temp_shadowing_reprepares_prepared_statement(tmp_db: TempDatabase) -> Re
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_temp_schema_change_invalidates_unrelated_prepared_statement(
     tmp_db: TempDatabase,
 ) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
 
     conn.execute("CREATE TABLE m(x INTEGER)")?;
     conn.execute("INSERT INTO m VALUES (1)")?;
@@ -130,9 +130,9 @@ fn test_temp_schema_change_invalidates_unrelated_prepared_statement(
 /// brings the schema version back to the number the statement was prepared
 /// with, reusing the index's page. The statement must still be reprepared
 /// instead of reading that page as the index.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_rolled_back_schema_change_reprepares_statement(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(k INTEGER, v INTEGER)")?;
     conn.execute("INSERT INTO t VALUES (1, 10), (2, 20)")?;
 
@@ -219,7 +219,7 @@ fn test_prepared_schema_pragmas_reprepare_after_ddl() -> Result<()> {
     ];
     for (setup, pragma, ddl) in cases {
         let tmp_db = TempDatabase::new_empty();
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         for sql in setup {
             conn.execute(*sql)?;
         }
@@ -252,10 +252,10 @@ fn test_prepared_schema_pragmas_reprepare_after_ddl() -> Result<()> {
 /// 4. Execute the prepared statement - triggers reprepare
 /// 5. The reprepared query uses the new indexes with deferred seeks
 /// 6. If deferred_seeks wasn't resized, accessing a higher cursor_id would panic
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn test_deferred_seeks_resize_on_reprepare(tmp_db: TempDatabase) -> Result<()> {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     // Create two tables to JOIN - this gives us multiple table cursors
     conn1.execute(
@@ -347,7 +347,7 @@ fn test_strict_generated_any_index_after_reopen() -> Result<()> {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             conn.execute(create_sql)?;
             conn.execute("INSERT INTO t(id,a) VALUES(1,'00042'),(2,42)")?;
             if let Some(alter_sql) = alter_sql {
@@ -365,7 +365,7 @@ fn test_strict_generated_any_index_after_reopen() -> Result<()> {
 
         {
             let db = TempDatabase::new_with_existent(&path);
-            let conn = db.connect_limbo();
+            let conn = db.connect_zefirdb();
             for access in ["NOT INDEXED", "INDEXED BY t_g"] {
                 let rows: Vec<(i64, String, String)> = conn.exec_rows(&format!(
                     "SELECT id,quote(g),typeof(g) FROM t {access} ORDER BY id"
@@ -396,11 +396,11 @@ fn test_strict_generated_any_index_after_reopen() -> Result<()> {
 /// A statement that went stale because a connection setting changed is
 /// prepared again before it starts. That must not end the transaction of
 /// another statement that is still returning rows.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_stale_statement_keeps_writes_of_a_statement_returning_rows(
     tmp_db: TempDatabase,
 ) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x)")?;
     let mut stale = conn.prepare("SELECT 1")?;
     let mut insert = conn.prepare("INSERT INTO t VALUES (1), (2) RETURNING x")?;
@@ -412,7 +412,7 @@ fn test_stale_statement_keeps_writes_of_a_statement_returning_rows(
 
     assert_eq!(count_rows(&conn, "t")?, Value::from_i64(2));
     assert_eq!(
-        count_rows(&tmp_db.connect_limbo(), "t")?,
+        count_rows(&tmp_db.connect_zefirdb(), "t")?,
         Value::from_i64(2)
     );
     Ok(())
@@ -422,10 +422,10 @@ fn test_stale_statement_keeps_writes_of_a_statement_returning_rows(
 /// SELECT that is part-way through its rows: the SELECT keeps reading the
 /// snapshot it started with, even after another connection deletes the rows
 /// and checkpoints.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_stale_statement_keeps_the_snapshot_of_a_running_select(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
-    let other = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
+    let other = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x INTEGER PRIMARY KEY)")?;
     conn.execute("INSERT INTO t VALUES (1), (2), (3)")?;
     let mut stale = conn.prepare("SELECT 1")?;
@@ -436,7 +436,7 @@ fn test_stale_statement_keeps_the_snapshot_of_a_running_select(tmp_db: TempDatab
     assert_eq!(stale.run_collect_rows()?, vec![vec![Value::from_i64(1)]]);
     other.execute("DELETE FROM t")?;
     match other.execute("PRAGMA wal_checkpoint(TRUNCATE)") {
-        Ok(()) | Err(LimboError::Busy) => {}
+        Ok(()) | Err(ZefirError::Busy) => {}
         Err(err) => return Err(err),
     }
 
@@ -449,9 +449,9 @@ fn test_stale_statement_keeps_the_snapshot_of_a_running_select(tmp_db: TempDatab
 
 /// With no other statement running, a stale statement is prepared again and
 /// runs with the new setting.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_stale_statement_uses_the_new_setting(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")?;
     conn.execute("CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))")?;
     let mut insert = conn.prepare("INSERT INTO child VALUES (1)")?;
@@ -459,12 +459,12 @@ fn test_stale_statement_uses_the_new_setting(tmp_db: TempDatabase) -> Result<()>
     conn.execute("PRAGMA foreign_keys = ON")?;
     let err = insert.run_ignore_rows().unwrap_err();
     assert!(
-        matches!(err, LimboError::ForeignKeyConstraint(_)),
+        matches!(err, ZefirError::ForeignKeyConstraint(_)),
         "unexpected error: {err:?}"
     );
 
     tmp_db
-        .connect_limbo()
+        .connect_zefirdb()
         .execute("INSERT INTO parent VALUES (1)")?;
     assert_eq!(count_rows(&conn, "parent")?, Value::from_i64(1));
     assert_eq!(count_rows(&conn, "child")?, Value::from_i64(0));
@@ -473,9 +473,9 @@ fn test_stale_statement_uses_the_new_setting(tmp_db: TempDatabase) -> Result<()>
 
 /// A statement prepared before `PRAGMA defer_foreign_keys` changes is prepared
 /// again, also when COMMIT turns the pragma off.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_stale_statement_uses_defer_foreign_keys(tmp_db: TempDatabase) -> Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")?;
     conn.execute("CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))")?;
@@ -494,7 +494,7 @@ fn test_stale_statement_uses_defer_foreign_keys(tmp_db: TempDatabase) -> Result<
     insert.reset()?;
     let err = insert.run_ignore_rows().unwrap_err();
     assert!(
-        matches!(err, LimboError::ForeignKeyConstraint(_)),
+        matches!(err, ZefirError::ForeignKeyConstraint(_)),
         "unexpected error: {err:?}"
     );
     conn.execute("ROLLBACK")?;
@@ -502,7 +502,7 @@ fn test_stale_statement_uses_defer_foreign_keys(tmp_db: TempDatabase) -> Result<
     Ok(())
 }
 
-fn step_to_first_row(stmt: &mut turso_core::Statement) -> Result<Vec<Value>> {
+fn step_to_first_row(stmt: &mut zefirdb_core::Statement) -> Result<Vec<Value>> {
     let row = stmt
         .run_one_step_blocking(|| Ok(()), || Ok(()))?
         .expect("statement should return a row");

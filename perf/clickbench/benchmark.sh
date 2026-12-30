@@ -10,18 +10,18 @@ CLICKBENCH_DIR="$REPO_ROOT/perf/clickbench"
 "$REPO_ROOT/scripts/install-sqlite3.sh"
 SQLITE3_BIN="$REPO_ROOT/.sqlite3/sqlite3"
 
-# Build tursodb in release mode if it's not already built
-if [ ! -f "$RELEASE_BUILD_DIR/tursodb" ]; then
-    echo "Building tursodb..."
-    cargo build --bin tursodb --release
+# Build zefirdb in release mode if it's not already built
+if [ ! -f "$RELEASE_BUILD_DIR/zefirdb" ]; then
+    echo "Building zefirdb..."
+    cargo build --bin zefirdb --release
 fi
 
 # Clean up any existing DB
 rm "$CLICKBENCH_DIR/mydb"* || true
 
-# Create DB using tursodb
+# Create DB using zefirdb
 echo "Creating DB..."
-"$RELEASE_BUILD_DIR/tursodb" --quiet "$CLICKBENCH_DIR/mydb" < "$CLICKBENCH_DIR/create.sql"
+"$RELEASE_BUILD_DIR/zefirdb" --quiet "$CLICKBENCH_DIR/mydb" < "$CLICKBENCH_DIR/create.sql"
 
 # Download a subset of the clickbench dataset if it doesn't exist
 NUM_ROWS=1000000
@@ -39,7 +39,7 @@ else
     echo "Using existing hits.csv file"
 fi
 
-# Import the dataset into the DB using sqlite (not tursodb, because tursodb doesn't have index insert yet)
+# Import the dataset into the DB using sqlite (not zefirdb, because zefirdb doesn't have index insert yet)
 echo "Importing dataset..."
 "$SQLITE3_BIN" "$CLICKBENCH_DIR/mydb" ".import --csv $CLICKBENCH_DIR/hits.csv hits"
 

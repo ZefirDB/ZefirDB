@@ -8,7 +8,7 @@ mod shapes {
 
     pub(crate) struct Label(pub(crate) String);
 
-    #[turso_macros::delegatable(module = crate::shapes)]
+    #[zefirdb_macros::delegatable(module = crate::shapes)]
     pub trait Shape {
         fn name(&self) -> &str;
         fn area(&self) -> u32;
@@ -45,7 +45,7 @@ mod shapes {
     }
 
     /// Not dyn compatible.
-    #[turso_macros::delegatable(module = crate::shapes)]
+    #[zefirdb_macros::delegatable(module = crate::shapes)]
     pub trait Sum {
         fn sum<T: Copy + Into<u64>, const N: usize>(&self, values: &[T; N]) -> u64 {
             values.iter().map(|&value| value.into()).sum()
@@ -110,7 +110,7 @@ mod decorators {
         pub(crate) inner: S,
     }
 
-    #[turso_macros::delegate(to = self.inner)]
+    #[zefirdb_macros::delegate(to = self.inner)]
     impl<S: Shape> Shape for Named<S> {
         fn name(&self) -> &str {
             self.name
@@ -126,13 +126,13 @@ mod decorators {
         }
     }
 
-    #[turso_macros::delegate(to = self.inner)]
+    #[zefirdb_macros::delegate(to = self.inner)]
     impl<S: Sum> Sum for Named<S> {}
 
     /// Forwards to a trait object behind a pointer.
     pub(crate) struct Boxed(pub(crate) Box<dyn Shape>);
 
-    #[turso_macros::delegate(to = *self.0)]
+    #[zefirdb_macros::delegate(to = *self.0)]
     impl Shape for Boxed {
         fn boxed(self: Box<Self>) -> u32 {
             3
@@ -145,7 +145,7 @@ mod decorators {
     /// Forwards to a value behind a lock.
     pub(crate) struct Locked(pub(crate) std::sync::Mutex<Square>);
 
-    #[turso_macros::delegate(to = *self.0.lock().unwrap())]
+    #[zefirdb_macros::delegate(to = *self.0.lock().unwrap())]
     impl Shape for Locked {
         fn name(&self) -> &str {
             "locked"

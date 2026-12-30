@@ -10,7 +10,7 @@ fn do_fuzz(text: String) -> Result<Corpus, Box<dyn Error>> {
         })?
     };
 
-    let actual = turso_core::numeric::str_to_f64(&text)
+    let actual = zefirdb_core::numeric::str_to_f64(&text)
         .map(f64::from)
         .unwrap_or(0.0);
 

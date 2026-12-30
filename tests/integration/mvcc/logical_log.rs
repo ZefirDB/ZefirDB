@@ -8,20 +8,20 @@ use rand_chacha::rand_core::RngCore;
 use rand_chacha::rand_core::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::BTreeSet;
-use turso_core::mvcc::database::MVTableId;
-use turso_core::mvcc::database::Row;
-use turso_core::mvcc::database::RowID;
-use turso_core::mvcc::database::RowKey;
-use turso_core::mvcc::database::SortableIndexKey;
-use turso_core::namespace::NamespaceId;
-use turso_core::schema::Table;
-use turso_core::sync::Arc;
-use turso_core::types::ImmutableRecord;
-use turso_core::types::ImmutableRecordRef;
-use turso_core::types::IndexInfo;
-use turso_core::types::Text;
-use turso_core::Value;
-use turso_core::ValueRef;
+use zefirdb_core::mvcc::database::MVTableId;
+use zefirdb_core::mvcc::database::Row;
+use zefirdb_core::mvcc::database::RowID;
+use zefirdb_core::mvcc::database::RowKey;
+use zefirdb_core::mvcc::database::SortableIndexKey;
+use zefirdb_core::namespace::NamespaceId;
+use zefirdb_core::schema::Table;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::types::ImmutableRecord;
+use zefirdb_core::types::ImmutableRecordRef;
+use zefirdb_core::types::IndexInfo;
+use zefirdb_core::types::Text;
+use zefirdb_core::Value;
+use zefirdb_core::ValueRef;
 
 /// What this test checks: A committed transaction written to the logical log is replayed correctly after restart.
 /// Why this matters: This is the baseline durability/recovery guarantee for MVCC commits.
@@ -374,7 +374,7 @@ fn test_logical_log_read_table_and_index_rows() {
         let sortable_key = SortableIndexKey::new_from_payload_in(
             &key_record,
             index_info.clone(),
-            turso_core::alloc::TursoAllocator,
+            zefirdb_core::alloc::ZefirAllocator,
         )
         .unwrap();
         let index_rowid = RowID::new(index_id, RowKey::Record(Arc::new(sortable_key)));
@@ -410,7 +410,7 @@ fn test_logical_log_read_table_and_index_rows() {
             panic!("First index column should be text");
         };
         assert_eq!(index_data.as_str(), data_value, "Index data should match");
-        let ValueRef::Numeric(turso_core::numeric::Numeric::Integer(index_rowid_val)) = values[1]
+        let ValueRef::Numeric(zefirdb_core::numeric::Numeric::Integer(index_rowid_val)) = values[1]
         else {
             panic!("Second index column should be integer (rowid)");
         };

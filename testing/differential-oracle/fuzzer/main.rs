@@ -1,6 +1,6 @@
-//! Diferential Fuzzer for Turso.
+//! Diferential Fuzzer for ZefirDB.
 //!
-//! This binary runs a differential testing fuzzer that compares Turso
+//! This binary runs a differential testing fuzzer that compares ZefirDB
 //! results against SQLite for generated SQL statements.
 
 use std::io::{IsTerminal, stdin};
@@ -13,7 +13,7 @@ use rand::RngCore;
 use serde::Serialize;
 use sql_gen::{AvoidedGaps, KnownGap};
 
-/// SQLancer-style differential testing fuzzer for Turso.
+/// SQLancer-style differential testing fuzzer for ZefirDB.
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
@@ -76,13 +76,13 @@ struct Args {
     #[arg(long, default_value = "balanced", value_enum)]
     profile: WeightProfile,
 
-    /// Enable IVM mode: create materialized views (Turso-only) and verify
+    /// Enable IVM mode: create materialized views (ZefirDB-only) and verify
     /// after every statement that each view equals a fresh evaluation of its
     /// defining query.
     #[arg(long, conflicts_with = "mvcc")]
     ivm: bool,
 
-    /// Do not run each SELECT again on Turso after stepping part of it and
+    /// Do not run each SELECT again on ZefirDB after stepping part of it and
     /// resetting it.
     #[arg(long)]
     no_reexecution_check: bool,
@@ -194,7 +194,7 @@ impl ConfigRecord {
 fn main() -> Result<()> {
     // Preparing a deeply nested expression recurses once per nesting level,
     // and debug-build parser frames are large enough that a statement within
-    // Turso's expression depth limit can still blow the default 8 MiB stack.
+    // ZefirDB's expression depth limit can still blow the default 8 MiB stack.
     // Run everything on a thread with plenty of stack; statements over the
     // depth limit still get the parser's clean "expression tree is too large"
     // error and are skipped. The memory is only committed as it is used.

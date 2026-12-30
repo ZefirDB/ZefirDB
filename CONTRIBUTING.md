@@ -1,11 +1,11 @@
-# Contributing to Turso
+# Contributing to ZefirDB
 
-We'd love to have you contribute to Turso!
+We'd love to have you contribute to ZefirDB!
 
 This document is a quick helper to get you going.
 
 <!--toc:start-->
-- [Contributing to Turso](#contributing-to-turso)
+- [Contributing to ZefirDB](#contributing-to-zefirdb)
   - [Getting Started](#getting-started)
     - [Linker](#linker)
     - [Running Tests On Linux](#running-tests-on-linux)
@@ -13,7 +13,6 @@ This document is a quick helper to get you going.
   - [Debugging bugs](#debugging-bugs)
     - [Query execution debugging](#query-execution-debugging)
     - [Stress testing with sanitizers](#stress-testing-with-sanitizers)
-  - [Finding things to work on](#finding-things-to-work-on)
   - [Submitting your work](#submitting-your-work)
   - [Compatibility tests](#compatibility-tests)
     - [Prerequisites](#prerequisites)
@@ -30,12 +29,11 @@ This document is a quick helper to get you going.
     - [Release lifecycle](#release-lifecycle)
     - [Building a release](#building-a-release)
   - [Backporting commits](#backporting-commits)
-  - [Cleaning up PyPI Storage](#cleaning-up-pypi-storage)
 <!--toc:end-->
 
 ## Getting Started
 
-Turso is an embedded in-process relational database. Initially conceived solely as a rewrite of SQLite in Rust. It compiles SQL to bytecode for a virtual machine, as SQLite does.
+ZefirDB is an embedded in-process relational database. Initially conceived solely as a rewrite of SQLite in Rust. It compiles SQL to bytecode for a virtual machine, as SQLite does.
 
 If you are new to SQLite, the following articles and books are a good starting point:
 
@@ -51,22 +49,12 @@ If you are new to Rust, the following books are recommended reading:
 Examples of contributing
 
 * [How to contribute a SQL function implementation](docs/contributing/contributing_functions.md)
-* [Rickrolling Turso DB](https://avi.im/blag/2025/rickrolling-turso)
+* [Rickrolling ZefirDB DB](https://avi.im/blag/2025/rickrolling-zefirdb)
 
 
 ## Developing with AI coding agents
 
-At Turso we pride ourselves in our Open Source stance. We started our project as an Open Contribution rewrite of SQLite, where all could have a seat at the table and influence the direction of the project,
-and throughout the years we have done just that. Our intention is to be able to double down on Open Source as the world closes its walls as a result of how agents work. However, it is undeniable that AI has
-changed the way Open Source communities ought to work. The volume is just too high for any group of people to handle.
-
-Therefore, we adopt a constantly evolving set of best-practices.
-
-If you are an external contributor, do recommend you do not send fixes to things that are broken, but open issues instead.
-In our experience, most likely you have just asked your coding agent to fix the issue and sent us the result. If this is all you have done, we could have done that with our coding agent just the same.
-An issue that includes a comprehensive set of tests and other relevant information that may help us fix it is as valuable as code and you will be credited by filing the issue in the commit that eventually fixes it.
-
-Developing new features and architecture work is where humans excel, so this is where PRs are welcome the most.
+ZefirDB is maintained by iikno. Only the maintainer merges into `main`, with one branch and one pull request per milestone (see [project.md](project.md)).
 
 When you do send a PR, we expect you to understand the code you submit. The best AI-assisted contributions come from people who treat the agent as a collaborator, not a substitute: you direct the work, review it critically, and own the result. A PR you can explain and defend is far more valuable than a large one you can't.
 
@@ -79,15 +67,15 @@ To give your PR the best chance of being merged:
 * **Do a self-review.** LLMs tend to make the same mistakes repeatedly: removing existing comments, adding verbose new ones, writing overly elaborate tests instead of using existing test helpers, etc. Always self-review your code before submitting - make sure it's correct and follows the existing code standards in this repo.
 
 
-To build and run `tursodb` CLI:
+To build and run `zefirdb` CLI:
 
 ```shell
-cargo run --package turso_cli --bin tursodb database.db
+cargo run --package zefirdb-cli --bin zefirdb database.db
 ```
 
 Run tests:
 ```console
-cargo build -p turso_sqlite3 --features capi
+cargo build -p zefirdb_sqlite3 --features capi
 cargo test
 ```
 
@@ -95,7 +83,7 @@ cargo test
 
 On x86_64 Linux, `.cargo/config.toml` sets `scripts/link-with-rust-lld.sh` as the linker.
 The script links with the LLD linker that comes with the Rust toolchain, so you do not need
-to install a linker. On a machine with 4 cores, LLD links a debug build of `tursodb` in 1.4
+to install a linker. On a machine with 4 cores, LLD links a debug build of `zefirdb` in 1.4
 seconds. GNU ld needs 10 seconds.
 
 To use the `mold` linker, install it:
@@ -137,7 +125,7 @@ export PYO3_PYTHON=$(which python3)
 ```
 4. Build Cargo
 ```console
-cargo build -p turso_sqlite3 --features capi
+cargo build -p zefirdb_sqlite3 --features capi
 ```
 5. Run tests
 ```console
@@ -176,7 +164,7 @@ cargo bench --profile bench-profile --bench benchmark -- --profile-time=5
 
 ### Query execution debugging
 
-Turso aims towards SQLite compatibility. If you find a query that has different behavior than SQLite, the first step is to check what the generated bytecode looks like.
+ZefirDB aims towards SQLite compatibility. If you find a query that has different behavior than SQLite, the first step is to check what the generated bytecode looks like.
 
 To do that, first run the `EXPLAIN` command in `sqlite3` shell:
 
@@ -195,7 +183,7 @@ addr  opcode         p1    p2    p3    p4             p5  comment
 8     Goto           0     1     0                    0
 ```
 
-and then run the same command in Turso's shell.
+and then run the same command in ZefirDB's shell.
 
 If the bytecode is different, that's the bug -- work towards fixing code generation.
 If the bytecode is the same, but query results are different, then the bug is somewhere in the virtual machine interpreter or storage layer.
@@ -207,21 +195,8 @@ If you suspect a multi-threading issue, you can run the stress test with ThreadS
 ```console
 rustup toolchain install nightly
 rustup override set nightly
-cargo run -Zbuild-std --target x86_64-unknown-linux-gnu -p turso_stress -- --vfs syscall --nr-threads 4 --nr-iterations 1000
+cargo run -Zbuild-std --target x86_64-unknown-linux-gnu -p zefirdb_stress -- --vfs syscall --nr-threads 4 --nr-iterations 1000
 ```
-
-## Finding things to work on
-
-The issue tracker has issues tagged with [good first issue](https://github.com/tursodatabase/turso/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22),
-which are considered to be things to work on to get going. If you're interested in working on one of them, comment on the issue tracker, and we're happy to help you get going.
-
-You don't need to ask "can I work on this?" The answer is always yes. Pick something, work on it, and open a pull request. A few things to keep in mind:
-
-* You don't need permission to start. Anyone can work on any open issue at any time.
-* Commenting that you're working on something doesn't reserve it. Someone else may work on the same issue in parallel, so don't assume an issue is yours just because you claimed it.
-* Claiming an issue does not obligate a maintainer to merge your work, and asking to work on something is not a commitment from us to review or accept it. Work gets merged on its merits.
-
-If you want to coordinate or ask for guidance on an approach, that's welcome. Just don't wait for a permission slip before getting started.
 
 ## Submitting your work
 
@@ -260,7 +235,7 @@ Fixes #1234
 For example:
 
 ```text
-core/mvcc: preserve B-tree cleanup markers in commit logs
+crates/zefirdb-core/mvcc: preserve B-tree cleanup markers in commit logs
 
 Commit-log canonicalization could collapse a cleanup marker into the
 replacement row, leaving stale physical B-tree state after checkpoint.
@@ -282,7 +257,7 @@ For a longer discussion on good commits, see Al Tenhundfeld's [What makes a good
 ## Compatibility tests
 
 The `testing/test.all` is a starting point for adding functional tests using a similar syntax to SQLite.
-The purpose of these tests is to verify behavior matches with SQLite and Turso.
+The purpose of these tests is to verify behavior matches with SQLite and ZefirDB.
 
 ### Prerequisites
 
@@ -317,7 +292,7 @@ pipx install uv
 ```
 
 ### Running the tests
-To run the test suite with Turso, simply run:
+To run the test suite with ZefirDB, simply run:
 
 ```
 make test
@@ -346,7 +321,7 @@ For full documentation on the DSL syntax and CLI usage, see the [sqltest docs](t
 
 ## TPC-H
 
-[TPC-H](https://www.tpc.org/tpch/) is a standard benchmark for testing database performance. To try out Turso's performance against a TPC-H compatible workload,
+[TPC-H](https://www.tpc.org/tpch/) is a standard benchmark for testing database performance. To try out ZefirDB's performance against a TPC-H compatible workload,
 you can generate or download a TPC-H compatible SQLite database e.g. [here](https://github.com/lovasoa/TPCH-sqlite).
 
 ## Deterministic simulation tests
@@ -427,7 +402,7 @@ Both `explore` and `run` accept the `--enable-checksums` and `--enable-encryptio
 
 ## Python Bindings
 
-Turso provides Python bindings built on top of the [PyO3](https://pyo3.rs) project.
+ZefirDB provides Python bindings built on top of the [PyO3](https://pyo3.rs) project.
 To compile the Python bindings locally, you first need to create and activate a Python virtual environment (for example, with Python `3.12`):
 
 ```bash
@@ -459,13 +434,13 @@ make
 The run the stress testing tool with fault injection enabled:
 
 ```
-RUST_BACKTRACE=1 LD_PRELOAD=./testing/unreliable-libc/unreliable-libc.so cargo run -p turso_stress -- --nr-iterations 10000
+RUST_BACKTRACE=1 LD_PRELOAD=./testing/unreliable-libc/unreliable-libc.so cargo run -p zefirdb_stress -- --nr-iterations 10000
 ```
 
 ## Antithesis
 
 Antithesis is a testing platform for finding bugs with reproducibility. In
-Turso, we use Antithesis in addition to our own deterministic simulation
+ZefirDB, we use Antithesis in addition to our own deterministic simulation
 testing (DST) tool for the following:
 
 - Discovering bugs that the DST did not catch (and improve the DST)
@@ -504,63 +479,6 @@ And launch an Antithesis test run with:
 scripts/antithesis/launch.sh
 ```
 
-## Annotating intent with Aristo
-
-Turso uses [Aristo](https://github.com/aretta-ai/aristo) to capture design intent that the code alone doesn't spell out — invariants a refactor could silently break — as `#[aristo::intent("...")]` annotations attached to the code. They're optional; reach for one only when a property is invisible from the signature and not already guarded by a test. For example, on the WAL trait in `core/storage/wal.rs`:
-
-```rust
-#[aristo::intent(
-    "An append-only log that records page-level changes before they are \
-     applied to the database, so a system crash can be recovered by \
-     replaying the log.",
-    verify = "neural",
-    id = "wal_records_changes_before_apply",
-)]
-pub trait Wal: Debug + Send + Sync { ... }
-```
-
-The macros are a workspace dependency, so annotated code builds normally. To author and lint annotations, install the CLI:
-
-```console
-cargo install aristo-cli   # provides the `aristo` command
-aristo lint                # lint annotation prose (also runs in CI on every PR)
-```
-
-Annotations with `verify = "neural"` are machine-checked by an agent. The skills
-that drive this are not committed to this repository — they are generated by the
-CLI and tied to its version — so install them into your local agent on demand:
-
-```console
-aristo install-skills --agent claude-code --user   # installs into ~/.claude/skills/, not the repo
-```
-
-Then, from Claude Code, run `/aristo-verify`. The skill produces a verdict for each
-annotation pending verification and writes the proofs under `.aristo/proofs/`. To
-validate those proofs and apply them to the annotation index, run:
-
-```console
-aristo verify --apply-verdicts
-```
-
-To run deep verification, run this prompt with `claude`:
-
-```
-Run Aristo canon match
-```
-
-Some intents assert invariants over internal state the public API doesn't expose. Rather than widen the API for tests, mark that state with the `aristo::instrument` macros (`#[derive(Inspect)]`, `#[expose_pub]`, `yield_point!`) behind a Cargo feature, so the verification harness can read it while normal builds compile it out entirely. See the `/aristo-instrumenting` skill for when and how.
-
-### Using Aristo, day to day
-
-Write intents *as you write the code* — one at a time, in the same change, while the rationale is fresh; a batched "annotate it later" pass recovers the *what* but not the *why*. `aristo status` shows where a module stands and `aristo nudge` suggests the next action. Inside an AI agent (see [Developing with AI coding agents](#developing-with-ai-coding-agents)) the loop runs through the installed skills rather than the bare CLI:
-
-* `/aristo-status` — read the board (what's annotated, verified, awaiting review).
-* `/aristo-authoring` — write good intents while you're in the code.
-* `/aristo-verify` — verify the annotations your change touched.
-* `/aristo-intent-suggestions` and `/aristo-authored-review` — review what was authored.
-
-Only the durable, trust-gating artifacts are committed: `aristo.toml`, the annotations themselves, `.aristo/proofs/*.proof`, and `.aristo/doc/`. The annotation index (`.aristo/index.toml`) is a regenerable, gitignored cache — every read command rebuilds it from source, so there's nothing to stage.
-
 ## Adding Third Party Dependencies
 
 When you want to add third party dependencies, please follow these steps:
@@ -579,18 +497,18 @@ included in the project.
 
 Development happens on `main`. A release goes through three stages:
 
-1. **Pre-releases** (`0.9.0-pre.1`, `0.9.0-pre.2`, ...) are tagged on `main`
+1. **Pre-releases** (`0.1.0-pre.1`, `0.1.0-pre.2`, ...) are tagged on `main`
    while the next minor version is being developed. They let users try new
    features before the release.
-2. **Releases** (`0.9.0`) are tagged on `main`. A release branch named after
-   the minor version, such as `v0.9`, is created at the release tag.
-3. **Stable releases** (`0.9.1`, `0.9.2`, ...) are tagged on the release
+2. **Releases** (`0.1.0`) are tagged on `main`. A release branch named after
+   the minor version, such as `v0.1`, is created at the release tag.
+3. **Stable releases** (`0.1.1`, `0.1.2`, ...) are tagged on the release
    branch. They contain only bug fixes backported from `main` (see
    [Backporting commits](#backporting-commits)). A stable release is
-   preceded by a pre-release on the release branch, such as `0.9.1-pre.1`.
+   preceded by a pre-release on the release branch, such as `0.1.1-pre.1`.
 
 Only the release branch of the newest minor version receives backports. When
-`0.10.0` is released, `v0.9` stops receiving fixes.
+`0.2.0` is released, `v0.1` stops receiving fixes.
 
 ### Building a release
 
@@ -606,14 +524,14 @@ commit.
 For a pre-release or a release, run the script on `main`:
 
 ```console
-./scripts/update-version.py 0.9.0-pre.1
-git push --atomic origin main v0.9.0-pre.1
+./scripts/update-version.py 0.1.0-pre.1
+git push --atomic origin main v0.1.0-pre.1
 ```
 
 ```console
-./scripts/update-version.py 0.9.0
-git push --atomic origin main v0.9.0
-git branch v0.9 v0.9.0
+./scripts/update-version.py 0.1.0
+git push --atomic origin main v0.1.0
+git branch v0.1 v0.1.0
 git push origin v0.9
 ```
 
@@ -621,8 +539,8 @@ For a stable release, run the script on the release branch:
 
 ```console
 git checkout v0.9
-./scripts/update-version.py 0.9.1
-git push --atomic origin v0.9 v0.9.1
+./scripts/update-version.py 0.1.1
+git push --atomic origin v0.9 v0.1.1
 ```
 
 ## Backporting commits
@@ -650,19 +568,3 @@ git push origin v0.9
 
 If the cherry-pick does not apply cleanly, resolve the conflicts and explain
 what was changed in the commit message.
-
-## Cleaning up PyPI Storage
-
-PyPI has a storage quota for the `pyturso` package. If you run out of storage, you need to delete old release candidate (RC) packages to free up space.
-
-Use the `scripts/pypi-cleanup` script to manage this:
-
-```console
-# Dry run — lists RC packages older than 90 days (safe, no changes made)
-./scripts/pypi-cleanup
-
-# Actually delete the packages
-./scripts/pypi-cleanup --execute
-```
-
-Always run the dry run first to review what will be deleted before executing.

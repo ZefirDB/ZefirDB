@@ -48,9 +48,9 @@ impl Profile for InsertHeavy {
                 items.push(WorkItem {
                     sql: "INSERT INTO bench (id, data, value) VALUES (?, ?, ?)".to_string(),
                     params: vec![
-                        turso::Value::Integer(self.row_id as i64),
-                        turso::Value::Text(format!("data_{}", self.row_id)),
-                        turso::Value::Real((self.row_id as f64) * 1.1),
+                        zefirdb::Value::Integer(self.row_id as i64),
+                        zefirdb::Value::Text(format!("data_{}", self.row_id)),
+                        zefirdb::Value::Real((self.row_id as f64) * 1.1),
                     ],
                 });
                 self.row_id += 1;

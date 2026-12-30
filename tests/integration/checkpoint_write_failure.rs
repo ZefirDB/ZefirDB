@@ -15,11 +15,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use turso_core::{
+use zefirdb_core::{
     io::FileSyncType, Buffer, Clock, Completion, CompletionError, ConnectOpts, Connection,
     Database, DatabaseOpts, File, OpenFlags, SessionRole, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 const PAGE_SIZE: u64 = 4096;
 
@@ -32,7 +32,7 @@ struct CapacityIo {
     short_write: bool,
 }
 
-#[turso_macros::delegate(to = *self.inner)]
+#[zefirdb_macros::delegate(to = *self.inner)]
 impl Clock for CapacityIo {}
 
 impl IO for CapacityIo {
@@ -41,7 +41,7 @@ impl IO for CapacityIo {
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn File>> {
+    ) -> zefirdb_core::Result<Arc<dyn File>> {
         let inner = self.inner.open_file(path, flags, direct)?;
         let limit = (path == self.db_path).then(|| self.limit.clone());
         Ok(Arc::new(CapacityFile {
@@ -50,19 +50,19 @@ impl IO for CapacityIo {
             short_write: self.short_write,
         }))
     }
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.inner.step()
     }
-    fn cancel(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.cancel(completions)
     }
-    fn drain_completions(&self, completions: &[Completion]) -> turso_core::Result<()> {
+    fn drain_completions(&self, completions: &[Completion]) -> zefirdb_core::Result<()> {
         self.inner.drain_completions(completions)
     }
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
         self.inner.file_id(path)
     }
     fn fill_bytes(&self, dest: &mut [u8]) {
@@ -82,13 +82,13 @@ struct CapacityFile {
 
 // `pwritev` is not implemented so that the default `File::pwritev` runs.
 impl File for CapacityFile {
-    fn lock_file(&self, exclusive: bool) -> turso_core::Result<()> {
+    fn lock_file(&self, exclusive: bool) -> zefirdb_core::Result<()> {
         self.inner.lock_file(exclusive)
     }
-    fn unlock_file(&self) -> turso_core::Result<()> {
+    fn unlock_file(&self) -> zefirdb_core::Result<()> {
         self.inner.unlock_file()
     }
-    fn pread(&self, pos: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn pread(&self, pos: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         self.inner.pread(pos, c)
     }
     fn pwrite(
@@ -96,7 +96,7 @@ impl File for CapacityFile {
         pos: u64,
         buffer: Arc<Buffer>,
         c: Completion,
-    ) -> turso_core::Result<Completion> {
+    ) -> zefirdb_core::Result<Completion> {
         let over_limit = self
             .limit
             .as_ref()
@@ -114,13 +114,13 @@ impl File for CapacityFile {
         }
         self.inner.pwrite(pos, buffer, c)
     }
-    fn sync(&self, c: Completion, sync_type: FileSyncType) -> turso_core::Result<Completion> {
+    fn sync(&self, c: Completion, sync_type: FileSyncType) -> zefirdb_core::Result<Completion> {
         self.inner.sync(c, sync_type)
     }
-    fn truncate(&self, len: u64, c: Completion) -> turso_core::Result<Completion> {
+    fn truncate(&self, len: u64, c: Completion) -> zefirdb_core::Result<Completion> {
         self.inner.truncate(len, c)
     }
-    fn size(&self) -> turso_core::Result<u64> {
+    fn size(&self) -> zefirdb_core::Result<u64> {
         self.inner.size()
     }
 }
@@ -162,7 +162,7 @@ fn run_scenario(short_write: bool, workload: Workload) -> anyhow::Result<()> {
     let db_path = format!("checkpoint-write-failure-{short_write}-{workload:?}.db");
     let limit = Arc::new(AtomicU64::new(u64::MAX));
     let io = Arc::new(CapacityIo {
-        inner: Arc::new(turso_core::MemoryIO::new()),
+        inner: Arc::new(zefirdb_core::MemoryIO::new()),
         db_path: db_path.clone(),
         limit: limit.clone(),
         short_write,

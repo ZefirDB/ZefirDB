@@ -1,12 +1,12 @@
 {
-  "name": "@tursodatabase/database-wasm-common",
-  "version": "0.9.0-pre.10",
+  "name": "@zefirdb/wasm-common",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tursodatabase/turso"
+    "url": "https://github.com/ZefirDB/ZefirDB"
   },
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0 AND MIT",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {

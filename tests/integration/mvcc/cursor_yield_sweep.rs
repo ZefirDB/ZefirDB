@@ -25,10 +25,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use turso_core::mvcc::cursor::CursorYieldPoint;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::{Connection, LimboError, StepResult};
+use zefirdb_core::mvcc::cursor::CursorYieldPoint;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::{Connection, StepResult, ZefirError};
 
 /// The variants of `CursorYieldPoint`, used only to give names to ordinals. The sweep walks
 /// all ordinals up to `POINT_COUNT`, so it also covers a point that this list does not name.
@@ -818,7 +818,7 @@ fn run_cell(cell: &Cell, serial_cache: &SerialCache) -> CellResult {
     let injector = SweepInjector::new(Some((cell.ordinal, cell.occurrence)));
     conn.set_yield_injector(Some(injector.clone()));
     let mut change_error = None;
-    // Turso does not let a write statement start while another write statement of the
+    // ZefirDB does not let a write statement start while another write statement of the
     // connection is in progress. Then the write at the yield does not happen.
     let mut own_rejected = false;
     let mut on_yield = || -> Result<(), String> {
@@ -831,7 +831,7 @@ fn run_cell(cell: &Cell, serial_cache: &SerialCache) -> CellResult {
                 let sql = own_sql.as_deref().unwrap();
                 match conn.execute(sql) {
                     Ok(_) => {}
-                    Err(LimboError::StatementsInProgress(_)) if op.kind == OpKind::Write => {
+                    Err(ZefirError::StatementsInProgress(_)) if op.kind == OpKind::Write => {
                         own_rejected = true;
                     }
                     Err(e) => return Err(format!("the write `{sql}` at the yield failed: {e}")),
@@ -870,7 +870,7 @@ fn run_cell(cell: &Cell, serial_cache: &SerialCache) -> CellResult {
     conn.set_yield_injector(None);
     if let Some(e) = &change_error {
         // A checkpoint can fail with Busy while the transaction under test is open.
-        if !matches!(e, LimboError::Busy | LimboError::BusySnapshot) {
+        if !matches!(e, ZefirError::Busy | ZefirError::BusySnapshot) {
             return CellResult::Fail(format!("the change failed: {e}"));
         }
     }

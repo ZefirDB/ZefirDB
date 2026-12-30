@@ -25,8 +25,8 @@ use sealed::Sealed;
 /// `Vec` must share one type:
 ///
 /// ```rust
-/// # fn build() -> turso::Result<Vec<turso::BatchStatement>> {
-/// use turso::BatchStatement;
+/// # fn build() -> zefirdb::Result<Vec<zefirdb::BatchStatement>> {
+/// use zefirdb::BatchStatement;
 /// Ok(vec![
 ///     BatchStatement::new("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)", ())?,
 ///     BatchStatement::new("INSERT INTO t (v) VALUES (?1)", ("x",))?,

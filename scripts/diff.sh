@@ -1,5 +1,5 @@
 #!/bin/bash
-# diff.sh - Quick comparison of sqlite3 vs tursodb output
+# diff.sh - Quick comparison of sqlite3 vs zefirdb output
 #
 # Usage:
 #   scripts/diff.sh "SQL statements" [label]
@@ -14,11 +14,11 @@
 #
 # Quirks:
 #   - Always exits 0, even on FAIL. Check stdout for PASS/FAIL.
-#   - Error messages differ in format between sqlite3 and tursodb, so error
+#   - Error messages differ in format between sqlite3 and zefirdb, so error
 #     cases will almost always show FAIL. Use this for comparing *results*, not errors.
 #   - sqlite3 gets .mode list via heredoc, which makes error messages say "line 2".
 #   - Dot commands (.tables, .schema, etc.) are not comparable - sqlite3 handles
-#     them but tursodb produces different output for these.
+#     them but zefirdb produces different output for these.
 #   - Requires sqlite3 on PATH and cargo in the workspace root.
 
 SQL="$1"
@@ -26,14 +26,14 @@ LABEL="${2:-test}"
 
 S=$(sqlite3 :memory: <<< ".mode list
 $SQL" 2>&1)
-T=$(cargo run -q --bin tursodb -- :memory: "$SQL" --output-mode list 2>&1)
+T=$(cargo run -q --bin zefirdb -- :memory: "$SQL" --output-mode list 2>&1)
 
 if [ "$S" = "$T" ]; then
     echo "PASS: $LABEL"
 else
     echo "FAIL: $LABEL"
     echo "  sqlite3: $(echo "$S" | head -20)"
-    echo "  tursodb: $(echo "$T" | head -20)"
+    echo "  zefirdb: $(echo "$T" | head -20)"
     if [ $(echo "$S" | wc -l) -gt 20 ] || [ $(echo "$T" | wc -l) -gt 20 ]; then
         echo "  (truncated)"
     fi

@@ -10,7 +10,7 @@ directory:
 | Target | Backend |
 |--------|---------|
 | `make -C sqlite/conformance run-rust` | `rust` |
-| `make -C sqlite/conformance run-cli` | `cli` with `tursodb` |
+| `make -C sqlite/conformance run-cli` | `cli` with `zefirdb` |
 | `make -C sqlite/conformance run-js` | `js` |
 | `make -C sqlite/conformance test-sqlite` | `cli` with `sqlite3` (SQLite itself) |
 

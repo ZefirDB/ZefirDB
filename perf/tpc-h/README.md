@@ -1,6 +1,6 @@
 # TPC-H Benchmarks
 
-Performance comparison of Turso vs SQLite using the [TPC-H](http://www.tpc.org/tpch/) benchmark queries against a 1.2 GB database.
+Performance comparison of ZefirDB vs SQLite using the [TPC-H](http://www.tpc.org/tpch/) benchmark queries against a 1.2 GB database.
 
 ## Quickstart
 
@@ -8,10 +8,10 @@ Performance comparison of Turso vs SQLite using the [TPC-H](http://www.tpc.org/t
 ./scripts/run.sh
 ```
 
-That builds `tursodb` in release mode, installs a local `sqlite3`,
+That builds `zefirdb` in release mode, installs a local `sqlite3`,
 downloads the 1.2 GB TPC-H database if it is not there yet, times every
 query on both engines with the page cache dropped before each one, five
-passes over all the queries, and draws the figure. `tursodb` runs with
+passes over all the queries, and draws the figure. `zefirdb` runs with
 the io_uring backend, since the CLI defaults to plain syscalls. It takes
 about half an hour and asks for sudo once. You need Rust, `uv` for the plot, and `wget`
 or `curl` for the download. `REPEATS=1 ./scripts/run.sh` makes one pass
@@ -26,7 +26,7 @@ Everything goes into `plot/`:
 - `results-r<pass>.csv`, the same block converted by `plot/results2csv.sh`
   for the plot script.
 - `tpch.png`, `tpch.pdf` and `tpch.tikz`, a grouped bar chart of
-  per-query runtime for Limbo and SQLite on a log scale, in the same style
+  per-query runtime for ZefirDB and SQLite on a log scale, in the same style
   as the `perf/latency` and `perf/throughput` plots. Each bar is the
   median over the passes and its whiskers reach the fastest and the
   slowest one. The `.tikz` is a pgfplots picture to `\input` into a LaTeX
@@ -59,13 +59,13 @@ uv run plot-tpch.py results-r1.csv results-r2.csv
 ```
 
 Pass `analyze` after the file name to convert the `ANALYZE` block, and
-`--name limbo=Turso` to the plot script to change an engine's legend name.
+`--name zefirdb=ZefirDB` to the plot script to change an engine's legend name.
 
 ## Comparing two builds
 
-`compare.sh` times every query on two `tursodb` binaries and prints the
+`compare.sh` times every query on two `zefirdb` binaries and prints the
 difference, for checking a change against main:
 
 ```bash
-./perf/tpc-h/compare.sh /path/to/main/tursodb
+./perf/tpc-h/compare.sh /path/to/main/zefirdb
 ```

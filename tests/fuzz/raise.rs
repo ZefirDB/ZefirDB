@@ -9,7 +9,7 @@ mod raise_tests {
 
     use crate::helpers;
     use core_tester::common::{
-        limbo_exec_rows, limbo_exec_rows_fallible, sqlite_exec_rows, TempDatabase,
+        sqlite_exec_rows, zefirdb_exec_rows, zefirdb_exec_rows_fallible, TempDatabase,
     };
 
     /// The four RAISE() conflict types.
@@ -139,16 +139,16 @@ mod raise_tests {
     /// Main differential fuzz test for RAISE() in triggers.
     ///
     /// Strategy:
-    /// 1. Create tables and seed data on both Turso and SQLite.
+    /// 1. Create tables and seed data on both ZefirDB and SQLite.
     /// 2. Randomly create triggers with various RAISE types, timings, events, and WHEN clauses.
     /// 3. Execute random DML statements that may fire those triggers.
     /// 4. After each DML, compare table state between engines.
     /// 5. Periodically drop and recreate triggers to vary coverage.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn raise_differential_fuzz(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("raise_differential_fuzz");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         // Schema: main table + log table for trigger side-effects
@@ -156,13 +156,13 @@ mod raise_tests {
             "CREATE TABLE t (x INTEGER, y INTEGER)",
             "CREATE TABLE log (msg TEXT)",
         ] {
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, schema, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, schema, "");
         }
 
         // Seed initial data
         for x in 1..=5 {
             let stmt = format!("INSERT INTO t VALUES ({x}, {})", x * 10);
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &stmt, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, "");
         }
         let verify_queries = [
             ("t", "SELECT x, y FROM t ORDER BY x, y"),
@@ -217,30 +217,30 @@ mod raise_tests {
             history.push(stmt.clone());
 
             let sqlite_res = sqlite_conn.execute(&stmt, params![]);
-            let limbo_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                limbo_exec_rows_fallible(&db, &limbo_conn, &stmt)
+            let zefirdb_res = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &stmt)
             }))
             .unwrap();
             helpers::assert_outcome_parity(
                 &sqlite_res,
-                &limbo_res,
+                &zefirdb_res,
                 &stmt,
                 &format!("SEED=({seed})"),
             );
             // After each step, verify both engines have identical table state
             for (label, verify_query) in verify_queries {
-                helpers::assert_differential(&limbo_conn, &sqlite_conn, verify_query, label);
+                helpers::assert_differential(&zefirdb_conn, &sqlite_conn, verify_query, label);
             }
         }
     }
 
     /// Targeted test: RAISE(FAIL) preserves prior rows in multi-row operations.
     /// Runs on both engines and compares state.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn raise_fail_prior_rows_parity(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("raise_fail_prior_rows_parity");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const ROUNDS: usize = 100;
@@ -255,14 +255,14 @@ mod raise_tests {
                 "CREATE TABLE t (x INTEGER, y INTEGER)",
                 "CREATE TABLE log (msg TEXT)",
             ] {
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, stmt, "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, stmt, "");
             }
 
             // Seed some rows
             let seed_count = rng.random_range(3..=8);
             for i in 1..=seed_count {
                 let stmt = format!("INSERT INTO t VALUES ({i}, {})", i * 10);
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, &stmt, "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, "");
             }
             // Pick a random row to trigger FAIL on
             let fail_target = rng.random_range(1..=seed_count);
@@ -278,12 +278,12 @@ mod raise_tests {
                 Some(fail_target),
                 with_side_effects,
             );
-            helpers::execute_on_both(&limbo_conn, &sqlite_conn, &trigger_sql, "");
+            helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &trigger_sql, "");
             // Wrap in explicit transaction so FAIL doesn't autocommit partial changes
             // (both engines should behave identically either way)
             let use_txn = rng.random_bool(0.5);
             if use_txn {
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, "BEGIN", "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, "BEGIN", "");
             }
 
             // Generate a DML that touches multiple rows to exercise FAIL
@@ -301,10 +301,10 @@ mod raise_tests {
             };
 
             let sqlite_res = sqlite_conn.execute(&dml, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, &dml);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &dml);
             helpers::assert_outcome_parity(
                 &sqlite_res,
-                &limbo_res,
+                &zefirdb_res,
                 &dml,
                 &format!("RAISE(FAIL) parity in round {round} (SEED=({seed}))"),
             );
@@ -313,21 +313,21 @@ mod raise_tests {
                 ("t", "SELECT x, y FROM t ORDER BY x, y"),
                 ("log", "SELECT msg FROM log ORDER BY msg"),
             ] {
-                helpers::assert_differential(&limbo_conn, &sqlite_conn, query, label);
+                helpers::assert_differential(&zefirdb_conn, &sqlite_conn, query, label);
             }
             if use_txn {
                 // Rollback to clean up for next round
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, "ROLLBACK", "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, "ROLLBACK", "");
             }
         }
     }
 
     /// Targeted test: trigger body side-effects are rolled back on any RAISE.
-    #[turso_macros::test(mvcc)]
+    #[zefirdb_macros::test(mvcc)]
     fn raise_trigger_body_rollback_parity(db: TempDatabase) {
         let (mut rng, seed) = helpers::init_fuzz_test("raise_trigger_body_rollback_parity");
 
-        let limbo_conn = db.connect_limbo();
+        let zefirdb_conn = db.connect_zefirdb();
         let sqlite_conn = rusqlite::Connection::open_in_memory().unwrap();
 
         const ROUNDS: usize = 100;
@@ -342,13 +342,13 @@ mod raise_tests {
                 "CREATE TABLE t (x INTEGER PRIMARY KEY, y INTEGER)",
                 "CREATE TABLE log (msg TEXT)",
             ] {
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, stmt, "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, stmt, "");
             }
 
             // Seed
             for i in 1..=3 {
                 let stmt = format!("INSERT INTO t VALUES ({i}, {})", i * 10);
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, &stmt, "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, &stmt, "");
             }
             let raise_type = random_raise_type(&mut rng);
             let timing = random_timing(&mut rng);
@@ -362,13 +362,13 @@ mod raise_tests {
                 None, // always fires
                 true, // with side effects
             );
-            limbo_conn.execute(&trigger_sql).unwrap();
+            zefirdb_conn.execute(&trigger_sql).unwrap();
             sqlite_conn.execute(&trigger_sql, params![]).unwrap();
 
             // Use explicit transaction for ROLLBACK type to avoid full rollback
             let use_txn = matches!(raise_type, RaiseType::Rollback) || rng.random_bool(0.5);
             if use_txn {
-                helpers::execute_on_both(&limbo_conn, &sqlite_conn, "BEGIN", "");
+                helpers::execute_on_both(&zefirdb_conn, &sqlite_conn, "BEGIN", "");
             }
 
             let dml = format!(
@@ -378,10 +378,10 @@ mod raise_tests {
             );
 
             let sqlite_res = sqlite_conn.execute(&dml, params![]);
-            let limbo_res = limbo_exec_rows_fallible(&db, &limbo_conn, &dml);
+            let zefirdb_res = zefirdb_exec_rows_fallible(&db, &zefirdb_conn, &dml);
             helpers::assert_outcome_parity(
                 &sqlite_res,
-                &limbo_res,
+                &zefirdb_res,
                 &dml,
                 &format!(
                     "RAISE({}) trigger body rollback parity in round {round} (SEED=({seed}))",
@@ -391,9 +391,9 @@ mod raise_tests {
 
             // Verify log table: trigger body side-effects should be rolled back
             let sqlite_log = sqlite_exec_rows(&sqlite_conn, "SELECT count(*) FROM log");
-            let limbo_log = limbo_exec_rows(&limbo_conn, "SELECT count(*) FROM log");
+            let zefirdb_log = zefirdb_exec_rows(&zefirdb_conn, "SELECT count(*) FROM log");
             assert_eq!(
-                limbo_log,
+                zefirdb_log,
                 sqlite_log,
                 "RAISE({}) trigger body rollback mismatch in round {round}\nseed: {seed}\ndml: {dml}\ntrigger: {trigger_sql}",
                 raise_type.sql()
@@ -401,16 +401,16 @@ mod raise_tests {
 
             // Verify main table state
             let sqlite_t = sqlite_exec_rows(&sqlite_conn, "SELECT x, y FROM t ORDER BY x, y");
-            let limbo_t = limbo_exec_rows(&limbo_conn, "SELECT x, y FROM t ORDER BY x, y");
+            let zefirdb_t = zefirdb_exec_rows(&zefirdb_conn, "SELECT x, y FROM t ORDER BY x, y");
             assert_eq!(
-                limbo_t,
+                zefirdb_t,
                 sqlite_t,
                 "RAISE({}) main table mismatch in round {round}\nseed: {seed}\ndml: {dml}\ntrigger: {trigger_sql}",
                 raise_type.sql()
             );
             if use_txn {
                 let _ = sqlite_conn.execute("ROLLBACK", params![]);
-                let _ = limbo_conn.execute("ROLLBACK");
+                let _ = zefirdb_conn.execute("ROLLBACK");
             }
         }
     }

@@ -18,13 +18,13 @@ CREATE [UNIQUE] INDEX [IF NOT EXISTS] [schema-name.]index-name
 
 ## Description
 
-`CREATE INDEX` builds an index on one or more columns or expressions of a table. Turso uses B-tree indexes in the same format as SQLite. The query planner automatically uses indexes when they can speed up a query -- you do not need to reference an index explicitly in your SQL statements.
+`CREATE INDEX` builds an index on one or more columns or expressions of a table. ZefirDB uses B-tree indexes in the same format as SQLite. The query planner automatically uses indexes when they can speed up a query -- you do not need to reference an index explicitly in your SQL statements.
 
 ### Parameters
 
 | Parameter | Description |
 |-----------|-------------|
-| `UNIQUE` | Enforces a uniqueness constraint. Turso rejects any INSERT or UPDATE that would create duplicate values in the indexed columns. |
+| `UNIQUE` | Enforces a uniqueness constraint. ZefirDB rejects any INSERT or UPDATE that would create duplicate values in the indexed columns. |
 | `IF NOT EXISTS` | Prevents an error if an index with the same name already exists. The statement is a no-op when the index is present. |
 | `schema-name` | The name of the attached database containing the table. Defaults to the main database if omitted. |
 | `index-name` | A unique name for the index within the database. |
@@ -52,7 +52,7 @@ A composite index is useful when queries filter or sort by multiple columns. The
 ## NULL Ordering {#nulls-first-last}
 
 <Info>
-**Turso Extension**: SQLite rejects `NULLS FIRST` and `NULLS LAST` in index definitions. Turso supports them fully.
+**ZefirDB Extension**: SQLite rejects `NULLS FIRST` and `NULLS LAST` in index definitions. ZefirDB supports them fully.
 </Info>
 
 Each indexed column may declare where its NULL values are stored relative to non-NULL values. By default an `ASC` column stores NULLs before all values and a `DESC` column stores them after, matching the defaults of `ORDER BY`. `NULLS FIRST` and `NULLS LAST` override that placement without changing how non-NULL values are ordered.
@@ -75,7 +75,7 @@ The declared placement also lets range scans and `min()`/`max()` lookups skip ov
 NULL placement does not affect uniqueness: NULL values are still considered distinct from each other in a `UNIQUE` index.
 
 <Warning>
-A database whose schema uses `NULLS FIRST` or `NULLS LAST` in an index, `PRIMARY KEY`, or `UNIQUE` definition cannot be opened by stock SQLite, because SQLite fails to parse the stored schema. Use this feature only for databases that stay on Turso.
+A database whose schema uses `NULLS FIRST` or `NULLS LAST` in an index, `PRIMARY KEY`, or `UNIQUE` definition cannot be opened by stock SQLite, because SQLite fails to parse the stored schema. Use this feature only for databases that stay on ZefirDB.
 </Warning>
 
 ## UNIQUE Indexes
@@ -142,10 +142,10 @@ Each expression in the index must be a deterministic expression that references 
 ## Custom Index Methods {#using-method}
 
 <Info>
-**Turso Extension**: Custom index methods extend indexing beyond B-trees. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
+**ZefirDB Extension**: Custom index methods extend indexing beyond B-trees. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
 </Info>
 
-Turso supports a `USING` clause to specify an alternative index method.
+ZefirDB supports a `USING` clause to specify an alternative index method.
 
 ```sql
 CREATE INDEX index-name ON table-name USING method-name (columns...);

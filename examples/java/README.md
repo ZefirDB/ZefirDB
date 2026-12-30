@@ -5,8 +5,8 @@
 1. Java 8 or higher
 2. Build the native library:
    ```bash
-   cd /path/to/limbo
-   cargo build --release -p turso-java
+   cd /path/to/zefirdb
+   cargo build --release -p zefirdb-java
    ```
 
 ## Encryption

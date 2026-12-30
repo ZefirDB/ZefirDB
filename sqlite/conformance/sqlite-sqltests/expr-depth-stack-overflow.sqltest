@@ -1,9 +1,9 @@
 @database :memory:
 
-# Turso-only: these tests exercise Turso's MAX_EXPR_DEPTH limit. SQLite's own
+# ZefirDB-only: these tests exercise ZefirDB's MAX_EXPR_DEPTH limit. SQLite's own
 # recursion limit is much higher (1000), so it accepts these expressions and
 # produces different results.
-@skip-file-if sqlite "Turso enforces MAX_EXPR_DEPTH; SQLite's own limit is 1000, so sqlite3 behaves differently"
+@skip-file-if sqlite "ZefirDB enforces MAX_EXPR_DEPTH; SQLite's own limit is 1000, so sqlite3 behaves differently"
 
 # CLI backend only: the rust backend executes queries on tokio worker threads
 # whose small stacks cannot hold an at-limit expression in a debug build. The

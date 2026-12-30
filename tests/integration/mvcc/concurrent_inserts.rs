@@ -1,14 +1,14 @@
 use super::test_db::MvccTestDbNoConn;
 use super::transactions::commit_tx;
 use super::transactions::generate_simple_string_row;
-use turso_core::mvcc::database::RowID;
-use turso_core::mvcc::database::RowKey;
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::atomic::AtomicI64;
-use turso_core::sync::atomic::Ordering;
-use turso_core::sync::Arc;
-use turso_core::ConnectOpts;
-use turso_core::LimboError;
+use zefirdb_core::mvcc::database::RowID;
+use zefirdb_core::mvcc::database::RowKey;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::atomic::AtomicI64;
+use zefirdb_core::sync::atomic::Ordering;
+use zefirdb_core::sync::Arc;
+use zefirdb_core::ConnectOpts;
+use zefirdb_core::ZefirError;
 
 static IDS: AtomicI64 = AtomicI64::new(1);
 
@@ -36,7 +36,7 @@ fn test_non_overlapping_concurrent_inserts() {
                 let tx = loop {
                     match mvcc_store.begin_tx(conn.get_pager()) {
                         Ok(tx) => break tx,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             std::thread::yield_now();
                         }
                         Err(e) => panic!("unexpected begin_tx error: {e:?}"),
@@ -53,12 +53,12 @@ fn test_non_overlapping_concurrent_inserts() {
                 loop {
                     match commit_tx(db.get_mvcc_store(), &conn, tx) {
                         Ok(()) => break,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             mvcc_store.rollback_tx(
                                 tx,
                                 conn.get_pager(),
                                 &conn,
-                                turso_core::MAIN_DB_ID,
+                                zefirdb_core::MAIN_DB_ID,
                             );
                             std::thread::yield_now();
                             continue;
@@ -69,7 +69,7 @@ fn test_non_overlapping_concurrent_inserts() {
                 let tx = loop {
                     match mvcc_store.begin_tx(conn.get_pager()) {
                         Ok(tx) => break tx,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             std::thread::yield_now();
                         }
                         Err(e) => panic!("unexpected begin_tx error: {e:?}"),
@@ -79,12 +79,12 @@ fn test_non_overlapping_concurrent_inserts() {
                 loop {
                     match commit_tx(db.get_mvcc_store(), &conn, tx) {
                         Ok(()) => break,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             mvcc_store.rollback_tx(
                                 tx,
                                 conn.get_pager(),
                                 &conn,
-                                turso_core::MAIN_DB_ID,
+                                zefirdb_core::MAIN_DB_ID,
                             );
                             std::thread::yield_now();
                             continue;
@@ -107,7 +107,7 @@ fn test_non_overlapping_concurrent_inserts() {
                 let tx = loop {
                     match mvcc_store.begin_tx(conn.get_pager()) {
                         Ok(tx) => break tx,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             std::thread::yield_now();
                         }
                         Err(e) => panic!("unexpected begin_tx error: {e:?}"),
@@ -124,12 +124,12 @@ fn test_non_overlapping_concurrent_inserts() {
                 loop {
                     match commit_tx(db.get_mvcc_store(), &conn, tx) {
                         Ok(()) => break,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             mvcc_store.rollback_tx(
                                 tx,
                                 conn.get_pager(),
                                 &conn,
-                                turso_core::MAIN_DB_ID,
+                                zefirdb_core::MAIN_DB_ID,
                             );
                             std::thread::yield_now();
                             continue;
@@ -140,7 +140,7 @@ fn test_non_overlapping_concurrent_inserts() {
                 let tx = loop {
                     match mvcc_store.begin_tx(conn.get_pager()) {
                         Ok(tx) => break tx,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             std::thread::yield_now();
                         }
                         Err(e) => panic!("unexpected begin_tx error: {e:?}"),
@@ -150,12 +150,12 @@ fn test_non_overlapping_concurrent_inserts() {
                 loop {
                     match commit_tx(db.get_mvcc_store(), &conn, tx) {
                         Ok(()) => break,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             mvcc_store.rollback_tx(
                                 tx,
                                 conn.get_pager(),
                                 &conn,
-                                turso_core::MAIN_DB_ID,
+                                zefirdb_core::MAIN_DB_ID,
                             );
                             std::thread::yield_now();
                             continue;
@@ -204,7 +204,7 @@ fn test_overlapping_concurrent_inserts_read_your_writes() {
                 let tx = loop {
                     match mvcc_store.begin_tx(conn.get_pager()) {
                         Ok(tx) => break tx,
-                        Err(LimboError::Busy) => {
+                        Err(ZefirError::Busy) => {
                             busy_retries += 1;
                             std::thread::yield_now();
                         }
@@ -224,15 +224,20 @@ fn test_overlapping_concurrent_inserts_read_your_writes() {
                 if let Err(e) = mvcc_store.upsert(tx, row.clone()) {
                     tracing::trace!("upsert failed: {e}");
                     failed_upserts += 1;
-                    mvcc_store.rollback_tx(tx, conn.get_pager(), &conn, turso_core::MAIN_DB_ID);
+                    mvcc_store.rollback_tx(tx, conn.get_pager(), &conn, zefirdb_core::MAIN_DB_ID);
                     continue;
                 }
                 let committed_row = mvcc_store.read(tx, &id).unwrap();
                 match commit_tx(db.get_mvcc_store(), &conn, tx) {
                     Ok(()) => {}
-                    Err(LimboError::Busy | LimboError::WriteWriteConflict) => {
+                    Err(ZefirError::Busy | ZefirError::WriteWriteConflict) => {
                         failed_commits += 1;
-                        mvcc_store.rollback_tx(tx, conn.get_pager(), &conn, turso_core::MAIN_DB_ID);
+                        mvcc_store.rollback_tx(
+                            tx,
+                            conn.get_pager(),
+                            &conn,
+                            zefirdb_core::MAIN_DB_ID,
+                        );
                         continue;
                     }
                     Err(e) => panic!("unexpected commit error: {e:?}"),

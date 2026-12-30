@@ -1,7 +1,7 @@
 @database :memory:
 
 # Regression tests for #7373: when a JOIN ON predicate is satisfied by an
-# index seek, Turso was applying the *indexed column's* affinity to the
+# index seek, ZefirDB was applying the *indexed column's* affinity to the
 # seek key. For a TEXT-affinity index probed by an INTEGER-affinity column,
 # that converted the integer to TEXT ("0") instead of leaving the integer
 # alone — and the BTREE comparator then ranked '' below '0' lexicographically
@@ -82,7 +82,7 @@ expect {
 # ephemeral index on the TEXT side coerced the integer probe to TEXT and the
 # resulting `>=` against the empty/text values diverged from a row-by-row
 # evaluation. Rejecting the TEXT index for a numeric comparison (and applying
-# the comparison affinity at seek time) brings Turso back in line with SQLite.
+# the comparison affinity at seek time) brings ZefirDB back in line with SQLite.
 setup issue-7374-schema {
     CREATE TABLE l(id INTEGER PRIMARY KEY, txt TEXT);
     CREATE TABLE r(id INTEGER PRIMARY KEY, flag BOOLEAN);

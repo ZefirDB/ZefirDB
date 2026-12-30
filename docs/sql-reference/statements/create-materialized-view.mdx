@@ -7,7 +7,7 @@ sidebarTitle: CREATE MATERIALIZED VIEW
 # CREATE MATERIALIZED VIEW
 
 <Info>
-**Turso Extension**: Materialized views are a Turso-specific feature not available in SQLite. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
+**ZefirDB Extension**: Materialized views are a ZefirDB-specific feature not available in SQLite. This feature is experimental and must be [enabled before use](/docs/sql-reference/experimental-features).
 </Info>
 
 A materialized view stores precomputed query results on disk and automatically keeps them up to date using Incremental View Maintenance (IVM). Unlike standard views, reading from a materialized view does not re-execute the underlying SELECT.
@@ -28,10 +28,10 @@ CREATE MATERIALIZED VIEW [IF NOT EXISTS] view-name AS select-statement;
 
 ## How Incremental View Maintenance Works
 
-When you modify data in a table that underlies a materialized view, Turso incrementally updates the materialized view within the same transaction. There is no manual `REFRESH` step. The materialized view is always consistent with the base tables.
+When you modify data in a table that underlies a materialized view, ZefirDB incrementally updates the materialized view within the same transaction. There is no manual `REFRESH` step. The materialized view is always consistent with the base tables.
 
 - Changes to the materialized view are committed or rolled back together with the changes to the base tables.
-- Aggregations like `COUNT`, `SUM`, and `AVG` are maintained efficiently — Turso does not recompute the entire result set on each change.
+- Aggregations like `COUNT`, `SUM`, and `AVG` are maintained efficiently — ZefirDB does not recompute the entire result set on each change.
 
 ## Current Limitations
 
@@ -42,7 +42,7 @@ When you modify data in a table that underlies a materialized view, Turso increm
 - Materialized views on attached databases and materialized views under experimental MVCC mode are not yet supported.
 - The `TEMPORARY` modifier is not supported for materialized views.
 
-A materialized view may reference another materialized view. Turso maintains
+A materialized view may reference another materialized view. ZefirDB maintains
 the dependency chain in transaction order and prevents an upstream object from
 being dropped while a dependent materialized view exists.
 

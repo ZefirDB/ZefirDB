@@ -1,4 +1,4 @@
-//! Procedural macros for turso assertions that integrate with Antithesis SDK.
+//! Procedural macros for zefirdb assertions that integrate with Antithesis SDK.
 //!
 //! These proc macros solve the problem that Antithesis SDK requires actual string literals
 //! for messages (`$message:literal`), but `stringify!()` produces macro expansions, not literals.
@@ -42,7 +42,7 @@ impl DetailsList {
     }
 }
 
-/// Input for condition-based assertions: turso_assert!, turso_debug_assert!, etc.
+/// Input for condition-based assertions: zefirdb_assert!, zefirdb_debug_assert!, etc.
 /// Supports:
 /// - `(cond)`
 /// - `(cond, "msg")`
@@ -107,7 +107,7 @@ impl Parse for ConditionAssertInput {
     }
 }
 
-/// Input for message-only assertions: turso_assert_reachable!, turso_assert_unreachable!, etc.
+/// Input for message-only assertions: zefirdb_assert_reachable!, zefirdb_assert_unreachable!, etc.
 /// Supports:
 /// - `("msg")`
 /// - `("msg", { ... })`
@@ -137,7 +137,7 @@ impl Parse for MessageAssertInput {
     }
 }
 
-/// Input for comparison assertions: turso_assert_eq!, turso_assert_greater_than!, etc.
+/// Input for comparison assertions: zefirdb_assert_eq!, zefirdb_assert_greater_than!, etc.
 /// Supports:
 /// - `(left, right)`
 /// - `(left, right, "msg")`
@@ -272,7 +272,7 @@ pub(crate) struct NamedCondition {
     pub(crate) condition: Expr,
 }
 
-/// Input for boolean guidance assertions: turso_assert_some!, turso_assert_all!
+/// Input for boolean guidance assertions: zefirdb_assert_some!, zefirdb_assert_all!
 /// Syntax:
 /// - `({field1: cond1, field2: cond2}, "message")`
 /// - `({field1: cond1, field2: cond2}, "message", { ... })`

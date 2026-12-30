@@ -1,6 +1,6 @@
 //! Microbenchmark isolating the per-row COUNT aggregate path (op_agg_step).
 //!
-//! Drives turso_core in-process over a seeded table and times COUNT in the three shapes
+//! Drives zefirdb_core in-process over a seeded table and times COUNT in the three shapes
 //! that go row-by-row through op_agg_step (and therefore exercise the per-row argument
 //! handling that the COUNT fast path optimizes):
 //!   - count_filtered : SELECT COUNT(*) FROM t WHERE g <= 'group-07'  (covering-index range)
@@ -10,7 +10,7 @@
 //! The unfiltered whole-table `SELECT COUNT(*) FROM t` is deliberately NOT benchmarked: it
 //! takes the OP_Count btree shortcut and never enters op_agg_step.
 //!
-//! Run:  cargo bench -p turso_core --bench count_benchmark
+//! Run:  cargo bench -p zefirdb-core --bench count_benchmark
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -22,8 +22,8 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -78,7 +78,7 @@ fn seed_db(n: usize) -> TempDir {
     dir
 }
 
-fn drain_turso(db: &Database, stmt: &mut turso_core::Statement) {
+fn drain_zefirdb(db: &Database, stmt: &mut zefirdb_core::Statement) {
     loop {
         match stmt.step().unwrap() {
             StepResult::Row => {
@@ -94,7 +94,7 @@ fn drain_turso(db: &Database, stmt: &mut turso_core::Statement) {
     stmt.reset().unwrap();
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_count(criterion: &mut Criterion) {
     let dir = seed_db(N);
     let path = dir.path().join("count.db");
@@ -124,7 +124,7 @@ fn bench_count(criterion: &mut Criterion) {
         }
         group.bench_with_input(BenchmarkId::new(*label, N), &N, |b, _| {
             let mut stmt = conn.prepare(sql).unwrap();
-            b.iter(|| drain_turso(&db, &mut stmt));
+            b.iter(|| drain_zefirdb(&db, &mut stmt));
         });
     }
     group.finish();

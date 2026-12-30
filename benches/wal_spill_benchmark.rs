@@ -17,18 +17,18 @@
 //! 500 pages each. Each measurement uses a new WAL database on `MemoryIO`,
 //! made from a copy of prepared files. The setup is not measured.
 //!
-//! Run:  cargo bench -p turso_benches --bench wal_spill_benchmark
+//! Run:  cargo bench -p zefirdb_benches --bench wal_spill_benchmark
 
 use divan::{black_box, Bencher};
 use mimalloc::MiMalloc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
-use turso_core::storage::sqlite3_ondisk::WAL_HEADER_SIZE;
-use turso_core::{
+use zefirdb_core::storage::sqlite3_ondisk::WAL_HEADER_SIZE;
+use zefirdb_core::{
     Buffer, Completion, ConnectOpts, Connection, Database, MemoryIO, OpenFlags, SessionRole,
     Statement, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[global_allocator]
 static ALLOC: MiMalloc = MiMalloc;
@@ -54,7 +54,7 @@ const CACHE_PAGES: i64 = 200;
 /// already gives the open Database again.
 static NEXT_DB: AtomicUsize = AtomicUsize::new(0);
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn delete_with_repeated_spills(bencher: Bencher) {
     // Make sure that the DELETE does what the benchmark says before measuring.
     LazyLock::force(&SPILLED_IMAGE);
@@ -67,7 +67,7 @@ fn delete_with_repeated_spills(bencher: Bencher) {
         });
 }
 
-#[turso_macros::divan_bench_single_call]
+#[zefirdb_macros::divan_bench_single_call]
 fn open_after_repeated_spills(bencher: Bencher) {
     let image = &*SPILLED_IMAGE;
     // Make sure that WAL recovery accepts the DELETE before measuring.

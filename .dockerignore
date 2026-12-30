@@ -18,8 +18,7 @@ sqlite/conformance/database/integrity_*.db
 .git
 
 # Project-specific excludes
-turso-test-runner
-.github/assets
+zefirdb-test-runner
 perf/clickbench
 perf/tpc-h
 fuzz/corpus

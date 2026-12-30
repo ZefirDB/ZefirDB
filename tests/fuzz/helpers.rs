@@ -1,5 +1,5 @@
 use core_tester::common::{
-    limbo_exec_rows, maybe_setup_tracing, rng_from_time_or_env, sqlite_exec_rows, TempDatabase,
+    maybe_setup_tracing, rng_from_time_or_env, sqlite_exec_rows, zefirdb_exec_rows, TempDatabase,
     TempDatabaseBuilder,
 };
 use rand::Rng;
@@ -38,58 +38,58 @@ pub fn init_fuzz_test_tracing(name: &str) -> (ChaCha8Rng, u64) {
     (rng, seed)
 }
 
-/// Run a query on both Limbo and SQLite, assert results are equal.
+/// Run a query on both ZefirDB and SQLite, assert results are equal.
 pub fn assert_differential(
-    limbo_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     query: &str,
     context: &str,
 ) {
-    let limbo_result = limbo_exec_rows(limbo_conn, query);
+    let zefirdb_result = zefirdb_exec_rows(zefirdb_conn, query);
     let sqlite_result = sqlite_exec_rows(sqlite_conn, query);
     assert_eq!(
-        limbo_result, sqlite_result,
-        "{context}\nquery: {query}\nlimbo: {limbo_result:?}\nsqlite: {sqlite_result:?}"
+        zefirdb_result, sqlite_result,
+        "{context}\nquery: {query}\nzefirdb: {zefirdb_result:?}\nsqlite: {sqlite_result:?}"
     );
 }
 
 pub fn assert_differential_no_ordering(
-    limbo_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     query: &str,
     context: &str,
 ) {
-    let limbo_results = limbo_exec_rows(limbo_conn, query);
+    let zefirdb_results = zefirdb_exec_rows(zefirdb_conn, query);
     let sqlite_results = sqlite_exec_rows(sqlite_conn, query);
 
     // Check if results match
-    if limbo_results.len() != sqlite_results.len() {
+    if zefirdb_results.len() != sqlite_results.len() {
         panic!(
-            "Row count mismatch for query: {}\nLimbo: {} rows, SQLite: {} rows\nLimbo: {:?}\nSQLite: {:?}\n",
+            "Row count mismatch for query: {}\nZefirDB: {} rows, SQLite: {} rows\nZefirDB: {:?}\nSQLite: {:?}\n",
             query,
-            limbo_results.len(),
+            zefirdb_results.len(),
             sqlite_results.len(),
-            limbo_results,
+            zefirdb_results,
             sqlite_results,
         );
     }
 
     // Check if all rows match (order might be different)
     // Since Value doesn't implement Ord, we'll check containment both ways
-    let all_limbo_in_sqlite = limbo_results.iter().all(|limbo_row| {
+    let all_zefirdb_in_sqlite = zefirdb_results.iter().all(|zefirdb_row| {
         sqlite_results
             .iter()
-            .any(|sqlite_row| limbo_row == sqlite_row)
+            .any(|sqlite_row| zefirdb_row == sqlite_row)
     });
-    let all_sqlite_in_limbo = sqlite_results.iter().all(|sqlite_row| {
-        limbo_results
+    let all_sqlite_in_zefirdb = sqlite_results.iter().all(|sqlite_row| {
+        zefirdb_results
             .iter()
-            .any(|limbo_row| sqlite_row == limbo_row)
+            .any(|zefirdb_row| sqlite_row == zefirdb_row)
     });
 
-    if !all_limbo_in_sqlite || !all_sqlite_in_limbo {
+    if !all_zefirdb_in_sqlite || !all_sqlite_in_zefirdb {
         panic!(
-            "Results mismatch for query: {query}\nLimbo: {limbo_results:?}\nSQLite: {sqlite_results:?}\n{context}",
+            "Results mismatch for query: {query}\nZefirDB: {zefirdb_results:?}\nSQLite: {sqlite_results:?}\n{context}",
         );
     }
 }
@@ -97,23 +97,23 @@ pub fn assert_differential_no_ordering(
 /// Assert that both engines either succeeded or both failed. Panics on mismatch.
 pub fn assert_outcome_parity<T: std::fmt::Debug, U: std::fmt::Debug>(
     sqlite_res: &Result<T, impl std::fmt::Debug>,
-    limbo_res: &Result<U, impl std::fmt::Debug>,
+    zefirdb_res: &Result<U, impl std::fmt::Debug>,
     stmt: &str,
     context: &str,
 ) {
-    match (sqlite_res.is_ok(), limbo_res.is_ok()) {
+    match (sqlite_res.is_ok(), zefirdb_res.is_ok()) {
         (true, true) | (false, false) => {}
         _ => {
             panic!(
-                "outcome mismatch\n{context}\nstmt: {stmt}\nsqlite: {sqlite_res:?}\nlimbo: {limbo_res:?}"
+                "outcome mismatch\n{context}\nstmt: {stmt}\nsqlite: {sqlite_res:?}\nzefirdb: {zefirdb_res:?}"
             );
         }
     }
 }
 
-/// Execute a statement on both Limbo and SQLite, panicking if either fails.
+/// Execute a statement on both ZefirDB and SQLite, panicking if either fails.
 pub fn execute_on_both(
-    limbo_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     stmt: &str,
     context: &str,
@@ -121,8 +121,8 @@ pub fn execute_on_both(
     if let Err(e) = sqlite_conn.execute(stmt, params![]) {
         panic!("SQLite execution failed!\n{context}\nStatement: {stmt}\nError: {e}");
     }
-    if let Err(e) = limbo_conn.execute(stmt) {
-        panic!("Limbo execution failed!\n{context}\nStatement: {stmt}\nError: {e}");
+    if let Err(e) = zefirdb_conn.execute(stmt) {
+        panic!("ZefirDB execution failed!\n{context}\nStatement: {stmt}\nError: {e}");
     }
 }
 
@@ -168,7 +168,7 @@ pub fn generate_random_text(rng: &mut ChaCha8Rng, max_len: usize) -> String {
 }
 
 /// Create a `TempDatabaseBuilder` with the flags, opts and MVCC mode of an
-/// existing `TempDatabase`. Use it for databases that Turso opens, so that the
+/// existing `TempDatabase`. Use it for databases that ZefirDB opens, so that the
 /// `_mvcc` variant of a fuzz test really runs in MVCC mode.
 pub fn builder_from_db(db: &TempDatabase) -> TempDatabaseBuilder {
     sqlite_builder_from_db(db).with_mvcc(db.enable_mvcc)
@@ -184,19 +184,19 @@ pub fn sqlite_builder_from_db(db: &TempDatabase) -> TempDatabaseBuilder {
 
 /// Verify that a set of queries returns identical results on both engines.
 pub fn verify_tables_match(
-    limbo_conn: &Arc<turso_core::Connection>,
+    zefirdb_conn: &Arc<zefirdb_core::Connection>,
     sqlite_conn: &rusqlite::Connection,
     queries: &[(&str, &str)],
     context: &str,
 ) {
     for (label, query) in queries {
-        let limbo_rows = limbo_exec_rows(limbo_conn, query);
+        let zefirdb_rows = zefirdb_exec_rows(zefirdb_conn, query);
         let sqlite_rows = sqlite_exec_rows(sqlite_conn, query);
         similar_asserts::assert_eq!(
-            Turso: limbo_rows,
+            ZefirDB: zefirdb_rows,
             Sqlite: sqlite_rows,
-            "{label} mismatch!\n{context}\nTurso ({} rows)\nSQLite ({} rows)",
-            limbo_rows.len(),
+            "{label} mismatch!\n{context}\nZefirDB ({} rows)\nSQLite ({} rows)",
+            zefirdb_rows.len(),
             sqlite_rows.len(),
         );
     }

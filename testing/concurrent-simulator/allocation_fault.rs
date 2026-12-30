@@ -2,11 +2,11 @@ use std::cell::Cell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use turso_core::alloc::{
+use zefirdb_core::alloc::{
     AllocError, AllocationSite, ApiAllocator, BTreeAllocationSite, FtsAllocationSite, Global,
     Layout, MvStoreAllocationSite, MvccCheckpointAllocationSite, SchemaAllocationSite,
-    SetAllocatorError, StatementAllocationSite, TursoAllocBackend, ValueBlobAllocationSite,
-    VectorAllocationSite,
+    SetAllocatorError, StatementAllocationSite, ValueBlobAllocationSite, VectorAllocationSite,
+    ZefirAllocBackend,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -82,12 +82,13 @@ pub(crate) fn install_global_allocation_fault_backend(
 
     ALLOCATION_FAULT_INJECTOR.configure(config, seed);
     if !ALLOCATION_FAULT_BACKEND_INSTALLED.swap(true, Ordering::AcqRel) {
-        if let Err(err) = unsafe { turso_core::alloc::set_allocator(&ALLOCATION_FAULT_INJECTOR) } {
+        if let Err(err) = unsafe { zefirdb_core::alloc::set_allocator(&ALLOCATION_FAULT_INJECTOR) }
+        {
             ALLOCATION_FAULT_BACKEND_INSTALLED.store(false, Ordering::Release);
             return Err(match err {
                 SetAllocatorError::AlreadyInitialized => anyhow::anyhow!(
                     "allocation fault injection requires installing Whopper's allocator before \
-                     another Turso allocator backend is installed"
+                     another ZefirDB allocator backend is installed"
                 ),
             });
         }
@@ -126,7 +127,7 @@ impl SimulatorAllocationFaultInjector {
             return false;
         }
 
-        let Some(site) = turso_core::alloc::current_allocation_site() else {
+        let Some(site) = zefirdb_core::alloc::current_allocation_site() else {
             return false;
         };
         if matches!(site, AllocationSite::NoFaultInjection) {
@@ -156,7 +157,7 @@ impl SimulatorAllocationFaultInjector {
     }
 }
 
-unsafe impl TursoAllocBackend for SimulatorAllocationFaultInjector {
+unsafe impl ZefirAllocBackend for SimulatorAllocationFaultInjector {
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
         if self.should_fail(layout) {
             return Err(AllocError);
@@ -382,7 +383,7 @@ mod tests {
         ];
 
         for (index, site) in sites.into_iter().enumerate() {
-            let _site = turso_core::alloc::enter_allocation_site(site);
+            let _site = zefirdb_core::alloc::enter_allocation_site(site);
             assert!(INJECTOR.allocate(layout).is_err(), "site {site:?}");
             assert_eq!(INJECTOR.injected_faults(), index as u64 + 1);
         }
@@ -411,10 +412,10 @@ mod tests {
             (FtsAllocationSite::SnapshotTombstone, 41),
         ] {
             assert_eq!(allocation_site_id(site.into()), id);
-            let _site = turso_core::alloc::enter_allocation_site(site);
+            let _site = zefirdb_core::alloc::enter_allocation_site(site);
             assert!(INJECTOR.allocate(layout).is_err(), "{site:?}");
             let _disabled =
-                turso_core::alloc::enter_allocation_site(AllocationSite::NoFaultInjection);
+                zefirdb_core::alloc::enter_allocation_site(AllocationSite::NoFaultInjection);
             assert!(!INJECTOR.should_fail(layout));
         }
         assert_eq!(INJECTOR.injected_faults(), 5);
@@ -434,7 +435,7 @@ mod tests {
             fiber_idx: 2,
             execution_id: 3,
         });
-        let _site = turso_core::alloc::enter_allocation_site(VectorAllocationSite::Serialize);
+        let _site = zefirdb_core::alloc::enter_allocation_site(VectorAllocationSite::Serialize);
         let layout = Layout::from_size_align(16, 8).unwrap();
 
         assert!(INJECTOR.allocate(layout).is_err());
@@ -455,7 +456,7 @@ mod tests {
             fiber_idx: 5,
             execution_id: 6,
         });
-        let _site = turso_core::alloc::enter_allocation_site(ValueBlobAllocationSite::Concat);
+        let _site = zefirdb_core::alloc::enter_allocation_site(ValueBlobAllocationSite::Concat);
         let layout = Layout::from_size_align(16, 8).unwrap();
 
         assert!(INJECTOR.allocate(layout).is_err());
@@ -470,13 +471,13 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-        let lhs = turso_core::Value::from_slice(&[1, 2]).unwrap();
-        let rhs = turso_core::Value::from_slice(&[3, 4]).unwrap();
-        let blob = turso_core::Value::from_slice(&[1, 2, 3, 4]).unwrap();
+        let lhs = zefirdb_core::Value::from_slice(&[1, 2]).unwrap();
+        let rhs = zefirdb_core::Value::from_slice(&[3, 4]).unwrap();
+        let blob = zefirdb_core::Value::from_slice(&[1, 2, 3, 4]).unwrap();
         let vector_bytes = 1.0f32.to_le_bytes();
-        let json = turso_core::Value::build_text(r#"{"key":"value"}"#);
-        let json_cache = turso_core::json::JsonCacheCell::new();
-        turso_core::json::jsonb(&json, &json_cache).unwrap();
+        let json = zefirdb_core::Value::build_text(r#"{"key":"value"}"#);
+        let json_cache = zefirdb_core::json::JsonCacheCell::new();
+        zefirdb_core::json::jsonb(&json, &json_cache).unwrap();
 
         let before = injector.injected_faults();
         {
@@ -513,13 +514,13 @@ mod tests {
                 execution_id: 18,
             });
             let vector =
-                turso_core::vector::vector_types::Vector::from_slice(&vector_bytes).unwrap();
-            assert!(turso_core::vector::operations::serialize::vector_serialize(vector).is_err());
+                zefirdb_core::vector::vector_types::Vector::from_slice(&vector_bytes).unwrap();
+            assert!(zefirdb_core::vector::operations::serialize::vector_serialize(vector).is_err());
         }
         assert_eq!(injector.injected_faults(), before + 1);
-        let vector = turso_core::vector::vector_types::Vector::from_slice(&vector_bytes).unwrap();
+        let vector = zefirdb_core::vector::vector_types::Vector::from_slice(&vector_bytes).unwrap();
         assert_eq!(
-            turso_core::vector::operations::serialize::vector_serialize(vector)
+            zefirdb_core::vector::operations::serialize::vector_serialize(vector)
                 .unwrap()
                 .to_blob(),
             Some(vector_bytes.as_slice())
@@ -533,18 +534,20 @@ mod tests {
                 execution_id: 21,
             });
             assert!(matches!(
-                turso_core::json::jsonb(&json, &json_cache),
-                Err(turso_core::LimboError::OutOfMemory)
+                zefirdb_core::json::jsonb(&json, &json_cache),
+                Err(zefirdb_core::ZefirError::OutOfMemory)
             ));
         }
         assert_eq!(injector.injected_faults(), before + 1);
-        assert!(turso_core::json::jsonb(&json, &json_cache).is_ok());
+        assert!(zefirdb_core::json::jsonb(&json, &json_cache).is_ok());
 
-        let insert_key = turso_core::Value::build_text(r#"{"insert":"value"}"#);
-        let insert_cache = turso_core::json::JsonCacheCell::new();
-        let prepared_json =
-            turso_core::json::convert_dbtype_to_jsonb(&insert_key, turso_core::json::Conv::Strict)
-                .unwrap();
+        let insert_key = zefirdb_core::Value::build_text(r#"{"insert":"value"}"#);
+        let insert_cache = zefirdb_core::json::JsonCacheCell::new();
+        let prepared_json = zefirdb_core::json::convert_dbtype_to_jsonb(
+            &insert_key,
+            zefirdb_core::json::Conv::Strict,
+        )
+        .unwrap();
         let before = injector.injected_faults();
         {
             let _context = injector.enter_context(AllocationFaultContext {
@@ -554,14 +557,16 @@ mod tests {
             });
             assert!(matches!(
                 insert_cache.get_or_insert_with(&insert_key, |_| Ok(prepared_json)),
-                Err(turso_core::LimboError::OutOfMemory)
+                Err(zefirdb_core::ZefirError::OutOfMemory)
             ));
         }
         assert_eq!(injector.injected_faults(), before + 1);
 
-        let prepared_json =
-            turso_core::json::convert_dbtype_to_jsonb(&insert_key, turso_core::json::Conv::Strict)
-                .unwrap();
+        let prepared_json = zefirdb_core::json::convert_dbtype_to_jsonb(
+            &insert_key,
+            zefirdb_core::json::Conv::Strict,
+        )
+        .unwrap();
         let insert_closure_called = Cell::new(false);
         assert!(
             insert_cache
@@ -573,7 +578,7 @@ mod tests {
         );
         assert!(insert_closure_called.get());
 
-        let flags = turso_core::Value::from_i64(turso_core::json::JSON_VALID_FLAG_TEXT_STRICT);
+        let flags = zefirdb_core::Value::from_i64(zefirdb_core::json::JSON_VALID_FLAG_TEXT_STRICT);
         let before = injector.injected_faults();
         {
             let _context = injector.enter_context(AllocationFaultContext {
@@ -581,11 +586,11 @@ mod tests {
                 fiber_idx: 26,
                 execution_id: 27,
             });
-            assert!(turso_core::json::is_json_valid(&json, &flags).is_err());
+            assert!(zefirdb_core::json::is_json_valid(&json, &flags).is_err());
         }
         assert_eq!(injector.injected_faults(), before + 1);
         assert_eq!(
-            turso_core::json::is_json_valid(&json, &flags)
+            zefirdb_core::json::is_json_valid(&json, &flags)
                 .unwrap()
                 .as_int(),
             Some(1)

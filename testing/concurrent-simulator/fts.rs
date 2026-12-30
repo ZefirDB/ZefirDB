@@ -3,8 +3,8 @@ use std::sync::Arc;
 use anyhow::Context;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
-use turso_core::{ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, Value};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::{ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, Value};
+use zefirdb_sqlite::SqliteDialect;
 
 use crate::chaotic_elle::{ChaoticWorkload, ChaoticWorkloadProfile};
 use crate::properties::{FtsResultComparisonProperty, IntegrityCheckProperty, Property};
@@ -12,7 +12,7 @@ use crate::workloads::{
     FTS_SIM_INDEX, FTS_SIM_TABLE, FTS_SIM_WORDS, FtsMatchWorkload, fts_sim_schema,
 };
 use crate::{FiberState, OpResult, Operation, SchemaBias, TxMode, Whopper, WhopperOpts};
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FtsProfile {
@@ -302,7 +302,7 @@ impl Whopper {
             };
             std::fs::write(file, bytes)?;
         }
-        let io = Arc::new(turso_core::PlatformIO::new()?);
+        let io = Arc::new(zefirdb_core::PlatformIO::new()?);
         let database = Database::open_file_with_flags(
             io,
             path.to_str().unwrap(),
@@ -358,11 +358,11 @@ fn query(connection: &Arc<Connection>, sql: &str) -> anyhow::Result<Vec<Vec<Valu
     let mut rows = Vec::new();
     for _ in 0..1_000_000 {
         match stmt.step()? {
-            turso_core::StepResult::Row => {
+            zefirdb_core::StepResult::Row => {
                 rows.push(stmt.row().unwrap().get_values().cloned().collect())
             }
-            turso_core::StepResult::Done => return Ok(rows),
-            turso_core::StepResult::IO | turso_core::StepResult::Yield => {
+            zefirdb_core::StepResult::Done => return Ok(rows),
+            zefirdb_core::StepResult::IO | zefirdb_core::StepResult::Yield => {
                 stmt.get_pager().io.step()?
             }
             other => anyhow::bail!("FTS query did not finish: {other:?}: {sql}"),
@@ -376,7 +376,7 @@ pub(crate) struct FtsCacheOverride(bool);
 impl FtsCacheOverride {
     pub(crate) fn new(disabled: bool) -> Self {
         if disabled {
-            turso_core::index_method::fts::set_fts_retained_cache_bytes_for_test(Some(0));
+            zefirdb_core::index_method::fts::set_fts_retained_cache_bytes_for_test(Some(0));
         }
         Self(disabled)
     }
@@ -385,7 +385,7 @@ impl FtsCacheOverride {
 impl Drop for FtsCacheOverride {
     fn drop(&mut self) {
         if self.0 {
-            turso_core::index_method::fts::set_fts_retained_cache_bytes_for_test(None);
+            zefirdb_core::index_method::fts::set_fts_retained_cache_bytes_for_test(None);
         }
     }
 }

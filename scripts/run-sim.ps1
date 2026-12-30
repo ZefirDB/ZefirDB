@@ -1,11 +1,11 @@
 $ErrorActionPreference = "Stop"
 
 if ($args.Count -gt 0) {
-    cargo run -p limbo_sim -- @args
+    cargo run -p zefirdb_sim -- @args
 }
 else {
-    Write-Host "Running limbo_sim in infinite loop..."
+    Write-Host "Running zefirdb_sim in infinite loop..."
     while ($true) {
-        cargo run -p limbo_sim
+        cargo run -p zefirdb_sim
     }
 }

@@ -1,5 +1,5 @@
 use super::helpers;
-use core_tester::common::{limbo_exec_rows, try_limbo_exec_rows, TempDatabase};
+use core_tester::common::{try_zefirdb_exec_rows, zefirdb_exec_rows, TempDatabase};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sql_generation::{
@@ -9,7 +9,7 @@ use sql_generation::{
         table::{Column, ColumnType, Table},
     },
 };
-use turso_core::ast::ColumnConstraint;
+use zefirdb_core::ast::ColumnConstraint;
 
 fn rng_from_time_or_env() -> (ChaCha8Rng, u64) {
     let seed = if let Ok(seed_str) = std::env::var("FUZZ_SEED") {
@@ -79,13 +79,13 @@ fn rowid_alias_differential_fuzz() {
         helpers::fuzz_iterations(1000)
     };
 
-    // Create two Limbo databases with indexes enabled
+    // Create two ZefirDB databases with indexes enabled
     let db_with_alias = TempDatabase::new_empty();
     let db_without_alias = TempDatabase::new_empty();
 
     // Connect to both databases
-    let conn_with_alias = db_with_alias.connect_limbo();
-    let conn_without_alias = db_without_alias.connect_limbo();
+    let conn_with_alias = db_with_alias.connect_zefirdb();
+    let conn_without_alias = db_without_alias.connect_zefirdb();
 
     // Create our test context
     let mut context = FuzzTestContext::new();
@@ -129,11 +129,11 @@ fn rowid_alias_differential_fuzz() {
 
                 // Create table with rowid alias in first database
                 let create_with_alias = convert_to_rowid_alias(&create.to_string());
-                let _ = limbo_exec_rows(&conn_with_alias, &create_with_alias);
+                let _ = zefirdb_exec_rows(&conn_with_alias, &create_with_alias);
 
                 // Create table without rowid alias in second database
                 let create_without_alias = convert_to_no_rowid_alias(&create.to_string());
-                let _ = limbo_exec_rows(&conn_without_alias, &create_without_alias);
+                let _ = zefirdb_exec_rows(&conn_without_alias, &create_without_alias);
 
                 // Add table to context for future query generation
                 context.add_table(table);
@@ -149,9 +149,9 @@ fn rowid_alias_differential_fuzz() {
                 // Execute the insert in both databases, ignoring constraint violations
                 // (e.g., UNIQUE constraint failures on primary key)
                 let result_with_alias =
-                    try_limbo_exec_rows(&db_with_alias, &conn_with_alias, &insert_str);
+                    try_zefirdb_exec_rows(&db_with_alias, &conn_with_alias, &insert_str);
                 let result_without_alias =
-                    try_limbo_exec_rows(&db_without_alias, &conn_without_alias, &insert_str);
+                    try_zefirdb_exec_rows(&db_without_alias, &conn_without_alias, &insert_str);
 
                 // Only update context if both inserts succeeded
                 if result_with_alias.is_ok() && result_without_alias.is_ok() {
@@ -184,8 +184,8 @@ fn rowid_alias_differential_fuzz() {
 
         tracing::debug!("Comparing query {}: {}", iteration, query_str);
 
-        let with_alias_results = limbo_exec_rows(&conn_with_alias, &query_str);
-        let without_alias_results = limbo_exec_rows(&conn_without_alias, &query_str);
+        let with_alias_results = zefirdb_exec_rows(&conn_with_alias, &query_str);
+        let without_alias_results = zefirdb_exec_rows(&conn_without_alias, &query_str);
 
         let mut sorted_with_alias = with_alias_results;
         let mut sorted_without_alias = without_alias_results;

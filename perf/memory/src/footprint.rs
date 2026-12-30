@@ -5,7 +5,7 @@
 //! `codspeed/benches/footprint.rs` show changes of that memory.
 
 use anyhow::Result;
-use turso::{Connection, Database};
+use zefirdb::{Connection, Database};
 
 use crate::workload::clean_db_files;
 
@@ -157,7 +157,7 @@ impl DatabaseFiles {
         let mut open = Vec::with_capacity(self.paths.len());
         let mut rows_read = 0;
         for path in &self.paths {
-            let db = turso::Builder::new_local(path).build().await?;
+            let db = zefirdb::Builder::new_local(path).build().await?;
             let conn = db.connect()?;
             rows_read += read_rows(&conn, "SELECT count(*) FROM t").await?;
             open.push((db, conn));
@@ -178,7 +178,7 @@ impl Drop for DatabaseFiles {
 /// it open. A database file that is already there is removed first.
 async fn create_database(path: &str, rows: usize) -> Result<Database> {
     clean_db_files(path);
-    let db = turso::Builder::new_local(path).build().await?;
+    let db = zefirdb::Builder::new_local(path).build().await?;
     let conn = db.connect()?;
     conn.pragma_update("journal_mode", "'wal'").await?;
     conn.execute(

@@ -5,9 +5,9 @@
 
 use divan::{black_box, AllocProfiler};
 use mimalloc::MiMalloc;
-use turso_benches::Bencher;
-use turso_core::types::{ImmutableRecord, RecordBuf};
-use turso_core::Value;
+use zefirdb_benches::Bencher;
+use zefirdb_core::types::{ImmutableRecord, RecordBuf};
+use zefirdb_core::Value;
 
 #[global_allocator]
 static ALLOC: AllocProfiler<MiMalloc> = AllocProfiler::new(MiMalloc);
@@ -16,7 +16,7 @@ fn main() {
     divan::main();
 }
 
-#[turso_macros::divan_bench(args = ["1_int", "2_ints", "1_text_100", "4_mixed", "8_mixed"])]
+#[zefirdb_macros::divan_bench(args = ["1_int", "2_ints", "1_text_100", "4_mixed", "8_mixed"])]
 fn build_record(bencher: Bencher, shape: &str) {
     let values = record_values(shape);
     let mut buf = Some(RecordBuf::alloc());

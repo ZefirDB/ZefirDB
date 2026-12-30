@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 #[cfg(not(feature = "codspeed"))]
 use std::time::{Duration, Instant};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{
@@ -14,11 +14,11 @@ use codspeed_criterion_compat::{
     async_executor::FuturesExecutor, criterion_group, criterion_main, Criterion, Throughput,
 };
 
-use turso_core::mvcc::clock::MvccClock;
-use turso_core::mvcc::database::{MvStore, Row, RowID, RowKey};
-use turso_core::types::{IOResult, ImmutableRecord, Text};
-use turso_core::{alloc::DynAllocator, SessionRole};
-use turso_core::{ConnectOpts, Connection, Database, MemoryIO, Statement, StepResult, Value};
+use zefirdb_core::mvcc::clock::MvccClock;
+use zefirdb_core::mvcc::database::{MvStore, Row, RowID, RowKey};
+use zefirdb_core::types::{IOResult, ImmutableRecord, Text};
+use zefirdb_core::{alloc::DynAllocator, SessionRole};
+use zefirdb_core::{ConnectOpts, Connection, Database, MemoryIO, Statement, StepResult, Value};
 
 struct BenchDb {
     _db: Arc<Database>,
@@ -42,7 +42,7 @@ fn bench_db() -> BenchDb {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench(c: &mut Criterion) {
     let mut group = c.benchmark_group("mvcc-ops-throughput");
     group.throughput(Throughput::Elements(1));
@@ -53,7 +53,7 @@ fn bench(c: &mut Criterion) {
             let conn = db.conn.clone();
             let tx_id = db.mvcc_store.begin_tx(conn.get_pager()).unwrap();
             db.mvcc_store
-                .rollback_tx(tx_id, conn.get_pager(), &conn, turso_core::MAIN_DB_ID);
+                .rollback_tx(tx_id, conn.get_pager(), &conn, zefirdb_core::MAIN_DB_ID);
         })
     });
 
@@ -64,7 +64,7 @@ fn bench(c: &mut Criterion) {
             let tx_id = db.mvcc_store.begin_tx(conn.get_pager()).unwrap();
             let mv_store = &db.mvcc_store;
             let mut sm = mv_store
-                .commit_tx(tx_id, conn, turso_core::MAIN_DB_ID)
+                .commit_tx(tx_id, conn, zefirdb_core::MAIN_DB_ID)
                 .unwrap();
             // TODO: sync IO hack
             loop {
@@ -93,7 +93,7 @@ fn bench(c: &mut Criterion) {
                 .unwrap();
             let mv_store = &db.mvcc_store;
             let mut sm = mv_store
-                .commit_tx(tx_id, conn, turso_core::MAIN_DB_ID)
+                .commit_tx(tx_id, conn, zefirdb_core::MAIN_DB_ID)
                 .unwrap();
             // TODO: sync IO hack
             loop {
@@ -122,7 +122,7 @@ fn bench(c: &mut Criterion) {
                 .unwrap();
             let mv_store = &db.mvcc_store;
             let mut sm = mv_store
-                .commit_tx(tx_id, conn, turso_core::MAIN_DB_ID)
+                .commit_tx(tx_id, conn, zefirdb_core::MAIN_DB_ID)
                 .unwrap();
             // TODO: sync IO hack
             loop {
@@ -375,7 +375,7 @@ fn run_to_completion(db: &Arc<Database>, stmt: &mut Statement) {
     }
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn run_huge_multi_write(c: &mut Criterion, group_name: &str, placement: GhostPlacement) {
     let idx1 = NonZeroUsize::new(1).unwrap();
     let sql = build_huge_multi_write(HUGE_WRITE_ROWS_PER_BATCH);
@@ -439,7 +439,7 @@ fn run_huge_multi_write(c: &mut Criterion, group_name: &str, placement: GhostPla
 /// Guards the eq-only bound on the UNIQUE-index probe (`seek_index`): the ghost
 /// rows' `seq` values sit above the measured batch, so each per-row `NoConflict`
 /// probe would scan O(pending) invisible entries without the bound.
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_huge_multi_write(c: &mut Criterion) {
     run_huge_multi_write(c, "mvcc-huge-multi-write", GhostPlacement::IndexProbe);
 }
@@ -448,7 +448,7 @@ fn bench_huge_multi_write(c: &mut Criterion) {
 /// rows' rowids sit above the measured batch, so each per-row `NotExists` probe
 /// would scan O(pending) invisible entries without the bound. Time should stay
 /// flat across `pending`; pre-fix it grew ~linearly (O(rows * pending)).
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_huge_multi_write_rowid(c: &mut Criterion) {
     run_huge_multi_write(c, "mvcc-huge-multi-write-rowid", GhostPlacement::RowidProbe);
 }

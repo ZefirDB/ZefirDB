@@ -1,6 +1,6 @@
 # DBHash Compatibility Tests
 
-These tests verify that `turso-dbhash` produces identical hashes to SQLite's `dbhash` tool.
+These tests verify that `zefirdb-dbhash` produces identical hashes to SQLite's `dbhash` tool.
 
 ## Building SQLite's dbhash
 
@@ -36,5 +36,5 @@ sudo mv dbhash /usr/local/bin/
 ## Running Tests
 
 ```bash
-cargo test -p turso-dbhash -- --ignored
+cargo test -p zefirdb-dbhash -- --ignored
 ```

@@ -1,4 +1,4 @@
-# Turso examples
+# ZefirDB examples
 
 ## Javascript
 

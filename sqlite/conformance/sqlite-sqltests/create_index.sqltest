@@ -283,11 +283,11 @@ test create-index-sqlite-version {
 expect error {
 }
 
-@skip-if sqlite "turso_version() is not available in standard SQLite"
+@skip-if sqlite "zefirdb_version() is not available in standard SQLite"
 @cross-check-integrity
-test create-index-turso-version {
+test create-index-zefirdb-version {
     CREATE TABLE t2(x);
-    CREATE INDEX i2 ON t2(turso_version());
+    CREATE INDEX i2 ON t2(zefirdb_version());
 }
 expect error {
 }

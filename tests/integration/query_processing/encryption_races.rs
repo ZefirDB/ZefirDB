@@ -1,12 +1,12 @@
 use crate::common::ExecRows;
 use crate::queued_io::{QueuedIo, QueuedIoOpKind, QueuedIoRequestId};
 use std::sync::Arc;
-use turso_core::types::IOCompletions;
-use turso_core::{
+use zefirdb_core::types::IOCompletions;
+use zefirdb_core::{
     Buffer, CipherMode, Completion, ConnectOpts, Connection, Database, DatabaseOpts, EncryptionKey,
-    EncryptionOpts, IOResult, LimboError, MemoryIO, OpenDbAsyncState, OpenFlags, OpenOptions, IO,
+    EncryptionOpts, IOResult, MemoryIO, OpenDbAsyncState, OpenFlags, OpenOptions, ZefirError, IO,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[path = "encryption_fuzz.rs"]
 mod randomized;
@@ -27,9 +27,9 @@ fn manager_schedule(
     let raw = inner.open_file(path, OpenFlags::Create, false).unwrap();
     let file = io.open_file(path, OpenFlags::Create, false).unwrap();
     let base = OpenOptions::new(Arc::new(SqliteDialect))
-        .storage(Arc::new(turso_core::storage::database::DatabaseFile::new(
-            file,
-        )))
+        .storage(Arc::new(
+            zefirdb_core::storage::database::DatabaseFile::new(file),
+        ))
         .db_opts(DatabaseOpts::new().with_encryption(true).with_mvcc(mvcc));
     let encrypted = base
         .clone()
@@ -38,7 +38,7 @@ fn manager_schedule(
         let db = Database::open(io.clone(), path, encrypted.clone()).unwrap();
         let conn = db
             .connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(key(CipherMode::Aegis256, 1))),
             )
             .unwrap();
@@ -205,7 +205,7 @@ fn manager_schedule(
                 actor.waiting_epoch = None;
                 if let Some(db) = &actor.db {
                     let result = db.connect(
-                        ConnectOpts::new(turso_core::SessionRole::Superuser)
+                        ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                             .with_encryption_key(actor.key.clone()),
                     );
                     let peer_created = index == 1 && !creator_established;
@@ -336,7 +336,7 @@ fn manager_schedule(
     );
     let db = opened.unwrap();
     let connected = db.connect(
-        ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(recovery_key),
+        ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(recovery_key),
     );
     assert!(
         connected.is_ok(),
@@ -364,7 +364,7 @@ fn manager_schedule(
         trace.observe("the replacement waiter wrote and read the marker");
         assert!(
             db.connect(
-                ConnectOpts::new(turso_core::SessionRole::Superuser)
+                ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                     .with_encryption_key(Some(key(CipherMode::Aegis256, 1)))
             )
             .is_err(),
@@ -441,16 +441,16 @@ fn page_one_schedule(
         OpenOptions::new(Arc::new(SqliteDialect))
             .db_opts(DatabaseOpts::new().with_encryption(true))
             .encryption(encryption_options(cipher, 1))
-            .page_size(turso_core::storage::sqlite3_ondisk::PageSize::new(page_size).unwrap()),
+            .page_size(zefirdb_core::storage::sqlite3_ondisk::PageSize::new(page_size).unwrap()),
     )
     .unwrap();
     let writer = db
         .connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(key(cipher, 1))),
         )
         .unwrap();
-    let reader_opts = ConnectOpts::new(turso_core::SessionRole::Superuser).with_encryption_key(
+    let reader_opts = ConnectOpts::new(zefirdb_core::SessionRole::Superuser).with_encryption_key(
         match credential {
             Credential::Missing => None,
             Credential::Wrong | Credential::WrongCipher => Some(key(cipher, 2)),
@@ -580,7 +580,7 @@ fn page_one_schedule(
                 }
             }
             Action::Drop(index) => {
-                actors[index].connect_state = turso_core::ConnectAsyncState::new();
+                actors[index].connect_state = zefirdb_core::ConnectAsyncState::new();
                 actors[index].connection = None;
                 actors[index].pending = None;
                 actors[index].done = true;
@@ -640,7 +640,7 @@ fn page_one_schedule(
     io.set_owner("recovery");
     let recovery = db
         .connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(key(cipher, 1))),
         )
         .unwrap();
@@ -680,13 +680,13 @@ fn page_one_schedule(
         }
     }
     assert!(
-        db.connect(ConnectOpts::new(turso_core::SessionRole::Superuser))
+        db.connect(ConnectOpts::new(zefirdb_core::SessionRole::Superuser))
             .is_err(),
         "a keyless connection opened an encrypted database"
     );
     assert!(
         db.connect(
-            ConnectOpts::new(turso_core::SessionRole::Superuser)
+            ConnectOpts::new(zefirdb_core::SessionRole::Superuser)
                 .with_encryption_key(Some(key(cipher, 2)))
         )
         .is_err(),
@@ -704,7 +704,7 @@ enum Credential {
 
 struct Actor {
     connect_opts: Option<ConnectOpts>,
-    connect_state: turso_core::ConnectAsyncState,
+    connect_state: zefirdb_core::ConnectAsyncState,
     connection: Option<Arc<Connection>>,
     pending: Option<IOCompletions>,
     done: bool,
@@ -715,7 +715,7 @@ impl Actor {
         Self {
             connection: None,
             connect_opts: Some(opts),
-            connect_state: turso_core::ConnectAsyncState::new(),
+            connect_state: zefirdb_core::ConnectAsyncState::new(),
             pending: None,
             done: false,
         }
@@ -724,7 +724,7 @@ impl Actor {
     fn new(connection: Arc<Connection>) -> Self {
         Self {
             connect_opts: None,
-            connect_state: turso_core::ConnectAsyncState::new(),
+            connect_state: zefirdb_core::ConnectAsyncState::new(),
             connection: Some(connection),
             pending: None,
             done: false,
@@ -800,10 +800,10 @@ impl Trace {
     }
 }
 
-fn injected_io_error(error: &LimboError) -> bool {
+fn injected_io_error(error: &ZefirError) -> bool {
     matches!(
         error,
-        LimboError::CompletionError(turso_core::CompletionError::IOError(_, "queued_io"))
+        ZefirError::CompletionError(zefirdb_core::CompletionError::IOError(_, "queued_io"))
     )
 }
 

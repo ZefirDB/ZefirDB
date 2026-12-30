@@ -292,8 +292,8 @@ class Database:
             """
             SELECT
                 c.*,
-                ct.classification AS turso_classification,
-                ct.stderr_output AS turso_stderr,
+                ct.classification AS zefirdb_classification,
+                ct.stderr_output AS zefirdb_stderr,
                 sc.sqlite_classification,
                 sc.is_bug,
                 sc.bug_category
@@ -317,7 +317,7 @@ class Database:
                 c.content_hash,
                 c.finding_type,
                 c.instance_count,
-                ct.classification AS turso_classification,
+                ct.classification AS zefirdb_classification,
                 sc.bug_category,
                 LENGTH(c.sql_content) AS sql_length
             FROM crashes c

@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_crash_instances_crash_id ON crash_instances(crash
 CREATE INDEX IF NOT EXISTS idx_crash_instances_session_id ON crash_instances(session_id);
 CREATE INDEX IF NOT EXISTS idx_crash_instances_file_path ON crash_instances(file_path);
 
--- Crash test results against tursodb
+-- Crash test results against zefirdb
 CREATE TABLE IF NOT EXISTS crash_tests (
     test_id INTEGER PRIMARY KEY AUTOINCREMENT,
     crash_id INTEGER NOT NULL UNIQUE,
@@ -101,7 +101,7 @@ SELECT
     c.finding_type,
     c.instance_count,
     c.first_seen,
-    ct.classification AS turso_classification,
+    ct.classification AS zefirdb_classification,
     sc.sqlite_classification,
     sc.is_bug,
     sc.bug_category,

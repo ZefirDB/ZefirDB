@@ -38,11 +38,11 @@ printf '[orb setup] System packages ready in %ss\n' "$((SECONDS - step_started))
 
 printf '\n[orb setup] Checking shell tool paths\n'
 step_started=$SECONDS
-profile_marker='# turso orb tool paths'
+profile_marker='# zefirdb orb tool paths'
 if ! grep -Fqx "$profile_marker" "$HOME/.bash_profile" 2>/dev/null; then
     cat >> "$HOME/.bash_profile" <<'EOF'
 
-# turso orb tool paths
+# zefirdb orb tool paths
 for directory in "$HOME/.cargo/bin" "$HOME/.local/bin" /usr/local/go/bin "$HOME/.local/node-v24/bin"; do
     case ":$PATH:" in
         *":$directory:"*) ;;
@@ -56,7 +56,7 @@ fi
 if ! grep -Fq '$HOME/.local/node-v24/bin' "$HOME/.bash_profile"; then
     cat >> "$HOME/.bash_profile" <<'EOF'
 
-# turso orb Node tool path
+# zefirdb orb Node tool path
 case ":$PATH:" in
     *":$HOME/.local/node-v24/bin:"*) ;;
     *) export PATH="$HOME/.local/node-v24/bin:$PATH" ;;

@@ -4,11 +4,11 @@ use rand::{Rng, RngCore, SeedableRng};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
-use turso::{Builder, Database, EncryptionOpts, Result};
+use zefirdb::{Builder, Database, EncryptionOpts, Result};
 
 #[derive(Parser)]
 #[command(name = "encryption-throughput")]
-#[command(about = "Encryption throughput benchmark on Turso DB")]
+#[command(about = "Encryption throughput benchmark on ZefirDB DB")]
 struct Args {
     /// More than one thread does not work yet
     #[arg(short = 't', long = "threads", default_value = "1")]
@@ -238,7 +238,7 @@ async fn main() -> Result<()> {
     };
     let avg_ops_per_txn = (total_operations as f64) / (total_transactions as f64);
 
-    // Turso DB is too damn fast, so lets measure latencies in microseconds
+    // ZefirDB DB is too damn fast, so lets measure latencies in microseconds
     let avg_read_latency_us = if total_reads > 0 {
         total_read_time.as_micros() as f64 / total_reads as f64
     } else {
@@ -387,7 +387,7 @@ async fn worker_thread(
                     let row = conn
                         .query(
                             "SELECT data FROM test_table WHERE id = ?",
-                            turso::params::Params::Positional(vec![turso::Value::Integer(
+                            zefirdb::params::Params::Positional(vec![zefirdb::Value::Integer(
                                 read_id as i64,
                             )]),
                         )
@@ -397,7 +397,7 @@ async fn worker_thread(
 
                     match row {
                         Ok(_) => stats.reads_found += 1,
-                        Err(turso::Error::QueryReturnedNoRows) => stats.reads_not_found += 1,
+                        Err(zefirdb::Error::QueryReturnedNoRows) => stats.reads_not_found += 1,
                         Err(e) => return Err(e),
                     };
                     stats.reads_completed += 1;
@@ -407,9 +407,9 @@ async fn worker_thread(
 
                     let write_start = Instant::now();
                     insert_stmt
-                        .execute(turso::params::Params::Positional(vec![
-                            turso::Value::Integer(id as i64),
-                            turso::Value::Text(format!("data_{id}")),
+                        .execute(zefirdb::params::Params::Positional(vec![
+                            zefirdb::Value::Integer(id as i64),
+                            zefirdb::Value::Text(format!("data_{id}")),
                         ]))
                         .await?;
                     let write_elapsed = write_start.elapsed();
@@ -428,9 +428,9 @@ async fn worker_thread(
                 // we want to compare overhead of encryption.
                 let write_start = Instant::now();
                 insert_stmt
-                    .execute(turso::params::Params::Positional(vec![
-                        turso::Value::Integer(id as i64),
-                        turso::Value::Text(format!("data_{id}")),
+                    .execute(zefirdb::params::Params::Positional(vec![
+                        zefirdb::Value::Integer(id as i64),
+                        zefirdb::Value::Text(format!("data_{id}")),
                     ]))
                     .await?;
                 let write_elapsed = write_start.elapsed();

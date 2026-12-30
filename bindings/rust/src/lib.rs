@@ -1,6 +1,6 @@
-//! # Turso bindings for Rust
+//! # ZefirDB bindings for Rust
 //!
-//! Turso is an in-process SQL database engine, compatible with SQLite.
+//! ZefirDB is an in-process SQL database engine, compatible with SQLite.
 //!
 //! ## Getting Started
 //!
@@ -8,7 +8,7 @@
 //!
 //! ```rust,no_run
 //! # async fn run() {
-//! use turso::Builder;
+//! use zefirdb::Builder;
 //!
 //! let db = Builder::new_local(":memory:").build().await.unwrap();
 //! let conn = db.connect().unwrap();
@@ -21,7 +21,7 @@
 //!
 //! ```rust,no_run
 //! # async fn run() {
-//! # use turso::Builder;
+//! # use zefirdb::Builder;
 //! # let db = Builder::new_local(":memory:").build().await.unwrap();
 //! # let conn = db.connect().unwrap();
 //! let mut stmt = conn.prepare("SELECT * FROM users WHERE email = ?1").await.unwrap();
@@ -45,9 +45,9 @@ pub mod value;
 
 pub use batch::{BatchResult, BatchStatement, IntoBatchStatement};
 pub use connection::Connection;
-use turso_sdk_kit::rsapi::TursoError;
-pub use turso_sdk_kit::IoBackend;
 pub use value::Value;
+use zefirdb_sdk_kit::rsapi::ZefirDBError;
+pub use zefirdb_sdk_kit::IoBackend;
 
 pub use params::params_from_iter;
 pub use params::IntoParams;
@@ -61,8 +61,8 @@ use std::task::Poll;
 // Re-exports rows
 pub use crate::rows::{Row, Rows};
 
-// Re-export turso_core
-pub use turso_core as core;
+// Re-export zefirdb_core
+pub use zefirdb_core as core;
 
 /// Assert that a type implements both Send and Sync at compile time.
 /// Usage: assert_send_sync!(MyType);
@@ -141,21 +141,21 @@ pub enum Error {
     },
 }
 
-impl From<turso_sdk_kit::rsapi::TursoError> for Error {
-    fn from(value: turso_sdk_kit::rsapi::TursoError) -> Self {
+impl From<zefirdb_sdk_kit::rsapi::ZefirDBError> for Error {
+    fn from(value: zefirdb_sdk_kit::rsapi::ZefirDBError) -> Self {
         match value {
-            turso_sdk_kit::rsapi::TursoError::Busy(err) => Error::Busy(err),
-            turso_sdk_kit::rsapi::TursoError::BusySnapshot(err) => Error::BusySnapshot(err),
-            turso_sdk_kit::rsapi::TursoError::Interrupt(err) => Error::Interrupt(err),
-            turso_sdk_kit::rsapi::TursoError::Error(err) => Error::Error(err),
-            turso_sdk_kit::rsapi::TursoError::Misuse(err) => Error::Misuse(err),
-            turso_sdk_kit::rsapi::TursoError::Constraint(err) => Error::Constraint(err),
-            turso_sdk_kit::rsapi::TursoError::Readonly(err) => Error::Readonly(err),
-            turso_sdk_kit::rsapi::TursoError::DatabaseFull(err) => Error::DatabaseFull(err),
-            turso_sdk_kit::rsapi::TursoError::NotAdb(err) => Error::NotAdb(err),
-            turso_sdk_kit::rsapi::TursoError::Corrupt(err) => Error::Corrupt(err),
-            turso_sdk_kit::rsapi::TursoError::IoError(kind, op) => Error::IoError(kind, op),
-            turso_sdk_kit::rsapi::TursoError::Mismatch(err) => Error::Mismatch(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Busy(err) => Error::Busy(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::BusySnapshot(err) => Error::BusySnapshot(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Interrupt(err) => Error::Interrupt(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Error(err) => Error::Error(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Misuse(err) => Error::Misuse(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Constraint(err) => Error::Constraint(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Readonly(err) => Error::Readonly(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::DatabaseFull(err) => Error::DatabaseFull(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::NotAdb(err) => Error::NotAdb(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Corrupt(err) => Error::Corrupt(err),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::IoError(kind, op) => Error::IoError(kind, op),
+            zefirdb_sdk_kit::rsapi::ZefirDBError::Mismatch(err) => Error::Mismatch(err),
         }
     }
 }
@@ -163,7 +163,7 @@ impl From<turso_sdk_kit::rsapi::TursoError> for Error {
 pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 pub type Result<T> = std::result::Result<T, Error>;
-pub type EncryptionOpts = turso_sdk_kit::rsapi::EncryptionOpts;
+pub type EncryptionOpts = zefirdb_sdk_kit::rsapi::EncryptionOpts;
 
 /// A builder for `Database`.
 pub struct Builder {
@@ -180,8 +180,8 @@ pub struct Builder {
     enable_without_rowid: bool,
     enable_mvcc_passive_checkpoint: bool,
     vfs: IoBackend,
-    encryption_opts: Option<turso_sdk_kit::rsapi::EncryptionOpts>,
-    io: Option<Arc<dyn turso_core::IO>>,
+    encryption_opts: Option<zefirdb_sdk_kit::rsapi::EncryptionOpts>,
+    io: Option<Arc<dyn zefirdb_core::IO>>,
 }
 
 impl Builder {
@@ -211,7 +211,7 @@ impl Builder {
         self
     }
 
-    pub fn with_encryption(mut self, opts: turso_sdk_kit::rsapi::EncryptionOpts) -> Self {
+    pub fn with_encryption(mut self, opts: zefirdb_sdk_kit::rsapi::EncryptionOpts) -> Self {
         self.encryption_opts = Some(opts);
         self
     }
@@ -282,7 +282,7 @@ impl Builder {
     }
 
     /// Can pass custom IO implementation
-    pub fn with_io_impl(mut self, io: Arc<dyn turso_core::IO>) -> Self {
+    pub fn with_io_impl(mut self, io: Arc<dyn zefirdb_core::IO>) -> Self {
         self.io = Some(io);
         self
     }
@@ -335,8 +335,8 @@ impl Builder {
     #[allow(unused_variables, clippy::arc_with_non_send_sync)]
     pub async fn build(self) -> Result<Database> {
         let features = self.build_features_string();
-        let db =
-            turso_sdk_kit::rsapi::TursoDatabase::new(turso_sdk_kit::rsapi::TursoDatabaseConfig {
+        let db = zefirdb_sdk_kit::rsapi::ZefirDatabase::new(
+            zefirdb_sdk_kit::rsapi::ZefirDatabaseConfig {
                 path: self.path,
                 experimental_features: features,
                 async_io: true,
@@ -346,11 +346,12 @@ impl Builder {
                 db_file: None,
                 page_codec: None,
                 open_flags: if self.read_only {
-                    turso_core::OpenFlags::ReadOnly
+                    zefirdb_core::OpenFlags::ReadOnly
                 } else {
-                    turso_core::OpenFlags::default()
+                    zefirdb_core::OpenFlags::default()
                 },
-            });
+            },
+        );
         while let Some(io_c) = db.open()?.io() {
             // At this point IO must already be created
             let io = db
@@ -358,7 +359,7 @@ impl Builder {
                 .expect("IO must have been set on the first call to db open");
             io_c.wait_async(io.as_ref())
                 .await
-                .map_err(TursoError::from)?;
+                .map_err(ZefirDBError::from)?;
         }
         Ok(Database { inner: db })
     }
@@ -369,7 +370,7 @@ impl Builder {
 /// The `Database` object points to a database and allows you to connect to it
 #[derive(Clone)]
 pub struct Database {
-    inner: Arc<turso_sdk_kit::rsapi::TursoDatabase>,
+    inner: Arc<zefirdb_sdk_kit::rsapi::ZefirDatabase>,
 }
 
 impl Debug for Database {
@@ -390,7 +391,7 @@ impl Database {
 #[derive(Clone)]
 pub struct Statement {
     conn: Connection,
-    inner: Arc<Mutex<Box<turso_sdk_kit::rsapi::TursoStatement>>>,
+    inner: Arc<Mutex<Box<zefirdb_sdk_kit::rsapi::ZefirStatement>>>,
 }
 
 struct Execute {
@@ -424,7 +425,7 @@ impl Statement {
     fn step(&self, columns: usize, cx: &mut std::task::Context<'_>) -> Poll<Result<Option<Row>>> {
         let mut stmt = self.inner.lock().unwrap();
         match stmt.step(Some(cx.waker()))? {
-            turso_sdk_kit::rsapi::TursoStatusCode::Row => {
+            zefirdb_sdk_kit::rsapi::ZefirStatusCode::Row => {
                 let mut values = smallvec::SmallVec::with_capacity(columns);
                 for i in 0..columns {
                     let value = stmt.row_value(i)?;
@@ -432,8 +433,8 @@ impl Statement {
                 }
                 Poll::Ready(Ok(Some(Row { values })))
             }
-            turso_sdk_kit::rsapi::TursoStatusCode::Done => Poll::Ready(Ok(None)),
-            turso_sdk_kit::rsapi::TursoStatusCode::Io => {
+            zefirdb_sdk_kit::rsapi::ZefirStatusCode::Done => Poll::Ready(Ok(None)),
+            zefirdb_sdk_kit::rsapi::ZefirStatusCode::Io => {
                 stmt.run_io()?;
                 if let Some(extra_io) = &self.conn.extra_io {
                     extra_io(cx.waker().clone())?;

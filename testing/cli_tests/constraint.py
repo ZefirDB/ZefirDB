@@ -8,7 +8,7 @@ import tempfile
 from enum import Enum
 
 from cli_tests import console
-from cli_tests.test_turso_cli import TestTursoShell
+from cli_tests.test_zefirdb_cli import TestZefirShell
 from faker import Faker
 from faker.providers.lorem.en_US import Provider as P
 from pydantic import BaseModel
@@ -248,27 +248,27 @@ class ConstraintTest(BaseModel):
 
     def run(
         self,
-        limbo: TestTursoShell,
+        zefirdb: TestZefirShell,
     ):
         big_stmt = [self.table.create_table()]
         for insert_stmt in self.insert_stmts:
             big_stmt.append(insert_stmt)
 
-        limbo.run_test("Inserting values into table", "\n".join(big_stmt), "")
+        zefirdb.run_test("Inserting values into table", "\n".join(big_stmt), "")
 
         for insert_stmt in self.insert_errors:
-            limbo.run_test_fn(
+            zefirdb.run_test_fn(
                 insert_stmt,
                 lambda val: "Runtime error: UNIQUE constraint failed" in val,
             )
-        limbo.run_test(
+        zefirdb.run_test(
             "Nothing was inserted after error",
             f"SELECT count(*) from {self.table.name};",
             str(len(self.insert_stmts)),
         )
 
         for update_stmt in self.update_errors:
-            limbo.run_test_fn(
+            zefirdb.run_test_fn(
                 update_stmt,
                 lambda val: "Runtime error: UNIQUE constraint failed" in val,
             )
@@ -333,24 +333,24 @@ def custom_test_1() -> ConstraintTest:
     )
 
 
-def custom_test_2(limbo: TestTursoShell):
+def custom_test_2(zefirdb: TestZefirShell):
     create = "CREATE TABLE users (id INT PRIMARY KEY, username TEXT);"
     first_insert = "INSERT INTO users VALUES (1, 'alice');"
-    limbo.run_test("Create unique INT index", create + first_insert, "")
+    zefirdb.run_test("Create unique INT index", create + first_insert, "")
     fail_insert = "INSERT INTO users VALUES (1, 'bob');"
-    limbo.run_test_fn(
+    zefirdb.run_test_fn(
         fail_insert,
         lambda val: "Runtime error: UNIQUE constraint failed" in val,
     )
 
 
 # Issue #1482
-def regression_test_update_single_key(limbo: TestTursoShell):
+def regression_test_update_single_key(zefirdb: TestZefirShell):
     create = "CREATE TABLE t(a unique);"
     first_insert = "INSERT INTO t VALUES (1);"
-    limbo.run_test("Create simple table with 1 unique value", create + first_insert, "")
+    zefirdb.run_test("Create simple table with 1 unique value", create + first_insert, "")
     update_single = "UPDATE t SET a=1 WHERE a=1;"
-    limbo.run_test("Update one single key to the same value", update_single, "")
+    zefirdb.run_test("Update one single key to the same value", update_single, "")
 
 
 def all_tests() -> list[ConstraintTest]:
@@ -374,9 +374,9 @@ def main():
         with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
             try:
                 # Use with syntax to automatically close shell on error
-                with TestTursoShell("") as limbo:
-                    limbo.execute_dot(f".open {tmp.name}")
-                    test.run(limbo)
+                with TestZefirShell("") as zefirdb:
+                    zefirdb.execute_dot(f".open {tmp.name}")
+                    test.run(zefirdb)
             except Exception as e:
                 console.error(f"Test FAILED: {e}")
                 console.debug(test.table.create_table(), test.insert_stmts)
@@ -386,9 +386,9 @@ def main():
     for test in tests:
         with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
             try:
-                with TestTursoShell("") as limbo:
-                    limbo.execute_dot(f".open {tmp.name}")
-                    test(limbo)
+                with TestZefirShell("") as zefirdb:
+                    zefirdb.execute_dot(f".open {tmp.name}")
+                    test(zefirdb)
             except Exception as e:
                 console.error(f"Test FAILED: {e}")
                 exit(1)

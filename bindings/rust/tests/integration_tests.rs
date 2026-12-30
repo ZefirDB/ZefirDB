@@ -1,5 +1,5 @@
 use tokio::fs;
-use turso::{Builder, EncryptionOpts, Error, Value};
+use zefirdb::{Builder, EncryptionOpts, Error, Value};
 
 #[derive(Debug, PartialEq, Eq)]
 struct DirectorySnapshot {
@@ -843,7 +843,7 @@ async fn test_query_without_reset_does_not_panic() {
             .unwrap();
     }
 
-    let mut stmts: Vec<Option<turso::Statement>> = Vec::new();
+    let mut stmts: Vec<Option<zefirdb::Statement>> = Vec::new();
 
     for round in 0..4 {
         for i in 0..30 {
@@ -1312,7 +1312,7 @@ async fn test_prepare_cached_batch_insert_delete_pattern() {
         duration.as_secs() as i64
     }
 
-    async fn insert_hosts(conn: &turso::Connection, hosts: &[Host]) -> Result<(), Error> {
+    async fn insert_hosts(conn: &zefirdb::Connection, hosts: &[Host]) -> Result<(), Error> {
         if hosts.is_empty() {
             return Ok(());
         }
@@ -1738,7 +1738,7 @@ async fn test_generated_columns_work_without_a_flag() {
 }
 
 // Helper to collect all integer values from a single-column query.
-async fn collect_ids(conn: &turso::Connection, sql: &str) -> Vec<i64> {
+async fn collect_ids(conn: &zefirdb::Connection, sql: &str) -> Vec<i64> {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let mut ids = Vec::new();
     while let Some(row) = rows.next().await.unwrap() {
@@ -1993,12 +1993,12 @@ async fn test_busy_timeout_pragma_does_not_wait_on_unrelated_writer() {
 }
 
 /// Helper: create MVCC-enabled file-backed database with given schema
-async fn setup_mvcc_db(schema: &str) -> (turso::Database, tempfile::TempDir) {
+async fn setup_mvcc_db(schema: &str) -> (zefirdb::Database, tempfile::TempDir) {
     setup_mvcc_db_with_options(schema).await
 }
 
 /// Helper: create MVCC-enabled file-backed database with options
-async fn setup_mvcc_db_with_options(schema: &str) -> (turso::Database, tempfile::TempDir) {
+async fn setup_mvcc_db_with_options(schema: &str) -> (zefirdb::Database, tempfile::TempDir) {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("test.db");
     let builder = Builder::new_local(db_path.to_str().unwrap());
@@ -2018,7 +2018,7 @@ async fn setup_mvcc_db_with_options(schema: &str) -> (turso::Database, tempfile:
 }
 
 /// Helper: query a single i64 value
-async fn query_i64(conn: &turso::Connection, sql: &str) -> i64 {
+async fn query_i64(conn: &zefirdb::Connection, sql: &str) -> i64 {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let row = rows.next().await.unwrap().unwrap();
     row.get::<i64>(0).unwrap()
@@ -2149,12 +2149,12 @@ async fn test_mvcc_savepoint_rollback_does_not_reuse_restored_rowid() {
     }
 }
 
-async fn drain_query(conn: &turso::Connection, sql: &str) {
+async fn drain_query(conn: &zefirdb::Connection, sql: &str) {
     let mut rows = conn.query(sql, ()).await.unwrap();
     while rows.next().await.unwrap().is_some() {}
 }
 
-async fn collect_values(conn: &turso::Connection, sql: &str) -> Vec<Vec<Value>> {
+async fn collect_values(conn: &zefirdb::Connection, sql: &str) -> Vec<Vec<Value>> {
     let mut rows = conn.query(sql, ()).await.unwrap();
     let mut output = Vec::new();
     while let Some(row) = rows.next().await.unwrap() {
@@ -2349,7 +2349,9 @@ async fn test_ghost_commits() {
                         .await
                     {
                         Ok(_) => successes += 1,
-                        Err(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => errors += 1, // Busy("database is locked")
+                        Err(zefirdb::Error::Busy(_) | zefirdb::Error::BusySnapshot(_)) => {
+                            errors += 1
+                        } // Busy("database is locked")
                         Err(e) => panic!("unexpected error: {e:?}"),
                     }
                 }
@@ -2384,7 +2386,7 @@ async fn test_ghost_commits() {
 
 /// AUTOINCREMENT is supported in MVCC mode via the sequence-backed
 /// implementation: each AUTOINCREMENT table implicitly creates a
-/// `__turso_internal_seq___turso_internal_autoincrement_<table>` backing
+/// `__zefirdb_internal_seq___zefirdb_internal_autoincrement_<table>` backing
 /// table, and rowid allocation goes through the shared Sequence atomic so
 /// concurrent inserts don't conflict on `sqlite_sequence`. Verify CREATE
 /// TABLE with AUTOINCREMENT succeeds and assigns monotonic rowids.
@@ -2416,7 +2418,7 @@ async fn test_invalid_transaction_state_on_rows_drop() {
     CREATE TABLE t(id INTEGER PRIMARY KEY, v INTEGER);
     INSERT INTO t(v) VALUES (1), (2), (3);";
     const SQL_QUERY: &str = "SELECT v FROM t;";
-    let mut conn = turso::Builder::new_local(":memory:")
+    let mut conn = zefirdb::Builder::new_local(":memory:")
         .build()
         .await
         .unwrap()
@@ -2474,7 +2476,7 @@ async fn test_multiprocess_wal_second_process_open() {
         .arg("multiprocess_wal_second_open_child_process")
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     let child_stdout = String::from_utf8_lossy(&child_output.stdout);
@@ -2488,7 +2490,7 @@ async fn test_multiprocess_wal_second_process_open() {
 #[cfg(all(unix, target_pointer_width = "64"))]
 #[tokio::test]
 async fn multiprocess_wal_second_open_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -2557,7 +2559,7 @@ async fn test_typed_numeric_row_conversions() {
     assert_eq!(row.get::<f64>(9).unwrap(), 9_007_199_254_740_993_i64 as f64);
 }
 
-async fn memory_connection() -> turso::Connection {
+async fn memory_connection() -> zefirdb::Connection {
     Builder::new_local(":memory:")
         .build()
         .await
@@ -2568,7 +2570,7 @@ async fn memory_connection() -> turso::Connection {
 
 #[tokio::test]
 async fn test_batch_executes_parameterized_statements_in_order() {
-    use turso::{named_params, BatchStatement};
+    use zefirdb::{named_params, BatchStatement};
 
     let conn = memory_connection().await;
     let results = conn
@@ -2696,7 +2698,7 @@ async fn test_batch_joins_an_open_transaction() {
 
 #[tokio::test]
 async fn test_empty_batch_returns_no_results() {
-    use turso::{transaction::TransactionBehavior, BatchStatement};
+    use zefirdb::{transaction::TransactionBehavior, BatchStatement};
 
     let conn = memory_connection().await;
     let results = conn.batch(Vec::<BatchStatement>::new()).await.unwrap();
@@ -2710,7 +2712,7 @@ async fn test_empty_batch_returns_no_results() {
 
 #[tokio::test]
 async fn test_transactional_batch_commits_atomically() {
-    use turso::transaction::TransactionBehavior;
+    use zefirdb::transaction::TransactionBehavior;
 
     let conn = memory_connection().await;
     conn.execute("CREATE TABLE t (x INTEGER)", ())
@@ -2737,7 +2739,7 @@ async fn test_transactional_batch_commits_atomically() {
 
 #[tokio::test]
 async fn test_transactional_batch_rolls_back_on_failure() {
-    use turso::transaction::TransactionBehavior;
+    use zefirdb::transaction::TransactionBehavior;
 
     let conn = memory_connection().await;
     conn.execute("CREATE TABLE t (x INTEGER)", ())
@@ -2768,7 +2770,7 @@ async fn test_transactional_batch_rolls_back_on_failure() {
 
 #[tokio::test]
 async fn test_batch_validates_every_parameter_before_execution() {
-    use turso::BatchStatement;
+    use zefirdb::BatchStatement;
 
     let conn = memory_connection().await;
     conn.execute("CREATE TABLE t (x REAL)", ()).await.unwrap();
@@ -2797,7 +2799,7 @@ async fn test_batch_validates_every_parameter_before_execution() {
 
 #[tokio::test]
 async fn test_transactional_batch_rejects_transaction_control_before_execution() {
-    use turso::{transaction::TransactionBehavior, BatchStatement};
+    use zefirdb::{transaction::TransactionBehavior, BatchStatement};
 
     let conn = memory_connection().await;
     conn.execute("CREATE TABLE t (x INTEGER)", ())
@@ -2850,7 +2852,7 @@ async fn test_batch_does_not_start_while_another_operation_is_active() {
 
 #[tokio::test]
 async fn test_transactional_batch_joins_an_open_transaction() {
-    use turso::transaction::TransactionBehavior;
+    use zefirdb::transaction::TransactionBehavior;
 
     let mut conn = memory_connection().await;
     conn.execute("CREATE TABLE t (x INTEGER)", ())
@@ -2876,7 +2878,7 @@ async fn test_transactional_batch_joins_an_open_transaction() {
 const RUNAWAY_COUNT: &str =
     "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
 
-async fn first_row_error(conn: &turso::Connection, sql: &str) -> Error {
+async fn first_row_error(conn: &zefirdb::Connection, sql: &str) -> Error {
     let mut rows = conn.query(sql, ()).await.unwrap();
     match rows.next().await {
         Err(err) => err,

@@ -2,7 +2,7 @@
 
 # SQLite binds a date and time function in a CHECK constraint, an index or a
 # generated column. A call fails when it reads the clock or the local time
-# zone (sqlite3NotPureFunc). Before, Turso refused 'now' in CREATE, accepted
+# zone (sqlite3NotPureFunc). Before, ZefirDB refused 'now' in CREATE, accepted
 # it in a CHECK, and accepted a 'now' that came from a column value.
 
 test check-date-now {

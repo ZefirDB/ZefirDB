@@ -1,14 +1,14 @@
 use std::process::Command;
 use std::time::Duration;
-use turso_core::security::roles::SessionRole;
-use turso_core::storage::database::DatabaseFile;
-use turso_core::storage::sqlite3_ondisk::{WAL_FRAME_HEADER_SIZE, WAL_HEADER_SIZE};
-use turso_core::sync::Arc;
-use turso_core::*;
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::storage::database::DatabaseFile;
+use zefirdb_core::storage::sqlite3_ondisk::{WAL_FRAME_HEADER_SIZE, WAL_HEADER_SIZE};
+use zefirdb_core::sync::Arc;
+use zefirdb_core::*;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(all(target_os = "windows", feature = "win_iocp"))]
-use turso_core::WindowsIOCP;
+use zefirdb_core::WindowsIOCP;
 
 const MULTIPROCESS_SEQUENCE_NEXTVAL_CHILD_TEST: &str =
     "multiprocess::multiprocess_sequence_nextval_child_process";
@@ -62,7 +62,7 @@ fn get_rows(conn: &Arc<Connection>, query: &str) -> Vec<Vec<Value>> {
     for _attempt in 0..3 {
         let mut stmt = match conn.prepare(query) {
             Ok(s) => s,
-            Err(LimboError::SchemaUpdated) => {
+            Err(ZefirError::SchemaUpdated) => {
                 conn.maybe_reparse_schema().unwrap();
                 continue;
             }
@@ -74,7 +74,7 @@ fn get_rows(conn: &Arc<Connection>, query: &str) -> Vec<Vec<Value>> {
             Ok(())
         }) {
             Ok(()) => return rows,
-            Err(LimboError::SchemaUpdated) => {
+            Err(ZefirError::SchemaUpdated) => {
                 drop(stmt);
                 conn.maybe_reparse_schema().unwrap();
                 continue;
@@ -132,7 +132,7 @@ fn database_open_without_experimental_multiprocess_wal_rejects_second_process() 
         .arg(DEFAULT_LOCKED_DB_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -156,7 +156,7 @@ fn database_open_with_experimental_multiprocess_wal_rejects_unsupported_io_backe
     )
     .expect_err("multiprocess WAL should reject IO backends without shared coordination");
     assert!(
-        matches!(err, LimboError::InvalidArgument(ref message) if message.contains("active IO backend")),
+        matches!(err, ZefirError::InvalidArgument(ref message) if message.contains("active IO backend")),
         "expected InvalidArgument about unsupported IO backend, got {err:?}"
     );
 }
@@ -176,7 +176,7 @@ fn multiprocess_wal_rejects_journal_mode_mvcc_pragma() {
         .execute("PRAGMA journal_mode = mvcc")
         .expect_err("switching a multiprocess-coordinated database to MVCC must be rejected");
     assert!(
-        matches!(err, LimboError::InvalidArgument(ref message) if message.contains("multiprocess")),
+        matches!(err, ZefirError::InvalidArgument(ref message) if message.contains("multiprocess")),
         "expected InvalidArgument about multiprocess WAL, got {err:?}"
     );
 }
@@ -203,7 +203,7 @@ fn multiprocess_wal_rejects_opening_mvcc_database() {
     let err = open_multiprocess_db(io, db_path_str)
         .expect_err("opening an MVCC-marked database with multiprocess WAL must be rejected");
     assert!(
-        matches!(err, LimboError::InvalidArgument(ref message) if message.contains("MVCC")),
+        matches!(err, ZefirError::InvalidArgument(ref message) if message.contains("MVCC")),
         "expected InvalidArgument about MVCC, got {err:?}"
     );
 }
@@ -223,7 +223,7 @@ fn database_open_with_experimental_multiprocess_wal_rejects_second_default_proce
         .arg(DEFAULT_LOCKED_DB_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -249,7 +249,7 @@ fn database_open_without_experimental_multiprocess_wal_rejects_second_multiproce
         .arg(MULTIPROCESS_SHM_EXPECT_OPEN_FAILURE_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -280,7 +280,7 @@ fn database_open_async_with_default_flags_allows_second_multiprocess_process() {
         .arg(MULTIPROCESS_ASYNC_OPEN_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -293,7 +293,7 @@ fn database_open_async_with_default_flags_allows_second_multiprocess_process() {
 
 #[test]
 fn multiprocess_async_open_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -307,7 +307,7 @@ fn multiprocess_async_open_child_process() {
 
 #[test]
 fn default_locked_db_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -315,14 +315,14 @@ fn default_locked_db_child_process() {
     let err = Database::open_file(io, db_path.to_str().unwrap(), Arc::new(SqliteDialect))
         .expect_err("default non-multiprocess open should stay DB-file locked across processes");
     assert!(
-        matches!(err, LimboError::LockingError(_)),
+        matches!(err, ZefirError::LockingError(_)),
         "expected LockingError from second default open, got {err:?}"
     );
 }
 
 #[test]
 fn multiprocess_shm_expect_open_failure_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -330,7 +330,7 @@ fn multiprocess_shm_expect_open_failure_child_process() {
     let err = open_multiprocess_db(io, db_path.to_str().unwrap())
         .expect_err("multiprocess open should fail when a legacy opener already owns the DB");
     assert!(
-        matches!(err, LimboError::LockingError(_)),
+        matches!(err, ZefirError::LockingError(_)),
         "expected LockingError from incompatible multiprocess open, got {err:?}"
     );
 }
@@ -363,7 +363,7 @@ fn plain_vacuum_rejects_multiprocess_wal_database() {
         .execute("VACUUM")
         .expect_err("VACUUM should reject on a multiprocess-WAL database");
     assert!(
-        matches!(err, LimboError::ParseError(ref msg) if msg.contains("experimental multiprocess WAL")),
+        matches!(err, ZefirError::ParseError(ref msg) if msg.contains("experimental multiprocess WAL")),
         "expected explicit multiprocess VACUUM rejection, got {err:?}"
     );
     assert_eq!(
@@ -419,15 +419,15 @@ fn memory_database_query_can_close_without_checkpointing() {
 /// the in-memory writes overlap.
 #[test]
 fn multiprocess_sequence_nextval_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let result_path = std::env::var("TURSO_MULTIPROCESS_RESULT_PATH")
-        .expect("TURSO_MULTIPROCESS_RESULT_PATH must be set for sequence child");
-    let ready_path = std::env::var("TURSO_MULTIPROCESS_READY_PATH")
-        .expect("TURSO_MULTIPROCESS_READY_PATH must be set for sequence child");
-    let go_path = std::env::var("TURSO_MULTIPROCESS_GO_PATH")
-        .expect("TURSO_MULTIPROCESS_GO_PATH must be set for sequence child");
+    let result_path = std::env::var("ZEFIRDB_MULTIPROCESS_RESULT_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_RESULT_PATH must be set for sequence child");
+    let ready_path = std::env::var("ZEFIRDB_MULTIPROCESS_READY_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_READY_PATH must be set for sequence child");
+    let go_path = std::env::var("ZEFIRDB_MULTIPROCESS_GO_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_GO_PATH must be set for sequence child");
 
     let io: Arc<dyn IO> = multiprocess_test_io();
     let db = open_multiprocess_db(io, db_path.to_str().unwrap()).unwrap();
@@ -464,7 +464,7 @@ fn multiprocess_sequence_nextval_child_process() {
         });
         match step_result {
             Ok(()) => break got.expect("nextval must produce a row"),
-            Err(LimboError::Busy) => {
+            Err(ZefirError::Busy) => {
                 if std::time::Instant::now() >= deadline {
                     panic!("child kept hitting Busy on nextval for 15s");
                 }
@@ -499,16 +499,16 @@ fn spawn_concurrent_nextval_children(db_path: &str, n: usize) -> Vec<i64> {
             .arg(MULTIPROCESS_SEQUENCE_NEXTVAL_CHILD_TEST)
             .arg("--exact")
             .arg("--nocapture")
-            .env("TURSO_MULTIPROCESS_DB_PATH", db_path)
+            .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path)
             .env(
-                "TURSO_MULTIPROCESS_RESULT_PATH",
+                "ZEFIRDB_MULTIPROCESS_RESULT_PATH",
                 result_path.to_str().unwrap(),
             )
             .env(
-                "TURSO_MULTIPROCESS_READY_PATH",
+                "ZEFIRDB_MULTIPROCESS_READY_PATH",
                 ready_path.to_str().unwrap(),
             )
-            .env("TURSO_MULTIPROCESS_GO_PATH", &go_path_str)
+            .env("ZEFIRDB_MULTIPROCESS_GO_PATH", &go_path_str)
             .spawn()
             .expect("spawn child");
         children.push(child);
@@ -670,16 +670,16 @@ fn test_multiprocess_setval_visible_to_other_process_nextval() {
         .arg(MULTIPROCESS_SEQUENCE_NEXTVAL_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .env(
-            "TURSO_MULTIPROCESS_RESULT_PATH",
+            "ZEFIRDB_MULTIPROCESS_RESULT_PATH",
             result_path.to_str().unwrap(),
         )
         .env(
-            "TURSO_MULTIPROCESS_READY_PATH",
+            "ZEFIRDB_MULTIPROCESS_READY_PATH",
             ready_path.to_str().unwrap(),
         )
-        .env("TURSO_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
+        .env("ZEFIRDB_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
         .spawn()
         .expect("spawn child");
 
@@ -717,23 +717,23 @@ fn test_multiprocess_setval_visible_to_other_process_nextval() {
 }
 
 /// Burst child: opens the DB, waits at the barrier, then loops
-/// `TURSO_MULTIPROCESS_NEXTVAL_COUNT` times calling `SELECT nextval('s')`.
+/// `ZEFIRDB_MULTIPROCESS_NEXTVAL_COUNT` times calling `SELECT nextval('s')`.
 /// Retries on Busy (WAL multiproc write lock contention is expected — the
 /// bug we're hunting is duplicate-value emission, not Busy). Writes all
 /// emitted values to the result file, one per line.
 #[test]
 fn multiprocess_sequence_nextval_burst_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let result_path = std::env::var("TURSO_MULTIPROCESS_RESULT_PATH")
-        .expect("TURSO_MULTIPROCESS_RESULT_PATH must be set for burst child");
-    let ready_path = std::env::var("TURSO_MULTIPROCESS_READY_PATH")
-        .expect("TURSO_MULTIPROCESS_READY_PATH must be set for burst child");
-    let go_path = std::env::var("TURSO_MULTIPROCESS_GO_PATH")
-        .expect("TURSO_MULTIPROCESS_GO_PATH must be set for burst child");
-    let count: usize = std::env::var("TURSO_MULTIPROCESS_NEXTVAL_COUNT")
-        .expect("TURSO_MULTIPROCESS_NEXTVAL_COUNT must be set for burst child")
+    let result_path = std::env::var("ZEFIRDB_MULTIPROCESS_RESULT_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_RESULT_PATH must be set for burst child");
+    let ready_path = std::env::var("ZEFIRDB_MULTIPROCESS_READY_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_READY_PATH must be set for burst child");
+    let go_path = std::env::var("ZEFIRDB_MULTIPROCESS_GO_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_GO_PATH must be set for burst child");
+    let count: usize = std::env::var("ZEFIRDB_MULTIPROCESS_NEXTVAL_COUNT")
+        .expect("ZEFIRDB_MULTIPROCESS_NEXTVAL_COUNT must be set for burst child")
         .parse()
         .expect("parse count");
 
@@ -759,7 +759,7 @@ fn multiprocess_sequence_nextval_burst_child_process() {
         let value = loop {
             let mut stmt = match conn.prepare("SELECT nextval('s')") {
                 Ok(s) => s,
-                Err(LimboError::Busy) => {
+                Err(ZefirError::Busy) => {
                     if std::time::Instant::now() >= deadline {
                         panic!("child timed out preparing nextval after 30s");
                     }
@@ -775,7 +775,7 @@ fn multiprocess_sequence_nextval_burst_child_process() {
             });
             match step_result {
                 Ok(()) => break got.expect("nextval must produce a row"),
-                Err(LimboError::Busy) | Err(LimboError::WriteWriteConflict) => {
+                Err(ZefirError::Busy) | Err(ZefirError::WriteWriteConflict) => {
                     if std::time::Instant::now() >= deadline {
                         panic!("child timed out on nextval after 30s of contention");
                     }
@@ -843,17 +843,20 @@ fn test_multiprocess_nextval_burst_no_duplicates() {
             .arg(MULTIPROCESS_SEQUENCE_NEXTVAL_BURST_CHILD_TEST)
             .arg("--exact")
             .arg("--nocapture")
-            .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+            .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
             .env(
-                "TURSO_MULTIPROCESS_RESULT_PATH",
+                "ZEFIRDB_MULTIPROCESS_RESULT_PATH",
                 result_path.to_str().unwrap(),
             )
             .env(
-                "TURSO_MULTIPROCESS_READY_PATH",
+                "ZEFIRDB_MULTIPROCESS_READY_PATH",
                 ready_path.to_str().unwrap(),
             )
-            .env("TURSO_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
-            .env("TURSO_MULTIPROCESS_NEXTVAL_COUNT", PER_PROCESS.to_string())
+            .env("ZEFIRDB_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
+            .env(
+                "ZEFIRDB_MULTIPROCESS_NEXTVAL_COUNT",
+                PER_PROCESS.to_string(),
+            )
             .spawn()
             .expect("spawn burst child");
         children.push(child);
@@ -924,7 +927,7 @@ fn test_multiprocess_nextval_burst_no_duplicates() {
 /// recording each assigned rowid. Mirrors the structure of
 /// `multiprocess_sequence_nextval_burst_child_process` but targets
 /// the AUTOINCREMENT code path (implicit
-/// `__turso_internal_autoincrement_t` sequence + `sqlite_sequence`
+/// `__zefirdb_internal_autoincrement_t` sequence + `sqlite_sequence`
 /// sync), which is structurally distinct from explicit
 /// `nextval('s')` and has its own multiprocess race window:
 /// the per-INSERT WAL-locked RMW against the backing table AND
@@ -932,17 +935,17 @@ fn test_multiprocess_nextval_burst_no_duplicates() {
 /// concurrent writers in other processes.
 #[test]
 fn multiprocess_autoinc_burst_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let result_path = std::env::var("TURSO_MULTIPROCESS_RESULT_PATH")
-        .expect("TURSO_MULTIPROCESS_RESULT_PATH must be set for autoinc burst child");
-    let ready_path = std::env::var("TURSO_MULTIPROCESS_READY_PATH")
-        .expect("TURSO_MULTIPROCESS_READY_PATH must be set for autoinc burst child");
-    let go_path = std::env::var("TURSO_MULTIPROCESS_GO_PATH")
-        .expect("TURSO_MULTIPROCESS_GO_PATH must be set for autoinc burst child");
-    let count: usize = std::env::var("TURSO_MULTIPROCESS_AUTOINC_COUNT")
-        .expect("TURSO_MULTIPROCESS_AUTOINC_COUNT must be set for autoinc burst child")
+    let result_path = std::env::var("ZEFIRDB_MULTIPROCESS_RESULT_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_RESULT_PATH must be set for autoinc burst child");
+    let ready_path = std::env::var("ZEFIRDB_MULTIPROCESS_READY_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_READY_PATH must be set for autoinc burst child");
+    let go_path = std::env::var("ZEFIRDB_MULTIPROCESS_GO_PATH")
+        .expect("ZEFIRDB_MULTIPROCESS_GO_PATH must be set for autoinc burst child");
+    let count: usize = std::env::var("ZEFIRDB_MULTIPROCESS_AUTOINC_COUNT")
+        .expect("ZEFIRDB_MULTIPROCESS_AUTOINC_COUNT must be set for autoinc burst child")
         .parse()
         .expect("parse count");
 
@@ -968,7 +971,7 @@ fn multiprocess_autoinc_burst_child_process() {
         let assigned = loop {
             let mut stmt = match conn.prepare("INSERT INTO t(payload) VALUES('x') RETURNING id") {
                 Ok(s) => s,
-                Err(LimboError::Busy) | Err(LimboError::WriteWriteConflict) => {
+                Err(ZefirError::Busy) | Err(ZefirError::WriteWriteConflict) => {
                     if std::time::Instant::now() >= insert_deadline {
                         panic!("autoinc child timed out preparing INSERT after 30s");
                     }
@@ -984,7 +987,7 @@ fn multiprocess_autoinc_burst_child_process() {
             });
             match step_result {
                 Ok(()) => break got.expect("INSERT RETURNING must yield a rowid"),
-                Err(LimboError::Busy) | Err(LimboError::WriteWriteConflict) => {
+                Err(ZefirError::Busy) | Err(ZefirError::WriteWriteConflict) => {
                     if std::time::Instant::now() >= insert_deadline {
                         panic!("autoinc child timed out on INSERT after 30s of contention");
                     }
@@ -1024,7 +1027,7 @@ fn multiprocess_autoinc_burst_child_process() {
 /// Why this test exists separately from
 /// `test_multiprocess_nextval_burst_no_duplicates`: AUTOINCREMENT
 /// goes through the implicit
-/// `__turso_internal_autoincrement_<table>` sequence path, which
+/// `__zefirdb_internal_autoincrement_<table>` sequence path, which
 /// has different bytecode (`sqlite_sequence` sync, the per-INSERT
 /// advance-past) than explicit `nextval('s')`. Any cross-process
 /// regression in that path (sqlite_sequence dup rows, missed
@@ -1065,17 +1068,20 @@ fn test_multiprocess_autoinc_burst_no_duplicates() {
             .arg(MULTIPROCESS_AUTOINC_BURST_CHILD_TEST)
             .arg("--exact")
             .arg("--nocapture")
-            .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+            .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
             .env(
-                "TURSO_MULTIPROCESS_RESULT_PATH",
+                "ZEFIRDB_MULTIPROCESS_RESULT_PATH",
                 result_path.to_str().unwrap(),
             )
             .env(
-                "TURSO_MULTIPROCESS_READY_PATH",
+                "ZEFIRDB_MULTIPROCESS_READY_PATH",
                 ready_path.to_str().unwrap(),
             )
-            .env("TURSO_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
-            .env("TURSO_MULTIPROCESS_AUTOINC_COUNT", PER_PROCESS.to_string())
+            .env("ZEFIRDB_MULTIPROCESS_GO_PATH", go_path.to_str().unwrap())
+            .env(
+                "ZEFIRDB_MULTIPROCESS_AUTOINC_COUNT",
+                PER_PROCESS.to_string(),
+            )
             .spawn()
             .expect("spawn autoinc burst child");
         children.push(child);
@@ -1200,7 +1206,7 @@ fn test_multiprocess_autoinc_burst_no_duplicates() {
 #[test]
 fn readonly_open_with_experimental_multiprocess_wal_allows_missing_coordination_file() {
     let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("readonly-multiprocess-no-tshm.db");
+    let db_path = dir.path().join("readonly-multiprocess-no-zshm.db");
     let db_path_str = db_path.to_str().unwrap();
     let io: Arc<dyn IO> = multiprocess_test_io();
 
@@ -1221,7 +1227,7 @@ fn readonly_open_with_experimental_multiprocess_wal_allows_missing_coordination_
         None,
         Arc::new(SqliteDialect),
     )
-    .expect("read-only open should degrade gracefully when no .tshm exists");
+    .expect("read-only open should degrade gracefully when no .zshm exists");
     assert!(coordination_open_mode(&readonly).is_none());
 }
 
@@ -1250,7 +1256,7 @@ fn subprocess_database_open_selects_multiprocess_shm_backend() {
         .arg(MULTIPROCESS_SHM_INSERT_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1264,8 +1270,8 @@ fn subprocess_database_open_selects_multiprocess_shm_backend() {
         .arg(MULTIPROCESS_SHM_COUNT_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
-        .env("TURSO_MULTIPROCESS_EXPECTED_COUNT", "2")
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_EXPECTED_COUNT", "2")
         .output()
         .unwrap();
     assert!(
@@ -1301,7 +1307,7 @@ fn subprocess_child_close_skips_shutdown_checkpoint_in_multiprocess_wal_mode() {
         .arg(MULTIPROCESS_SHM_INSERT_AND_CLOSE_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1348,7 +1354,7 @@ fn subprocess_database_open_survives_truncate_rewrite_cycles() {
             .arg(MULTIPROCESS_SHM_INSERT_CHILD_TEST)
             .arg("--exact")
             .arg("--nocapture")
-            .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+            .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
             .output()
             .unwrap();
         assert!(
@@ -1374,9 +1380,9 @@ fn subprocess_database_open_survives_truncate_rewrite_cycles() {
             .arg(MULTIPROCESS_SHM_COUNT_CHILD_TEST)
             .arg("--exact")
             .arg("--nocapture")
-            .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+            .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
             .env(
-                "TURSO_MULTIPROCESS_EXPECTED_COUNT",
+                "ZEFIRDB_MULTIPROCESS_EXPECTED_COUNT",
                 expected_count.to_string(),
             )
             .output()
@@ -1394,7 +1400,7 @@ fn subprocess_database_open_survives_truncate_rewrite_cycles() {
 
 #[test]
 fn multiprocess_shm_insert_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -1414,7 +1420,7 @@ fn multiprocess_shm_insert_child_process() {
 
 #[test]
 fn multiprocess_shm_insert_and_close_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -1435,10 +1441,10 @@ fn multiprocess_shm_insert_and_close_child_process() {
 
 #[test]
 fn multiprocess_shm_count_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let expected_count = std::env::var("TURSO_MULTIPROCESS_EXPECTED_COUNT")
+    let expected_count = std::env::var("ZEFIRDB_MULTIPROCESS_EXPECTED_COUNT")
         .unwrap()
         .parse::<i64>()
         .unwrap();
@@ -1489,7 +1495,7 @@ fn subprocess_database_open_peer_refreshes_remote_schema_without_reopen() {
         .arg(MULTIPROCESS_SHM_SCHEMA_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1538,7 +1544,7 @@ fn subprocess_database_open_parent_directly_uses_child_created_table() {
         .arg(MULTIPROCESS_SHM_SCHEMA_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1579,7 +1585,7 @@ fn subprocess_database_open_parent_translated_stmt_uses_child_created_table() {
         .arg(MULTIPROCESS_SHM_SCHEMA_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1591,7 +1597,7 @@ fn subprocess_database_open_parent_translated_stmt_uses_child_created_table() {
 
     let input = "insert into child_table(value) values ('parent-schema')";
     let (cmd, _) = Dialect::parse_internal(&SqliteDialect, input).unwrap();
-    let Some(turso_core::ast::Cmd::Stmt(stmt)) = cmd else {
+    let Some(zefirdb_core::ast::Cmd::Stmt(stmt)) = cmd else {
         panic!("translated statement input did not parse as a statement");
     };
     conn.prepare_translated_stmt(stmt, input)
@@ -1623,7 +1629,7 @@ fn subprocess_database_open_parent_execute_uses_child_created_table() {
         .arg(MULTIPROCESS_SHM_SCHEMA_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1662,7 +1668,7 @@ fn subprocess_idle_begin_sees_table_created_by_other_process() {
         .arg(MULTIPROCESS_SHM_SCHEMA_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
         .output()
         .unwrap();
     assert!(
@@ -1681,7 +1687,7 @@ fn subprocess_idle_begin_sees_table_created_by_other_process() {
 
 #[test]
 fn multiprocess_shm_schema_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
 
@@ -1875,16 +1881,16 @@ fn test_savepoint_then_tx_rollback_allows_restart_checkpoint_from_other_connecti
 /// checkpointed that table.
 #[test]
 fn multiprocess_shm_db_file_reader_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let ready_file = std::env::var_os("TURSO_MULTIPROCESS_READY_FILE")
+    let ready_file = std::env::var_os("ZEFIRDB_MULTIPROCESS_READY_FILE")
         .map(std::path::PathBuf::from)
         .unwrap();
-    let release_file = std::env::var_os("TURSO_MULTIPROCESS_RELEASE_FILE")
+    let release_file = std::env::var_os("ZEFIRDB_MULTIPROCESS_RELEASE_FILE")
         .map(std::path::PathBuf::from)
         .unwrap();
-    let result_file = std::env::var_os("TURSO_MULTIPROCESS_RESULT_FILE")
+    let result_file = std::env::var_os("ZEFIRDB_MULTIPROCESS_RESULT_FILE")
         .map(std::path::PathBuf::from)
         .unwrap();
 
@@ -1947,10 +1953,10 @@ fn subprocess_db_file_reader_stops_checkpoint_in_other_process() {
         .arg(MULTIPROCESS_SHM_DB_FILE_READER_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
-        .env("TURSO_MULTIPROCESS_READY_FILE", &ready_file)
-        .env("TURSO_MULTIPROCESS_RELEASE_FILE", &release_file)
-        .env("TURSO_MULTIPROCESS_RESULT_FILE", &result_file)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_READY_FILE", &ready_file)
+        .env("ZEFIRDB_MULTIPROCESS_RELEASE_FILE", &release_file)
+        .env("ZEFIRDB_MULTIPROCESS_RESULT_FILE", &result_file)
         .spawn()
         .unwrap();
 
@@ -2029,10 +2035,10 @@ fn subprocess_db_file_reader_allows_wal_restart_but_stops_backfill() {
         .arg(MULTIPROCESS_SHM_DB_FILE_READER_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", db_path_str)
-        .env("TURSO_MULTIPROCESS_READY_FILE", &ready_file)
-        .env("TURSO_MULTIPROCESS_RELEASE_FILE", &release_file)
-        .env("TURSO_MULTIPROCESS_RESULT_FILE", &result_file)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", db_path_str)
+        .env("ZEFIRDB_MULTIPROCESS_READY_FILE", &ready_file)
+        .env("ZEFIRDB_MULTIPROCESS_RELEASE_FILE", &release_file)
+        .env("ZEFIRDB_MULTIPROCESS_RESULT_FILE", &result_file)
         .spawn()
         .unwrap();
 
@@ -2165,12 +2171,12 @@ const MULTIPROCESS_SPILLING_WRITER_CHILD_TEST: &str =
 /// readiness and waits until the parent kills it.
 #[test]
 fn multiprocess_spilling_writer_child_process() {
-    let Some(db_path) = std::env::var_os("TURSO_MULTIPROCESS_DB_PATH") else {
+    let Some(db_path) = std::env::var_os("ZEFIRDB_MULTIPROCESS_DB_PATH") else {
         return;
     };
-    let ready_file = std::env::var_os("TURSO_MULTIPROCESS_READY_FILE")
+    let ready_file = std::env::var_os("ZEFIRDB_MULTIPROCESS_READY_FILE")
         .map(std::path::PathBuf::from)
-        .expect("the parent sets TURSO_MULTIPROCESS_READY_FILE");
+        .expect("the parent sets ZEFIRDB_MULTIPROCESS_READY_FILE");
     let db = open_multiprocess_db(multiprocess_test_io(), db_path.to_str().unwrap()).unwrap();
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
@@ -2190,7 +2196,7 @@ fn multiprocess_spilling_writer_child_process() {
 /// leaves frames with stale (zero) checksums after the last committed frame.
 /// Recovery must ignore them. The next writer, in a process that stays alive,
 /// must commit over them, also with spills that write over frames, and WAL
-/// recovery by Turso and by SQLite must then give its committed state.
+/// recovery by ZefirDB and by SQLite must then give its committed state.
 #[test]
 fn next_writer_after_killed_writer_whose_spills_overwrote_frames_commits() {
     const ROWS: i64 = 4_000;
@@ -2237,8 +2243,8 @@ fn next_writer_after_killed_writer_whose_spills_overwrote_frames_commits() {
         .arg(MULTIPROCESS_SPILLING_WRITER_CHILD_TEST)
         .arg("--exact")
         .arg("--nocapture")
-        .env("TURSO_MULTIPROCESS_DB_PATH", &db_path)
-        .env("TURSO_MULTIPROCESS_READY_FILE", &ready_file)
+        .env("ZEFIRDB_MULTIPROCESS_DB_PATH", &db_path)
+        .env("ZEFIRDB_MULTIPROCESS_READY_FILE", &ready_file)
         .spawn()
         .unwrap();
     wait_for_ready_child(&mut child, &ready_file);
@@ -2342,9 +2348,9 @@ fn count_rows(conn: &Arc<Connection>) -> RowCounts {
 }
 
 /// Copies the database file and its WAL into a new directory, without the
-/// `-tshm` coordination file, as a crash of all processes leaves them: the OS
+/// `-zshm` coordination file, as a crash of all processes leaves them: the OS
 /// keeps every write, but no process state survives. Opens the copy with
-/// Turso and with SQLite, which both recover the WAL from the file. Checks
+/// ZefirDB and with SQLite, which both recover the WAL from the file. Checks
 /// that both agree and that the database is intact.
 #[track_caller]
 fn recover_copies_and_count_rows(
@@ -2352,23 +2358,23 @@ fn recover_copies_and_count_rows(
     wal_path: &std::path::Path,
 ) -> RowCounts {
     let copy_dir = tempfile::tempdir().unwrap();
-    let turso_copy = copy_dir.path().join("turso.db");
+    let zefirdb_copy = copy_dir.path().join("zefirdb.db");
     let sqlite_copy = copy_dir.path().join("sqlite.db");
-    for copy in [&turso_copy, &sqlite_copy] {
+    for copy in [&zefirdb_copy, &sqlite_copy] {
         std::fs::copy(db_path, copy).unwrap();
         std::fs::copy(wal_path, copy.with_extension("db-wal")).unwrap();
     }
 
-    let db = open_multiprocess_db(multiprocess_test_io(), turso_copy.to_str().unwrap()).unwrap();
+    let db = open_multiprocess_db(multiprocess_test_io(), zefirdb_copy.to_str().unwrap()).unwrap();
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
     assert_eq!(
         get_rows(&conn, "PRAGMA integrity_check")[0][0].to_string(),
         "ok",
-        "Turso integrity_check of the recovered copy"
+        "ZefirDB integrity_check of the recovered copy"
     );
-    let turso_counts = count_rows(&conn);
+    let zefirdb_counts = count_rows(&conn);
 
     let sqlite = rusqlite::Connection::open(&sqlite_copy).unwrap();
     let integrity: String = sqlite
@@ -2387,10 +2393,10 @@ fn recover_copies_and_count_rows(
         })
         .unwrap();
     assert_eq!(
-        sqlite_counts, turso_counts,
-        "SQLite must recover the same state as Turso"
+        sqlite_counts, zefirdb_counts,
+        "SQLite must recover the same state as ZefirDB"
     );
-    turso_counts
+    zefirdb_counts
 }
 
 fn coordination_open_mode(db: &Database) -> Option<SharedWalCoordinationOpenTelemetryMode> {

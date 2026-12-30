@@ -1,6 +1,6 @@
 use rand::Rng;
-use turso_core::alloc::{TursoSliceExt, ALLOC_ERR_MSG};
-use turso_core::Value;
+use zefirdb_core::alloc::{ZefirSliceExt, ALLOC_ERR_MSG};
+use zefirdb_core::Value;
 
 use crate::{
     generation::{gen_random_text, pick, ArbitraryFrom, GenerationContext},

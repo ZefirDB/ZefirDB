@@ -1,7 +1,7 @@
-# SQLRight Fuzzer for Turso
+# SQLRight Fuzzer for ZefirDB
 
 Coverage-guided SQL fuzzer using [SQLRight](https://github.com/PSU-Security-Universe/sqlright) to find logical bugs and
-crashes in Turso.
+crashes in ZefirDB.
 
 SQLRight requires Linux.
 
@@ -10,13 +10,13 @@ SQLRight requires Linux.
 All commands run from the **repo root**.
 
 ```bash
-docker build -f testing/sqlright/Dockerfile -t limbo-sqlright .
+docker build -f testing/sqlright/Dockerfile -t zefirdb-sqlright .
 
-docker run --rm -it limbo-sqlright                           # single core, default oracle (NoREC)
-docker run --rm -it limbo-sqlright --oracle TLP              # TLP oracle
-docker run --rm -it limbo-sqlright --oracle INDEX            # INDEX oracle
-docker run --rm -it limbo-sqlright --oracle INDEX            # ROWID oracle
-docker run --rm -it limbo-sqlright --timeout 3600            # stop after 1 hour
+docker run --rm -it zefirdb-sqlright                           # single core, default oracle (NoREC)
+docker run --rm -it zefirdb-sqlright --oracle TLP              # TLP oracle
+docker run --rm -it zefirdb-sqlright --oracle INDEX            # INDEX oracle
+docker run --rm -it zefirdb-sqlright --oracle INDEX            # ROWID oracle
+docker run --rm -it zefirdb-sqlright --timeout 3600            # stop after 1 hour
 ```
 
 ### Persist results and resume
@@ -25,10 +25,10 @@ Mount a volume so results survive container restarts:
 
 ```bash
 # First run — results saved to the volume:
-docker run --rm -it -v sqlright-results:/limbo/testing/sqlright/results limbo-sqlright --cores 4
+docker run --rm -it -v sqlright-results:/zefirdb/testing/sqlright/results zefirdb-sqlright --cores 4
 
 # Resume from where you left off:
-docker run --rm -it -v sqlright-results:/limbo/testing/sqlright/results limbo-sqlright --cores 4 --resume
+docker run --rm -it -v sqlright-results:/zefirdb/testing/sqlright/results zefirdb-sqlright --cores 4 --resume
 ```
 
 ## Manual run (if on Linux)
@@ -44,12 +44,12 @@ rustup component add llvm-tools-preview  # for coverage reports
 
 ### Install SQLRight
 
-This clones SQLRight at a pinned commit, applies patches (MAP_SIZE increase for Turso's coverage guards, GCC 13
+This clones SQLRight at a pinned commit, applies patches (MAP_SIZE increase for ZefirDB's coverage guards, GCC 13
 compatibility fixes), and builds `afl-fuzz`.
 
 ```bash
 ./setup.sh
-cargo afl build --profile fuzzing --bin tursodb
+cargo afl build --profile fuzzing --bin zefirdb
 ./run.sh # see available flags in the Docker section
 ```
 
@@ -89,7 +89,7 @@ no previous session exists for that oracle, falls back to a fresh start.
 | Variable                                | Value     | Why                                                                      |
 |-----------------------------------------|-----------|--------------------------------------------------------------------------|
 | `AFL_OLD_FORKSERVER`                    | `1`       | SQLRight uses AFL's old fork server protocol                             |
-| `AFL_MAP_SIZE`                          | `2097152` | Turso has ~1.1M coverage guards → needs 2^21 map                         |
+| `AFL_MAP_SIZE`                          | `2097152` | ZefirDB has ~1.1M coverage guards → needs 2^21 map                         |
 | `AFL_SKIP_CPUFREQ`                      | `1`       | Skip CPU governor check                                                  |
 | `AFL_SKIP_CRASHES`                      | `1`       | Skip inputs that crash during calibration (prevents infinite crash loop) |
 | `AFL_HANG_TMOUT`                        | `30000`   | 30-second hang threshold (allows slow queries to complete)               |

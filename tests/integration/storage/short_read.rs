@@ -1,8 +1,8 @@
-use crate::common::{do_flush, limbo_exec_rows_fallible, run_query, TempDatabase};
+use crate::common::{do_flush, run_query, zefirdb_exec_rows_fallible, TempDatabase};
 use asserting::prelude::*;
 use rand::{rng, RngCore};
 use std::fs::OpenOptions;
-use turso_core::{ConnectOpts, SessionRole};
+use zefirdb_core::{ConnectOpts, SessionRole};
 
 /// Test that truncating a database file results in a ShortRead error.
 #[test]
@@ -14,7 +14,7 @@ fn test_truncated_database_returns_short_read_error() {
 
     // Create and populate the database with multiple pages
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -51,9 +51,9 @@ fn test_truncated_database_returns_short_read_error() {
 
     {
         let existing_db = TempDatabase::new_with_existent(&db_path);
-        let conn = existing_db.connect_limbo();
+        let conn = existing_db.connect_zefirdb();
 
-        let result = limbo_exec_rows_fallible(&existing_db, &conn, "SELECT * FROM test");
+        let result = zefirdb_exec_rows_fallible(&existing_db, &conn, "SELECT * FROM test");
 
         assert_that!(result)
             .err()
@@ -72,7 +72,7 @@ fn test_truncated_wal_returns_short_read_error() {
     let wal_path = format!("{}-wal", db_path.display());
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -143,7 +143,7 @@ fn test_truncated_header_returns_short_read_error() {
 
     // Create a minimal database
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -191,7 +191,7 @@ fn test_zeroed_page_returns_corrupt_error() {
     let db_path = tmp_db.path.clone();
 
     {
-        let conn = tmp_db.connect_limbo();
+        let conn = tmp_db.connect_zefirdb();
         run_query(
             &tmp_db,
             &conn,
@@ -223,9 +223,9 @@ fn test_zeroed_page_returns_corrupt_error() {
 
     {
         let existing_db = TempDatabase::new_with_existent(&db_path);
-        let conn = existing_db.connect_limbo();
+        let conn = existing_db.connect_zefirdb();
 
-        let result = limbo_exec_rows_fallible(&existing_db, &conn, "SELECT * FROM test");
+        let result = zefirdb_exec_rows_fallible(&existing_db, &conn, "SELECT * FROM test");
 
         assert_that!(result)
             .err()
@@ -240,11 +240,11 @@ fn test_wal_short_reads_fail_open_without_losing_rows() {
     use crate::common::ExecRows;
     use crate::queued_io::QueuedIo;
     use std::sync::Arc;
-    use turso_core::{
-        Buffer, Completion, CompletionError, Database, IOResult, LimboError, OpenFlags,
-        OpenOptions, WalFileShared, IO,
+    use zefirdb_core::{
+        Buffer, Completion, CompletionError, Database, IOResult, OpenFlags, OpenOptions,
+        WalFileShared, ZefirError, IO,
     };
-    use turso_sqlite::SqliteDialect;
+    use zefirdb_sqlite::SqliteDialect;
 
     let dir = tempfile::tempdir().unwrap();
     let source_path = dir.path().join("source.db");
@@ -307,12 +307,12 @@ fn test_wal_short_reads_fail_open_without_losing_rows() {
         assert!(
             matches!(
                 *err,
-                LimboError::CompletionError(CompletionError::ShortReadWalFrame { .. })
+                ZefirError::CompletionError(CompletionError::ShortReadWalFrame { .. })
             ),
             "WAL read limit {limit}: unexpected recovery error {err:?}"
         );
         match Database::open(io.clone(), path, OpenOptions::new(Arc::new(SqliteDialect))) {
-            Err(LimboError::CompletionError(CompletionError::ShortReadWalFrame { .. })) => {}
+            Err(ZefirError::CompletionError(CompletionError::ShortReadWalFrame { .. })) => {}
             Err(err) => panic!("WAL read limit {limit}: unexpected open error {err:?}"),
             Ok(db) => {
                 io.limit_wal_reads(usize::MAX);

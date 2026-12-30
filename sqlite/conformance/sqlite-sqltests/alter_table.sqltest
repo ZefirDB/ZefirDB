@@ -3880,7 +3880,7 @@ expect {
 # The missing-table check on triggers follows SQLite's name resolution order:
 # a query level's FROM clause resolves before its SELECT list, so the FROM
 # table is the one the error names. SQLite qualifies the name (main.x) and
-# turso does not, so the expectation is the table name alone. A subquery
+# zefirdb does not, so the expectation is the table name alone. A subquery
 # inside a named WINDOW frame bound is not checked, which is what SQLite does
 # too.
 

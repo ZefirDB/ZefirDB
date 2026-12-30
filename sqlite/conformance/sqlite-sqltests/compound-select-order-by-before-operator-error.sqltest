@@ -4,7 +4,7 @@
 #
 # When an ORDER BY clause appears before a compound operator, SQLite rejects
 # the statement with the message "ORDER BY clause should come after EXCEPT
-# not before". Turso must report the same message instead of a generic
+# not before". ZefirDB must report the same message instead of a generic
 # syntax error.
 
 test order-by-before-except-error-message {

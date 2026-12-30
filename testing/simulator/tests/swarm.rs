@@ -6,7 +6,7 @@ fn swarm_runs_repeat_with_the_seed() {
     // The output contains the path of the run, so all runs use one directory.
     let directory = tempfile::tempdir().expect("create a directory for the runs");
     let run = |seed: u64| -> String {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_limbo_sim"))
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_zefirdb_sim"))
             .args([
                 "--swarm",
                 "--disable-bugbase",
@@ -22,7 +22,7 @@ fn swarm_runs_repeat_with_the_seed() {
             .env_remove("RUST_LOG")
             .current_dir(directory.path())
             .output()
-            .expect("start limbo_sim");
+            .expect("start zefirdb_sim");
         let stdout = String::from_utf8(output.stdout).expect("the output is UTF-8");
         assert!(
             output.status.success(),

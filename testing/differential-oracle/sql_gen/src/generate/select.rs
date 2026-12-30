@@ -418,7 +418,7 @@ fn generate_select_impl_inner<C: Capabilities>(
         SelectMode::Full => ctx.gen_bool_with_prob(select_config.distinct_probability),
         // Scalar subqueries carry LIMIT 1, and DISTINCT makes that pick
         // undecidable: when duplicates collapse, which duplicate's ORDER BY
-        // key survives is the engine's choice, so SQLite and Turso can return
+        // key survives is the engine's choice, so SQLite and ZefirDB can return
         // different rows and both are allowed. No tiebreaker can help because
         // a unique column cannot be added through the deduplication.
         SelectMode::Scalar | SelectMode::Exists | SelectMode::In => false,
@@ -441,7 +441,7 @@ fn generate_select_impl_inner<C: Capabilities>(
     };
 
     // --- Compound SELECT decision ---
-    // Only at top level (not inside subqueries) since Turso doesn't support
+    // Only at top level (not inside subqueries) since ZefirDB doesn't support
     // compound SELECTs in subquery positions yet.
     let compound_column_types = compound_column_types(&columns, ctx);
     let is_compound = mode == SelectMode::Full
@@ -967,7 +967,7 @@ fn generate_select_columns<C: Capabilities>(
     }
 }
 
-/// The set of built-in window functions Turso supports. Mirrors
+/// The set of built-in window functions ZefirDB supports. Mirrors
 /// SQLite's built-in list at `window.c:610-625`.
 const BUILTIN_WINDOW_FUNCS: &[(&str, WindowFnArity)] = &[
     ("row_number", WindowFnArity::ZeroArg),
@@ -1104,7 +1104,7 @@ fn generate_window_function(
         .collect::<Result<_, _>>()?;
 
     // Some functions return floats whose default formatting differs
-    // between SQLite and Turso (e.g. percent_rank = 1/3). Wrap them in
+    // between SQLite and ZefirDB (e.g. percent_rank = 1/3). Wrap them in
     // `printf('%.4f', ...)` so the textual comparison agrees while
     // still exercising the same semantics.
     let win = Expr::window_function(ctx, name.to_string(), args, partition_by, order_by, frame);
@@ -1713,7 +1713,7 @@ fn compound_column_types(columns: &[SelectColumn], ctx: &Context) -> Option<Vec<
 /// Each arm picks a table, generates columns matching `column_types`, and
 /// optionally generates a WHERE clause. SQLite is free to choose the declared
 /// type of a compound result column from any SELECT arm. If the arms use
-/// different types, SQLite may turn an integer into a real while Turso leaves it
+/// different types, SQLite may turn an integer into a real while ZefirDB leaves it
 /// unchanged, and both results are allowed. Using the same type in every arm
 /// gives the fuzzer one result to compare.
 fn generate_compound_arms<C: Capabilities>(

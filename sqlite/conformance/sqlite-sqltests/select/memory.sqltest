@@ -1418,7 +1418,7 @@ expect {
 # Test EXCEPT with collation mismatch
 @cross-check-integrity
 test collate-compound-4 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'abc' COLLATE NOCASE EXCEPT SELECT 'ABC' COLLATE BINARY;
 }
 expect {
@@ -1427,7 +1427,7 @@ expect {
 # Test compound with COLLATE in result column
 @cross-check-integrity
 test collate-compound-5 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'abc' COLLATE NOCASE
     UNION
     SELECT 'ABC' COLLATE NOCASE;
@@ -1439,7 +1439,7 @@ expect {
 # Test nested compound with collations
 @cross-check-integrity
 test collate-compound-7 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'a' COLLATE NOCASE
     UNION
     SELECT 'A' COLLATE NOCASE UNION SELECT 'b' COLLATE NOCASE;
@@ -1452,7 +1452,7 @@ expect {
 # Test UNION ALL preserving duplicates with case differences
 @cross-check-integrity
 test collate-compound-8 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'Test' COLLATE NOCASE
     UNION ALL
     SELECT 'TEST' COLLATE NOCASE
@@ -1468,7 +1468,7 @@ expect {
 # Test INTERSECT with RTRIM collation
 @cross-check-integrity
 test collate-compound-9 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'abc  ' COLLATE RTRIM
     INTERSECT
     SELECT 'abc' COLLATE RTRIM;
@@ -1480,7 +1480,7 @@ abc
 # Test compound with collation in WHERE clause
 @cross-check-integrity
 test collate-compound-10 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     CREATE TABLE t4(col TEXT);
     INSERT INTO t4 VALUES ('abc'), ('ABC'), ('def');
     SELECT col FROM t4 WHERE col = 'ABC' COLLATE NOCASE
@@ -1496,7 +1496,7 @@ expect {
 # Test EXCEPT with multiple collations
 @cross-check-integrity
 test collate-compound-11 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'apple' UNION SELECT 'BANANA' UNION SELECT 'cherry'
     EXCEPT
     SELECT 'APPLE' COLLATE BINARY;
@@ -1523,7 +1523,7 @@ expect {
 # Test three-way compound with different collations
 @cross-check-integrity
 test collate-compound-14 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'abc'
     UNION
     SELECT 'ABC' COLLATE NOCASE
@@ -1538,7 +1538,7 @@ expect {
 # Test INTERSECT ALL (if supported) with collations
 @cross-check-integrity
 test collate-compound-15 {
-    CREATE TABLE t(x); -- Workaround because Turso thinks we need to have page 1 allocated
+    CREATE TABLE t(x); -- Workaround because ZefirDB thinks we need to have page 1 allocated
     SELECT 'test' COLLATE NOCASE
     INTERSECT
     SELECT 'TEST' COLLATE NOCASE;

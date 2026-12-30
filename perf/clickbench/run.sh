@@ -1,7 +1,7 @@
 #!/bin/bash
 # This is a modified version of the clickbench benchmark script from:
 # https://github.com/ClickHouse/ClickBench/tree/main/sqlite
-# It runs the queries in the queries.sql file, and prints the results for both tursodb and Sqlite.
+# It runs the queries in the queries.sql file, and prints the results for both zefirdb and Sqlite.
 
 TRIES=1
 
@@ -32,16 +32,16 @@ clear_caches
 count=1;
 
 # Run the queries, skipping any that are commented out
-# Between each invocation to tursodb/Sqlite, purge the caches
+# Between each invocation to zefirdb/Sqlite, purge the caches
 grep -v '^--' "$CLICKBENCH_DIR/queries.sql" | while read -r query; do
 
     echo "$count $query"
-    ((echo "$count $query") 2>&1) | tee -a clickbench-tursodb.txt > /dev/null
+    ((echo "$count $query") 2>&1) | tee -a clickbench-zefirdb.txt > /dev/null
     ((echo "$count $query") 2>&1) | tee -a clickbench-sqlite3.txt >/dev/null
     for _ in $(seq 1 $TRIES); do
         clear_caches
-        echo "----tursodb----"
-        ((time "$RELEASE_BUILD_DIR/tursodb" --quiet -m list "$CLICKBENCH_DIR/mydb" <<< "${query}") 2>&1) | tee -a clickbench-tursodb.txt
+        echo "----zefirdb----"
+        ((time "$RELEASE_BUILD_DIR/zefirdb" --quiet -m list "$CLICKBENCH_DIR/mydb" <<< "${query}") 2>&1) | tee -a clickbench-zefirdb.txt
         clear_caches
         echo
         echo "----sqlite----"

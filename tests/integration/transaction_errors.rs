@@ -3,24 +3,24 @@
 
 use std::sync::Arc;
 
-use crate::common::{limbo_exec_rows, sqlite_exec_rows};
-use turso_core::{ConnectOpts, Database, SessionRole, IO};
-use turso_sqlite::SqliteDialect;
+use crate::common::{sqlite_exec_rows, zefirdb_exec_rows};
+use zefirdb_core::{ConnectOpts, Database, SessionRole, IO};
+use zefirdb_sqlite::SqliteDialect;
 
 fn memory_database(mvcc: bool) -> Arc<Database> {
-    let io = Arc::new(turso_core::MemoryIO::new()) as Arc<dyn IO>;
+    let io = Arc::new(zefirdb_core::MemoryIO::new()) as Arc<dyn IO>;
     Database::open_file_with_flags(
         io,
         ":memory:",
-        turso_core::OpenFlags::default(),
-        turso_core::DatabaseOpts::new().with_mvcc(mvcc),
+        zefirdb_core::OpenFlags::default(),
+        zefirdb_core::DatabaseOpts::new().with_mvcc(mvcc),
         None,
         Arc::new(SqliteDialect),
     )
     .unwrap()
 }
 
-fn memory_connection(mvcc: bool) -> Arc<turso_core::Connection> {
+fn memory_connection(mvcc: bool) -> Arc<zefirdb_core::Connection> {
     memory_database(mvcc)
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap()
@@ -95,7 +95,7 @@ fn ordinary_error_in_a_writer_keeps_the_transaction() {
             check(
                 failing,
                 |sql| conn.execute(sql).is_ok(),
-                || rows_as_i64(&limbo_exec_rows(&conn, "SELECT count(*) FROM t")),
+                || rows_as_i64(&zefirdb_exec_rows(&conn, "SELECT count(*) FROM t")),
                 || conn.get_auto_commit(),
             );
         }
@@ -149,7 +149,7 @@ fn error_in_a_returning_expression_undoes_the_statement() {
             check(
                 failing,
                 |sql| conn.execute(sql).is_ok(),
-                |sql| rows_as_i64(&limbo_exec_rows(&conn, sql)),
+                |sql| rows_as_i64(&zefirdb_exec_rows(&conn, sql)),
                 || conn.get_auto_commit(),
             );
         }
@@ -187,7 +187,7 @@ fn out_of_space_without_statement_savepoint_rolls_back_the_transaction() {
     let conn = memory_connection(false);
     check(
         |sql| conn.execute(sql).is_ok(),
-        |sql| rows_as_i64(&limbo_exec_rows(&conn, sql)),
+        |sql| rows_as_i64(&zefirdb_exec_rows(&conn, sql)),
     );
 }
 
@@ -223,7 +223,7 @@ fn out_of_space_with_statement_savepoint_keeps_the_transaction() {
     let conn = memory_connection(false);
     check(
         |sql| conn.execute(sql).is_ok(),
-        |sql| rows_as_i64(&limbo_exec_rows(&conn, sql)),
+        |sql| rows_as_i64(&zefirdb_exec_rows(&conn, sql)),
     );
 }
 
@@ -265,7 +265,7 @@ fn explicit_transaction_survives_failed_multi_row_write() {
         let conn = memory_connection(mvcc);
         check(
             |sql| conn.execute(sql).is_ok(),
-            || rows_as_i64(&limbo_exec_rows(&conn, "SELECT count(*) FROM t")),
+            || rows_as_i64(&zefirdb_exec_rows(&conn, "SELECT count(*) FROM t")),
             || conn.get_auto_commit(),
         );
     }
@@ -313,7 +313,7 @@ fn mvcc_checkpoint_activity_does_not_disturb_a_failing_transaction() {
     );
     conn1.execute("COMMIT").unwrap();
     assert_eq!(
-        rows_as_i64(&limbo_exec_rows(&conn1, "SELECT count(*) FROM t")),
+        rows_as_i64(&zefirdb_exec_rows(&conn1, "SELECT count(*) FROM t")),
         31
     );
 }
@@ -327,7 +327,7 @@ fn error_in_materialized_view_maintenance_undoes_the_statement() {
     let tmp_db = crate::common::TempDatabase::builder()
         .with_views(true)
         .build();
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t (x)").unwrap();
     conn.execute("CREATE MATERIALIZED VIEW v AS SELECT abs(x) AS a FROM t")
         .unwrap();
@@ -343,14 +343,14 @@ fn error_in_materialized_view_maintenance_undoes_the_statement() {
     conn.execute("INSERT INTO t VALUES (2)").unwrap();
     conn.execute("COMMIT").unwrap();
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT x FROM t ORDER BY rowid"),
+        zefirdb_exec_rows(&conn, "SELECT x FROM t ORDER BY rowid"),
         vec![
             vec![rusqlite::types::Value::Integer(1)],
             vec![rusqlite::types::Value::Integer(2)],
         ]
     );
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT a FROM v ORDER BY a"),
+        zefirdb_exec_rows(&conn, "SELECT a FROM v ORDER BY a"),
         vec![
             vec![rusqlite::types::Value::Integer(1)],
             vec![rusqlite::types::Value::Integer(2)],
@@ -401,7 +401,7 @@ fn multi_row_statement_without_savepoint_keeps_partial_writes() {
         let conn = memory_connection(mvcc);
         check(
             |sql| conn.execute(sql).is_ok(),
-            || limbo_exec_rows(&conn, "SELECT x FROM t ORDER BY rowid"),
+            || zefirdb_exec_rows(&conn, "SELECT x FROM t ORDER BY rowid"),
             || conn.get_auto_commit(),
         );
     }

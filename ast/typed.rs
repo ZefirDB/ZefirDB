@@ -160,7 +160,7 @@ pub enum SqlValueFunction {
 }
 
 // The types that core and the dialect's typer pass to each other.
-// The hook traits are in `core/dialect/typer.rs`.
+// The hook traits are in `crates/zefirdb-core/dialect/typer.rs`.
 
 /// The result of `StatementTyper::resolve_call`: the function that a call means.
 #[derive(Debug, Clone, PartialEq, Eq)]

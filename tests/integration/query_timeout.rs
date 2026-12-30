@@ -1,10 +1,10 @@
-use crate::common::{limbo_exec_rows, TempDatabase};
+use crate::common::{zefirdb_exec_rows, TempDatabase};
 use rusqlite::types::Value;
 use std::time::{Duration, Instant};
-use turso_core::vdbe::StepResult;
-use turso_core::LimboError;
+use zefirdb_core::vdbe::StepResult;
+use zefirdb_core::ZefirError;
 
-fn run_until_terminal(stmt: &mut turso_core::Statement) -> turso_core::Result<StepResult> {
+fn run_until_terminal(stmt: &mut zefirdb_core::Statement) -> zefirdb_core::Result<StepResult> {
     loop {
         match stmt.step()? {
             StepResult::IO => stmt._io().step()?,
@@ -14,9 +14,9 @@ fn run_until_terminal(stmt: &mut turso_core::Statement) -> turso_core::Result<St
     }
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn query_timeout_milliseconds(tmp_db: TempDatabase) {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     assert_eq!(conn.get_query_timeout_ms(), 0u64);
 
     conn.set_query_timeout(Duration::from_micros(123_456));
@@ -29,9 +29,9 @@ fn query_timeout_milliseconds(tmp_db: TempDatabase) {
     assert_eq!(conn.get_query_timeout_ms(), 0u64);
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn query_timeout_interrupts_long_running_query(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x INTEGER);")?;
     for i in 0..200 {
         conn.execute(format!("INSERT INTO t VALUES ({i});"))?;
@@ -47,9 +47,9 @@ fn query_timeout_interrupts_long_running_query(tmp_db: TempDatabase) -> anyhow::
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn query_timeout_allows_short_running_query(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     conn.set_query_timeout(Duration::from_millis(10));
 
     let mut stmt = conn.prepare("SELECT 1 AS value;")?;
@@ -65,7 +65,7 @@ fn query_timeout_allows_short_running_query(tmp_db: TempDatabase) -> anyhow::Res
 /// stopped inside the trigger rather than after it.
 const SLOW_JOIN: &str = "SELECT count(*) FROM tasks a, tasks b, tasks c, tasks d";
 
-fn run_expecting_prompt_interrupt(stmt: &mut turso_core::Statement) -> anyhow::Result<()> {
+fn run_expecting_prompt_interrupt(stmt: &mut zefirdb_core::Statement) -> anyhow::Result<()> {
     let started = Instant::now();
     let result = run_until_terminal(stmt);
     let elapsed = started.elapsed();
@@ -80,7 +80,7 @@ fn run_expecting_prompt_interrupt(stmt: &mut turso_core::Statement) -> anyhow::R
     Ok(())
 }
 
-fn create_tasks(conn: &std::sync::Arc<turso_core::Connection>) -> anyhow::Result<()> {
+fn create_tasks(conn: &std::sync::Arc<zefirdb_core::Connection>) -> anyhow::Result<()> {
     conn.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY)")?;
     for i in 0..200 {
         conn.execute(format!("INSERT INTO tasks VALUES ({i})"))?;
@@ -88,9 +88,9 @@ fn create_tasks(conn: &std::sync::Arc<turso_core::Connection>) -> anyhow::Result
     Ok(())
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn query_timeout_interrupts_trigger_body(tmp_db: TempDatabase) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_tasks(&conn)?;
     conn.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY, v INTEGER)")?;
     conn.execute("INSERT INTO outbox VALUES (1, 0)")?;
@@ -114,12 +114,12 @@ fn query_timeout_interrupts_trigger_body(tmp_db: TempDatabase) -> anyhow::Result
         .execute("COMMIT")
         .expect_err("COMMIT must reject the interrupted UPDATE");
     assert!(
-        matches!(&err, LimboError::TxError(message) if message.contains("unfinished write statement was abandoned")),
+        matches!(&err, ZefirError::TxError(message) if message.contains("unfinished write statement was abandoned")),
         "expected unfinished-write TxError, got {err:?}"
     );
     assert!(conn.get_auto_commit(), "the transaction must have ended");
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id, v FROM outbox ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id, v FROM outbox ORDER BY id"),
         vec![vec![Value::Integer(1), Value::Integer(0)]],
         "the transaction must be rolled back"
     );
@@ -129,11 +129,11 @@ fn query_timeout_interrupts_trigger_body(tmp_db: TempDatabase) -> anyhow::Result
 /// Like `query_timeout_interrupts_trigger_body`, but the trigger body may
 /// abort, so the UPDATE has a statement savepoint that undoes it alone and
 /// the transaction can commit.
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn query_timeout_interrupts_trigger_body_with_savepoint(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_tasks(&conn)?;
     conn.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY, v INTEGER)")?;
     conn.execute("INSERT INTO outbox VALUES (1, 0)")?;
@@ -152,7 +152,7 @@ fn query_timeout_interrupts_trigger_body_with_savepoint(
     conn.set_query_timeout(Duration::ZERO);
     conn.execute("COMMIT")?;
     assert_eq!(
-        limbo_exec_rows(&conn, "SELECT id, v FROM outbox ORDER BY id"),
+        zefirdb_exec_rows(&conn, "SELECT id, v FROM outbox ORDER BY id"),
         vec![
             vec![Value::Integer(1), Value::Integer(0)],
             vec![Value::Integer(2), Value::Integer(0)],
@@ -162,11 +162,11 @@ fn query_timeout_interrupts_trigger_body_with_savepoint(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn query_timeout_interrupts_trigger_fired_by_foreign_key_action(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_tasks(&conn)?;
     conn.execute("PRAGMA foreign_keys = ON")?;
     conn.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")?;
@@ -185,11 +185,11 @@ fn query_timeout_interrupts_trigger_fired_by_foreign_key_action(
     Ok(())
 }
 
-#[turso_macros::test]
+#[zefirdb_macros::test]
 fn connection_interrupt_inside_trigger_returns_interrupt(
     tmp_db: TempDatabase,
 ) -> anyhow::Result<()> {
-    let conn = tmp_db.connect_limbo();
+    let conn = tmp_db.connect_zefirdb();
     create_tasks(&conn)?;
     conn.execute("CREATE TABLE outbox(id INTEGER PRIMARY KEY, v INTEGER)")?;
     conn.execute("INSERT INTO outbox VALUES (1, 0)")?;

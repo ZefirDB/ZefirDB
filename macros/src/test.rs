@@ -59,7 +59,7 @@ impl Args {
         );
 
         let db_opts = quote! {
-            turso_core::DatabaseOpts::new()
+            zefirdb_core::DatabaseOpts::new()
                 .with_index_method(true)
                 .with_encryption(true)
                 .with_attach(true)

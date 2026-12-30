@@ -1,6 +1,6 @@
 //! Contains code for generation for [ast::Expr::Binary] Predicate
 
-use turso_core::ast::{self, Expr, Name};
+use zefirdb_core::ast::{self, Expr, Name};
 
 use crate::{
     generation::{

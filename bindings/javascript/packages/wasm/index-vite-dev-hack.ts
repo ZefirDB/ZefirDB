@@ -1,5 +1,5 @@
-import { isWebWorker, setupMainThread, setupWebWorker } from "@tursodatabase/database-wasm-common";
-import { tursoWasm } from "./wasm-inline.js";
+import { isWebWorker, setupMainThread, setupWebWorker } from "@zefirdb/wasm-common";
+import { zefirdbWasm } from "./wasm-inline.js";
 
 let napiModule = {
   exports: {
@@ -19,11 +19,11 @@ if (isWebWorker()) {
   // So, the mitigation for dev server only is:
   // 1. inline wasm binary in the source code in order to avoid issues with loading it from the file
   // 2. use same file as worker entry point
-  const __wasmFile = await tursoWasm();
+  const __wasmFile = await zefirdbWasm();
 
   napiModule = await setupMainThread(__wasmFile, () => {
     const worker = new Worker(import.meta.url, {
-      name: 'turso-database',
+      name: 'zefirdb-database',
       type: 'module',
     })
     MainWorker = worker;

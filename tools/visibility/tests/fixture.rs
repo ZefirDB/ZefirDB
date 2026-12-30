@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const TOOL: &str = env!("CARGO_BIN_EXE_turso-visibility");
+const TOOL: &str = env!("CARGO_BIN_EXE_zefirdb-visibility");
 
 const DEFAULT_ARGS: &[&str] = &["--workspace", "--all-targets"];
 
@@ -40,7 +40,7 @@ edition = "2021"
 proc-macro = true
 "#;
 
-/// Has the name of `turso_macros::keep_visibility`, so the tool sees it as the
+/// Has the name of `zefirdb_macros::keep_visibility`, so the tool sees it as the
 /// same attribute.
 const MARKER: &str = r#"use proc_macro::TokenStream;
 

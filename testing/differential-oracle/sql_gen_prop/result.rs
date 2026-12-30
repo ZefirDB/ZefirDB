@@ -1,6 +1,6 @@
 //! Result set comparison utilities for testing.
 //!
-//! When comparing query results between SQLite and Turso, rows may be returned
+//! When comparing query results between SQLite and ZefirDB, rows may be returned
 //! in different orders (especially with LIMIT without ORDER BY). This module
 //! provides utilities to compare result sets as multisets (bags), where the
 //! count of each row matters but order does not.

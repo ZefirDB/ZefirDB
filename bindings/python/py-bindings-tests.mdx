@@ -6,7 +6,7 @@ name: 2025-11-26-py-bindings-tests
 
 <Code model="openai/gpt-5" language="python">
 
-Turso - is the **SQLite compatible** database written in Rust.
+ZefirDB - is the **SQLite compatible** database written in Rust.
 Your task is to generate tests for Python driver with the API similar to the SQLite DB-api2
 
 # Rules
@@ -25,7 +25,7 @@ General rules for driver implementation you **MUST** follow and never go against
 Generate tests which will cover API of the driver surface
 
 Inspect implementaton of the driver here:
-<File path="./turso/lib.py" />
+<File path="./zefirdb/lib.py" />
 
 # Test case category 2: SQL
 
@@ -49,9 +49,9 @@ Generate tests which will cover generic use of SQL.
 - DRIVER: .lastrowid is not implemented right now
     * DO NOT test it at all
 - SQLITE: generate_series is not enabled by default in the sqlite3 module
-- TURSO: ORDER BY is not supported for compound SELECTs yet
-- TURSO: Recursive CTEs are not yet supported
-- TURSO: Inspect compatibility file in order to understand what subset of SQLite query language is supported by the turso at the moment
+- ZEFIRDB: ORDER BY is not supported for compound SELECTs yet
+- ZEFIRDB: Recursive CTEs are not yet supported
+- ZEFIRDB: Inspect compatibility file in order to understand what subset of SQLite query language is supported by the zefirdb at the moment
 <File path="../../COMPAT.md" />
 
 </Code>

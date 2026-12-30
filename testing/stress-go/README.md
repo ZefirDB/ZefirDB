@@ -1,18 +1,18 @@
-# Limbo Stress Test (Go)
+# ZefirDB Stress Test (Go)
 
-A Go stress testing application for the Limbo SQLite driver using Gorm ORM.
+A Go stress testing application for the ZefirDB SQLite driver using Gorm ORM.
 
 ## Prerequisites
 
 - Go 1.24+
-- The `libturso_sdk_kit` native library (built from the parent Turso project)
+- The `libzefirdb_sdk_kit` native library (built from the parent ZefirDB project)
 
 ## Building
 
 ```bash
-# Build the native library (from limbo root)
+# Build the native library (from zefirdb root)
 cd ..
-cargo build --release -p turso_sdk_kit
+cargo build --release -p zefirdb_sdk_kit
 
 # Build the stress test
 cd stress-go

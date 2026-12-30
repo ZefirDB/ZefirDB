@@ -7,14 +7,14 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use indexmap::IndexSet;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use sql_generation::model::query::pragma::Pragma;
 use sql_generation::model::table::SimValue;
-use turso_core::{ConnectOpts, Connection, Result, StepResult};
+use zefirdb_core::{ConnectOpts, Connection, Result, StepResult};
 
 use crate::{
     generation::Shadow,
@@ -25,7 +25,7 @@ use crate::{
     },
     runner::env::{ShadowTablesMut, SimConnection, SimulationType, SimulatorEnv},
 };
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 #[derive(Debug, Clone)]
 pub(crate) struct InteractionPlan {
@@ -662,11 +662,11 @@ impl InteractionType {
                 let result = assertion.func.as_ref()(stack, env);
                 match result {
                     Ok(Ok(())) => Ok(()),
-                    Ok(Err(message)) => Err(turso_core::LimboError::InternalError(format!(
+                    Ok(Err(message)) => Err(zefirdb_core::ZefirError::InternalError(format!(
                         "Assertion '{}' failed: {}",
                         assertion.name, message
                     ))),
-                    Err(err) => Err(turso_core::LimboError::InternalError(format!(
+                    Err(err) => Err(zefirdb_core::ZefirError::InternalError(format!(
                         "Assertion '{}' execution error: {}",
                         assertion.name, err
                     ))),
@@ -688,11 +688,11 @@ impl InteractionType {
                 let result = assumption.func.as_ref()(stack, env);
                 match result {
                     Ok(Ok(())) => Ok(()),
-                    Ok(Err(message)) => Err(turso_core::LimboError::InternalError(format!(
+                    Ok(Err(message)) => Err(zefirdb_core::ZefirError::InternalError(format!(
                         "Assumption '{}' failed: {}",
                         assumption.name, message
                     ))),
-                    Err(err) => Err(turso_core::LimboError::InternalError(format!(
+                    Err(err) => Err(zefirdb_core::ZefirError::InternalError(format!(
                         "Assumption '{}' execution error: {}",
                         assumption.name, err
                     ))),
@@ -715,7 +715,7 @@ impl InteractionType {
                             }
                             env.connections[conn_index].disconnect();
                         } else {
-                            return Err(turso_core::LimboError::InternalError(
+                            return Err(zefirdb_core::ZefirError::InternalError(
                                 "connection already disconnected".into(),
                             ));
                         }
@@ -725,7 +725,7 @@ impl InteractionType {
                     }
                     Fault::PowerLoss => {
                         if !env.can_simulate_power_loss() {
-                            return Err(turso_core::LimboError::InvalidArgument(
+                            return Err(zefirdb_core::ZefirError::InvalidArgument(
                                 "POWER_LOSS requires a non-MVCC default simulation using memory I/O"
                                     .into(),
                             ));
@@ -796,7 +796,7 @@ impl InteractionType {
                             break;
                         }
                         StepResult::Busy => {
-                            return Err(turso_core::LimboError::Busy);
+                            return Err(zefirdb_core::ZefirError::Busy);
                         }
                         StepResult::Interrupt => {}
                     }
@@ -829,7 +829,7 @@ impl InteractionType {
                 );
                 if let Some(e) = err.as_ref().filter(|e| {
                     e.is_parse_error()
-                        && !matches!(e, turso_core::LimboError::UndefinedSequence { .. })
+                        && !matches!(e, zefirdb_core::ZefirError::UndefinedSequence { .. })
                 }) {
                     // Cross-connection sequence-schema lag is a benign
                     // transient: connection A's CREATE SEQUENCE commits;
@@ -982,7 +982,7 @@ fn reopen_database(env: &mut SimulatorEnv, power_loss: bool) -> Result<()> {
         // function opens the replacement database. A real process restart has
         // no process-wide database registry, so the simulator must discard it
         // or the new open can return the old Database and its stale handles.
-        turso_core::clear_database_registry();
+        zefirdb_core::clear_database_registry();
     } else {
         // TODO: for correct reporting of faults we should get all the recorded numbers and transfer to the new file
         env.io.close_files();
@@ -994,11 +994,11 @@ fn reopen_database(env: &mut SimulatorEnv, power_loss: bool) -> Result<()> {
     match env.type_ {
         SimulationType::Differential => {}
         SimulationType::Default | SimulationType::Doublecheck => {
-            let db = match turso_core::Database::open_file_with_flags(
+            let db = match zefirdb_core::Database::open_file_with_flags(
                 env.io.clone(),
                 env.get_db_path().to_str().expect("path should be 'to_str'"),
-                turso_core::OpenFlags::default(),
-                turso_core::DatabaseOpts::new()
+                zefirdb_core::OpenFlags::default(),
+                zefirdb_core::DatabaseOpts::new()
                     .with_autovacuum(true)
                     .with_attach(true),
                 None,

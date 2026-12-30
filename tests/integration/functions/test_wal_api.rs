@@ -1,21 +1,21 @@
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 use rand::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use tempfile::TempDir;
-use turso_core::{
+use zefirdb_core::{
     types::{WalFrameInfo, WalState},
-    CheckpointMode, ConnectOpts, LimboError, StepResult,
+    CheckpointMode, ConnectOpts, StepResult, ZefirError,
 };
 
 use crate::common::{rng_from_time, ExecRows, TempDatabase};
-use turso_core::SessionRole;
+use zefirdb_core::SessionRole;
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_count(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     assert_eq!(conn.wal_state().unwrap().max_frame, 0);
     conn.execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -29,15 +29,15 @@ fn test_wal_frame_count(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_transfer_no_schema_changes(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -68,7 +68,7 @@ fn test_wal_frame_transfer_no_schema_changes(db: TempDatabase) {
 #[test]
 fn test_wal_frame_transfer_reserved_bytes() {
     let source = TempDatabase::new_empty();
-    let writer = source.connect_limbo();
+    let writer = source.connect_zefirdb();
     writer.set_reserved_bytes(8).unwrap();
     writer.execute("CREATE TABLE t(y BLOB)").unwrap();
     writer
@@ -79,12 +79,12 @@ fn test_wal_frame_transfer_reserved_bytes() {
     assert_eq!(rows, expected);
 
     let target = TempDatabase::new_empty();
-    let importer = target.connect_limbo();
+    let importer = target.connect_zefirdb();
     importer.get_pager().reset_checksum_context();
     importer.set_reserved_bytes(0).unwrap();
     importer.execute("BEGIN IMMEDIATE").unwrap();
     importer.execute("COMMIT").unwrap();
-    let reader = target.connect_limbo();
+    let reader = target.connect_zefirdb();
     let mut frame = [0; 24 + 4096];
     importer.wal_insert_begin().unwrap();
     for frame_id in 1..=writer.wal_state().unwrap().max_frame {
@@ -94,24 +94,24 @@ fn test_wal_frame_transfer_reserved_bytes() {
     assert_eq!(importer.get_reserved_bytes(), Some(8));
     importer.wal_insert_end(false).unwrap();
 
-    for conn in [reader, importer, target.connect_limbo()] {
+    for conn in [reader, importer, target.connect_zefirdb()] {
         let rows: Vec<(i64,)> = conn.exec_rows("SELECT length(y) FROM t");
         assert_eq!(rows, expected);
     }
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_transfer_various_schema_changes(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
-    let conn3 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
+    let conn3 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -139,11 +139,11 @@ fn test_wal_frame_transfer_various_schema_changes(db: TempDatabase) {
     sync();
     assert!(matches!(
         conn2.prepare("SELECT * FROM t").err().unwrap(),
-        turso_core::LimboError::UndefinedTable(error) if error == "no such table: t"
+        zefirdb_core::ZefirError::UndefinedTable(error) if error == "no such table: t"
     ));
     assert!(matches!(
         conn3.prepare("SELECT * FROM t").err().unwrap(),
-        turso_core::LimboError::UndefinedTable(error) if error == "no such table: t"
+        zefirdb_core::ZefirError::UndefinedTable(error) if error == "no such table: t"
     ));
 
     conn1.execute("CREATE TABLE a(x)").unwrap();
@@ -157,16 +157,16 @@ fn test_wal_frame_transfer_various_schema_changes(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_transfer_schema_changes(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -195,16 +195,16 @@ fn test_wal_frame_transfer_schema_changes(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_transfer_no_schema_changes_rollback(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -235,16 +235,16 @@ fn test_wal_frame_transfer_no_schema_changes_rollback(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_transfer_schema_changes_rollback(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -271,16 +271,16 @@ fn test_wal_frame_transfer_schema_changes_rollback(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_conflict(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -295,16 +295,16 @@ fn test_wal_frame_conflict(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_far_away_write(db: TempDatabase) {
     let opts = db.db_opts;
     let flags = db.db_flags;
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.clone().build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -328,8 +328,8 @@ fn test_wal_frame_far_away_write(db: TempDatabase) {
 #[test]
 fn test_wal_insert_frame_without_session_does_not_overwrite_committed_frames() {
     let db = TempDatabase::new_empty();
-    let stale = db.connect_limbo();
-    let writer = db.connect_limbo();
+    let stale = db.connect_zefirdb();
+    let writer = db.connect_zefirdb();
     writer.execute("CREATE TABLE t(x)").unwrap();
     writer.execute("INSERT INTO t VALUES (1)").unwrap();
     let _: Vec<(i64,)> = stale.exec_rows("SELECT count(*) FROM t");
@@ -339,25 +339,25 @@ fn test_wal_insert_frame_without_session_does_not_overwrite_committed_frames() {
     writer.execute("INSERT INTO t VALUES (2)").unwrap();
     writer.execute("INSERT INTO t VALUES (3)").unwrap();
     let insert = stale.wal_insert_frame(max_frame + 1, &frame);
-    assert!(matches!(insert, Err(LimboError::TxError(_))), "{insert:?}");
-    let rows: Vec<(i64,)> = db.connect_limbo().exec_rows("SELECT count(*) FROM t");
+    assert!(matches!(insert, Err(ZefirError::TxError(_))), "{insert:?}");
+    let rows: Vec<(i64,)> = db.connect_zefirdb().exec_rows("SELECT count(*) FROM t");
     assert_eq!(rows, [(3,)]);
 }
 
 #[test]
 fn test_wal_insert_frame_rejects_page_number_zero() {
     let source = TempDatabase::new_empty();
-    let writer = source.connect_limbo();
+    let writer = source.connect_zefirdb();
     writer.execute("CREATE TABLE t(x)").unwrap();
     let target = TempDatabase::new_empty();
-    let importer = target.connect_limbo();
+    let importer = target.connect_zefirdb();
     let mut frame = [0u8; 24 + 4096];
     writer.wal_get_frame(1, &mut frame).unwrap();
     frame[..4].copy_from_slice(&0u32.to_be_bytes());
     importer.wal_insert_begin().unwrap();
     let insert = importer.wal_insert_frame(1, &frame);
     assert!(
-        matches!(insert, Err(LimboError::InvalidArgument(_))),
+        matches!(insert, Err(ZefirError::InvalidArgument(_))),
         "{insert:?}"
     );
     importer.wal_insert_end(false).unwrap();
@@ -367,8 +367,8 @@ fn test_wal_insert_frame_rejects_page_number_zero() {
 #[test]
 fn wal_get_frame_returns_uncommitted_frame() {
     let db = TempDatabase::new_empty();
-    let writer = db.connect_limbo();
-    let reader = db.connect_limbo();
+    let writer = db.connect_zefirdb();
+    let reader = db.connect_zefirdb();
     writer.execute("CREATE TABLE t(x)").unwrap();
     writer.execute("PRAGMA cache_size = 100").unwrap();
     writer.execute("BEGIN").unwrap();
@@ -391,8 +391,8 @@ fn wal_get_frame_returns_uncommitted_frame() {
 #[test]
 fn wal_get_frame_after_wal_restart_does_not_return_uncommitted_frame() {
     let db = TempDatabase::new_empty();
-    let writer = db.connect_limbo();
-    let reader = db.connect_limbo();
+    let writer = db.connect_zefirdb();
+    let reader = db.connect_zefirdb();
     writer.execute("CREATE TABLE t(x)").unwrap();
     writer
         .execute("INSERT INTO t SELECT randomblob(3000) FROM generate_series(1, 20)")
@@ -414,7 +414,7 @@ fn wal_get_frame_after_wal_restart_does_not_return_uncommitted_frame() {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_frame_api_no_schema_changes_fuzz(db: TempDatabase) {
     let (mut rng, _) = rng_from_time();
 
@@ -424,9 +424,9 @@ fn test_wal_frame_api_no_schema_changes_fuzz(db: TempDatabase) {
 
     for _ in 0..4 {
         let db1 = builder.clone().build();
-        let conn1 = db1.connect_limbo();
+        let conn1 = db1.connect_zefirdb();
         let db2 = builder.clone().build();
-        let conn2 = db2.connect_limbo();
+        let conn2 = db2.connect_zefirdb();
         conn1.wal_auto_actions_disable();
         conn1
             .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
@@ -477,9 +477,9 @@ fn test_wal_frame_api_no_schema_changes_fuzz(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_api_changed_pages(db1: TempDatabase) {
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -519,7 +519,10 @@ fn test_wal_api_changed_pages(db1: TempDatabase) {
     );
 }
 
-fn revert_to(conn: &Arc<turso_core::Connection>, frame_watermark: u64) -> turso_core::Result<()> {
+fn revert_to(
+    conn: &Arc<zefirdb_core::Connection>,
+    frame_watermark: u64,
+) -> zefirdb_core::Result<()> {
     let mut frame = [0u8; 4096 + 24];
     let frame_watermark_info = conn.wal_get_frame(frame_watermark, &mut frame)?;
 
@@ -556,9 +559,9 @@ fn revert_to(conn: &Arc<turso_core::Connection>, frame_watermark: u64) -> turso_
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_api_revert_pages(db1: TempDatabase) {
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -590,9 +593,9 @@ fn test_wal_api_revert_pages(db1: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_upper_bound_passive(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -603,17 +606,17 @@ fn test_wal_upper_bound_passive(db: TempDatabase) {
         .unwrap();
     let watermark1 = writer.wal_state().unwrap().max_frame;
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
     let watermark2 = writer.wal_state().unwrap().max_frame;
     let expected = [
         vec![
-            turso_core::types::Value::from_i64(1),
-            turso_core::types::Value::Text(turso_core::types::Text::new("hello")),
+            zefirdb_core::types::Value::from_i64(1),
+            zefirdb_core::types::Value::Text(zefirdb_core::types::Text::new("hello")),
         ],
         vec![
-            turso_core::types::Value::from_i64(2),
-            turso_core::types::Value::Text(turso_core::types::Text::new("turso")),
+            zefirdb_core::types::Value::from_i64(2),
+            zefirdb_core::types::Value::Text(zefirdb_core::types::Text::new("zefirdb")),
         ],
     ];
 
@@ -626,9 +629,9 @@ fn test_wal_upper_bound_passive(db: TempDatabase) {
         let db_path_copy = format!("{}-{}-copy", db.path.to_str().unwrap(), watermark);
         std::fs::copy(&db.path, db_path_copy.clone()).unwrap();
         let db_copy = TempDatabase::new_with_existent(&PathBuf::from(db_path_copy));
-        let conn = db_copy.connect_limbo();
+        let conn = db_copy.connect_zefirdb();
         let mut stmt = conn.prepare("select * from test").unwrap();
-        let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+        let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
         loop {
             let result = stmt.step();
             match result {
@@ -645,9 +648,9 @@ fn test_wal_upper_bound_passive(db: TempDatabase) {
 }
 
 // TODO: enable MVCC
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_upper_bound_truncate(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -657,7 +660,7 @@ fn test_wal_upper_bound_truncate(db: TempDatabase) {
         .unwrap();
     let watermark = writer.wal_state().unwrap().max_frame;
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
 
     let mode = CheckpointMode::Truncate {
@@ -665,7 +668,7 @@ fn test_wal_upper_bound_truncate(db: TempDatabase) {
     };
     assert!(matches!(
         writer.checkpoint(mode).err().unwrap(),
-        LimboError::Busy
+        ZefirError::Busy
     ));
     writer
         .execute("insert into test values (3, 'final')")
@@ -673,9 +676,9 @@ fn test_wal_upper_bound_truncate(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_state_checkpoint_seq(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -689,7 +692,7 @@ fn test_wal_state_checkpoint_seq(db: TempDatabase) {
         })
         .unwrap();
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
     writer
         .checkpoint(CheckpointMode::Truncate {
@@ -697,7 +700,7 @@ fn test_wal_state_checkpoint_seq(db: TempDatabase) {
         })
         .unwrap();
     writer
-        .execute("insert into test values (3, 'limbo')")
+        .execute("insert into test values (3, 'zefirdb')")
         .unwrap();
 
     let state = writer.wal_state().unwrap();
@@ -711,10 +714,10 @@ fn test_wal_state_checkpoint_seq(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_checkpoint_no_work(db: TempDatabase) {
-    let writer = db.connect_limbo();
-    let reader = db.connect_limbo();
+    let writer = db.connect_zefirdb();
+    let reader = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -728,7 +731,7 @@ fn test_wal_checkpoint_no_work(db: TempDatabase) {
         .unwrap();
 
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
     writer
         .checkpoint(CheckpointMode::Passive {
@@ -741,7 +744,7 @@ fn test_wal_checkpoint_no_work(db: TempDatabase) {
         })
         .is_err());
     writer
-        .execute("insert into test values (3, 'limbo')")
+        .execute("insert into test values (3, 'zefirdb')")
         .unwrap();
 
     let state = writer.wal_state().unwrap();
@@ -756,9 +759,9 @@ fn test_wal_checkpoint_no_work(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_revert_change_db_size(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer.execute("create table t(x, y)").unwrap();
     let watermark = writer.wal_state().unwrap().max_frame;
@@ -801,9 +804,9 @@ fn test_wal_revert_change_db_size(db: TempDatabase) {
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_api_exec_commit(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -815,13 +818,13 @@ fn test_wal_api_exec_commit(db: TempDatabase) {
         .execute("insert into test values (1, 'hello')")
         .unwrap();
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
 
     writer.wal_insert_end(true).unwrap();
 
     let mut stmt = writer.prepare("select * from test").unwrap();
-    let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+    let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
     loop {
         let result = stmt.step();
         match result {
@@ -836,20 +839,20 @@ fn test_wal_api_exec_commit(db: TempDatabase) {
         rows,
         vec![
             vec![
-                turso_core::types::Value::from_i64(1),
-                turso_core::types::Value::Text(turso_core::types::Text::new("hello")),
+                zefirdb_core::types::Value::from_i64(1),
+                zefirdb_core::types::Value::Text(zefirdb_core::types::Text::new("hello")),
             ],
             vec![
-                turso_core::types::Value::from_i64(2),
-                turso_core::types::Value::Text(turso_core::types::Text::new("turso")),
+                zefirdb_core::types::Value::from_i64(2),
+                zefirdb_core::types::Value::Text(zefirdb_core::types::Text::new("zefirdb")),
             ],
         ]
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_wal_api_exec_rollback(db: TempDatabase) {
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
 
     writer
         .execute("create table test(id integer primary key, value text)")
@@ -861,13 +864,13 @@ fn test_wal_api_exec_rollback(db: TempDatabase) {
         .execute("insert into test values (1, 'hello')")
         .unwrap();
     writer
-        .execute("insert into test values (2, 'turso')")
+        .execute("insert into test values (2, 'zefirdb')")
         .unwrap();
 
     writer.wal_insert_end(false).unwrap();
 
     let mut stmt = writer.prepare("select * from test").unwrap();
-    let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+    let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
     loop {
         let result = stmt.step();
         match result {
@@ -878,13 +881,13 @@ fn test_wal_api_exec_rollback(db: TempDatabase) {
         }
     }
     tracing::info!("rows: {:?}", rows);
-    assert_eq!(rows, vec![] as Vec<Vec<turso_core::types::Value>>);
+    assert_eq!(rows, vec![] as Vec<Vec<zefirdb_core::types::Value>>);
 }
 
 // TODO: mvcc
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_api_insert_exec_mix(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
 
     conn.execute("create table a(x, y)").unwrap();
     conn.execute("insert into a values (1, randomblob(1 * 4096))")
@@ -931,7 +934,7 @@ fn test_wal_api_insert_exec_mix(db: TempDatabase) {
     conn.wal_insert_end(true).unwrap();
 
     let mut stmt = conn.prepare("select x, length(y) from a").unwrap();
-    let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+    let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
     loop {
         let result = stmt.step();
         match result {
@@ -946,18 +949,18 @@ fn test_wal_api_insert_exec_mix(db: TempDatabase) {
         rows,
         vec![
             vec![
-                turso_core::types::Value::from_i64(1),
-                turso_core::types::Value::from_i64(4096),
+                zefirdb_core::types::Value::from_i64(1),
+                zefirdb_core::types::Value::from_i64(4096),
             ],
             vec![
-                turso_core::types::Value::from_i64(3),
-                turso_core::types::Value::from_i64(3 * 4096),
+                zefirdb_core::types::Value::from_i64(3),
+                zefirdb_core::types::Value::from_i64(3 * 4096),
             ],
         ]
     );
 
     let mut stmt = conn.prepare("select x, length(y) from b").unwrap();
-    let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+    let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
     loop {
         let result = stmt.step();
         match result {
@@ -971,8 +974,8 @@ fn test_wal_api_insert_exec_mix(db: TempDatabase) {
     assert_eq!(
         rows,
         vec![vec![
-            turso_core::types::Value::from_i64(4),
-            turso_core::types::Value::from_i64(4 * 4096),
+            zefirdb_core::types::Value::from_i64(4),
+            zefirdb_core::types::Value::from_i64(4 * 4096),
         ]]
     );
 }
@@ -984,17 +987,21 @@ fn test_db_share_same_file() {
     let (mut rng, _) = rng_from_time();
     let path = temp_dir.path().join(format!("test-{}.db", rng.next_u32()));
 
-    let io: Arc<dyn turso_core::IO> = Arc::new(turso_core::PlatformIO::new().unwrap());
+    let io: Arc<dyn zefirdb_core::IO> = Arc::new(zefirdb_core::PlatformIO::new().unwrap());
     let db_file = io
-        .open_file(path.to_str().unwrap(), turso_core::OpenFlags::Create, false)
+        .open_file(
+            path.to_str().unwrap(),
+            zefirdb_core::OpenFlags::Create,
+            false,
+        )
         .unwrap();
-    let db_file = Arc::new(turso_core::storage::database::DatabaseFile::new(db_file));
-    let db1 = turso_core::Database::open(
+    let db_file = Arc::new(zefirdb_core::storage::database::DatabaseFile::new(db_file));
+    let db1 = zefirdb_core::Database::open(
         io.clone(),
         path.to_str().unwrap(),
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file.clone())
-            .flags(turso_core::OpenFlags::Create),
+            .flags(zefirdb_core::OpenFlags::Create),
     )
     .unwrap();
     let conn1 = db1
@@ -1016,10 +1023,10 @@ fn test_db_share_same_file() {
         .execute("insert into a values (2, randomblob(2 * 4096))")
         .unwrap();
 
-    let db2 = turso_core::Database::do_open(
+    let db2 = zefirdb_core::Database::do_open(
         io.clone(),
         path.to_str().unwrap(),
-        turso_core::OpenOptions::new(Arc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(Arc::new(SqliteDialect))
             .storage(db_file.clone())
             .wal_path(format!("{}-wal-copy", path.to_str().unwrap())),
     )
@@ -1030,7 +1037,7 @@ fn test_db_share_same_file() {
     conn2.wal_auto_actions_disable();
 
     let mut stmt = conn2.prepare("select x, length(y) from a").unwrap();
-    let mut rows: Vec<Vec<turso_core::types::Value>> = Vec::new();
+    let mut rows: Vec<Vec<zefirdb_core::types::Value>> = Vec::new();
     loop {
         let result = stmt.step();
         match result {
@@ -1044,13 +1051,13 @@ fn test_db_share_same_file() {
     assert_eq!(
         rows,
         vec![vec![
-            turso_core::types::Value::from_i64(1),
-            turso_core::types::Value::from_i64(4096),
+            zefirdb_core::types::Value::from_i64(1),
+            zefirdb_core::types::Value::from_i64(4096),
         ]]
     );
 }
 
-#[turso_macros::test(mvcc)]
+#[zefirdb_macros::test(mvcc)]
 fn test_wal_api_simulate_spilled_frames(db: TempDatabase) {
     let (mut rng, _) = rng_from_time();
     let opts = db.db_opts;
@@ -1058,9 +1065,9 @@ fn test_wal_api_simulate_spilled_frames(db: TempDatabase) {
     let builder = TempDatabase::builder().with_flags(flags).with_opts(opts);
 
     let db1 = builder.clone().build();
-    let conn1 = db1.connect_limbo();
+    let conn1 = db1.connect_zefirdb();
     let db2 = builder.build();
-    let conn2 = db2.connect_limbo();
+    let conn2 = db2.connect_zefirdb();
     conn1
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
@@ -1104,9 +1111,9 @@ fn test_wal_api_simulate_spilled_frames(db: TempDatabase) {
     }
 }
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_wal_watermark_read_page_out_of_range_returns_error(db: TempDatabase) {
-    let conn = db.connect_limbo();
+    let conn = db.connect_zefirdb();
     conn.execute("CREATE TABLE t(x INTEGER PRIMARY KEY, y)")
         .unwrap();
     for i in 0..50 {
@@ -1118,7 +1125,7 @@ fn test_wal_watermark_read_page_out_of_range_returns_error(db: TempDatabase) {
     let mut page = vec![0u8; 4096];
 
     let result = conn.try_wal_watermark_read_page(1, &mut page, Some(max_frame + 1));
-    assert!(matches!(result, Err(LimboError::InvalidArgument(_))));
+    assert!(matches!(result, Err(ZefirError::InvalidArgument(_))));
 
     conn.checkpoint(CheckpointMode::Passive {
         upper_bound_inclusive: None,
@@ -1126,20 +1133,21 @@ fn test_wal_watermark_read_page_out_of_range_returns_error(db: TempDatabase) {
     .unwrap();
 
     let result = conn.try_wal_watermark_read_page(1, &mut page, Some(max_frame - 1));
-    assert!(matches!(result, Err(LimboError::InvalidArgument(_))));
+    assert!(matches!(result, Err(ZefirError::InvalidArgument(_))));
 }
 
 #[test]
 fn wal_insert_end_syncs_committed_frames() {
     for force_commit in [false, true] {
         let source = TempDatabase::new_empty();
-        let src = source.connect_limbo();
+        let src = source.connect_zefirdb();
         src.execute("CREATE TABLE t(x)").unwrap();
         src.execute("INSERT INTO t VALUES (1)").unwrap();
         let frames = src.wal_state().unwrap().max_frame;
         let io = Arc::new(crate::unreliable_io::UnreliableIo::new());
-        let db = turso_core::Database::open_file(io.clone(), "target.db", Arc::new(SqliteDialect))
-            .unwrap();
+        let db =
+            zefirdb_core::Database::open_file(io.clone(), "target.db", Arc::new(SqliteDialect))
+                .unwrap();
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
@@ -1171,7 +1179,7 @@ fn wal_insert_end_syncs_committed_frames() {
 #[test]
 fn wal_insert_end_drops_frames_of_concurrent_writer() {
     let db = TempDatabase::new_empty();
-    let setup = db.connect_limbo();
+    let setup = db.connect_zefirdb();
     setup.execute("CREATE TABLE big(x BLOB)").unwrap();
     setup
         .execute("CREATE TABLE w(v INTEGER, pad BLOB)")
@@ -1182,15 +1190,15 @@ fn wal_insert_end_drops_frames_of_concurrent_writer() {
     setup
         .execute("INSERT INTO w SELECT 0, randomblob(3000) FROM generate_series(1, 1000)")
         .unwrap();
-    let session = db.connect_limbo();
+    let session = db.connect_zefirdb();
     session.execute("PRAGMA cache_size = 100000").unwrap();
-    let writer = db.connect_limbo();
+    let writer = db.connect_zefirdb();
     writer.execute("PRAGMA cache_size = 100").unwrap();
     let updates = std::thread::spawn(move || {
         for _ in 0..10 {
             loop {
                 match writer.execute("UPDATE w SET v = v + 1") {
-                    Err(LimboError::Busy) => continue,
+                    Err(ZefirError::Busy) => continue,
                     result => break result.unwrap(),
                 }
             }
@@ -1202,7 +1210,7 @@ fn wal_insert_end_drops_frames_of_concurrent_writer() {
             // The session is already over when `Busy` comes back: it is the
             // read lock for the schema cookie check, which can lose to the writer.
             match session.wal_insert_end(false) {
-                Ok(()) | Err(LimboError::Busy) => {}
+                Ok(()) | Err(ZefirError::Busy) => {}
                 Err(err) => panic!("wal_insert_end failed: {err:?}"),
             }
         }
@@ -1217,38 +1225,38 @@ struct StepFailsOnce {
     fail_next_step: std::sync::atomic::AtomicBool,
 }
 
-impl turso_core::Clock for StepFailsOnce {
-    fn current_time_monotonic(&self) -> turso_core::MonotonicInstant {
-        turso_core::Clock::current_time_monotonic(&self.io)
+impl zefirdb_core::Clock for StepFailsOnce {
+    fn current_time_monotonic(&self) -> zefirdb_core::MonotonicInstant {
+        zefirdb_core::Clock::current_time_monotonic(&self.io)
     }
-    fn current_time_wall_clock(&self) -> turso_core::WallClockInstant {
-        turso_core::Clock::current_time_wall_clock(&self.io)
+    fn current_time_wall_clock(&self) -> zefirdb_core::WallClockInstant {
+        zefirdb_core::Clock::current_time_wall_clock(&self.io)
     }
 }
 
-impl turso_core::IO for StepFailsOnce {
+impl zefirdb_core::IO for StepFailsOnce {
     fn open_file(
         &self,
         path: &str,
-        flags: turso_core::OpenFlags,
+        flags: zefirdb_core::OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn turso_core::File>> {
-        turso_core::IO::open_file(&self.io, path, flags, direct)
+    ) -> zefirdb_core::Result<Arc<dyn zefirdb_core::File>> {
+        zefirdb_core::IO::open_file(&self.io, path, flags, direct)
     }
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
-        turso_core::IO::remove_file(&self.io, path)
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
+        zefirdb_core::IO::remove_file(&self.io, path)
     }
-    fn file_id(&self, path: &str) -> turso_core::Result<turso_core::io::FileId> {
-        turso_core::IO::file_id(&self.io, path)
+    fn file_id(&self, path: &str) -> zefirdb_core::Result<zefirdb_core::io::FileId> {
+        zefirdb_core::IO::file_id(&self.io, path)
     }
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         if self
             .fail_next_step
             .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
-            return Err(LimboError::InternalError("io_uring_enter failed".into()));
+            return Err(ZefirError::InternalError("io_uring_enter failed".into()));
         }
-        turso_core::IO::step(&self.io)
+        zefirdb_core::IO::step(&self.io)
     }
 }
 
@@ -1259,7 +1267,7 @@ fn wal_get_frame_does_not_write_into_buffer_after_it_returns_error() {
         fail_next_step: false.into(),
     });
     let db =
-        turso_core::Database::open_file(io.clone(), "repro.db", Arc::new(SqliteDialect)).unwrap();
+        zefirdb_core::Database::open_file(io.clone(), "repro.db", Arc::new(SqliteDialect)).unwrap();
     let conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
@@ -1279,8 +1287,8 @@ fn wal_get_frame_does_not_write_into_buffer_after_it_returns_error() {
 /// frame becomes visible to other connections as it is inserted, before `wal_insert_end`
 /// refreshes the shared schema.
 fn copy_frames(
-    source: &Arc<turso_core::Connection>,
-    target: &Arc<turso_core::Connection>,
+    source: &Arc<zefirdb_core::Connection>,
+    target: &Arc<zefirdb_core::Connection>,
     from_frame: u64,
 ) {
     let mut frame = [0u8; 24 + 4096];
@@ -1290,7 +1298,7 @@ fn copy_frames(
     }
 }
 
-fn read_x(conn: &Arc<turso_core::Connection>) -> Result<Vec<i64>, LimboError> {
+fn read_x(conn: &Arc<zefirdb_core::Connection>) -> Result<Vec<i64>, ZefirError> {
     let mut stmt = conn.prepare("SELECT x FROM t ORDER BY x")?;
     let mut rows = Vec::new();
     stmt.run_with_row_callback(|row| {
@@ -1305,17 +1313,17 @@ fn read_x(conn: &Arc<turso_core::Connection>) -> Result<Vec<i64>, LimboError> {
 #[test]
 fn test_wal_transaction_reads_schema_committed_before_it_is_published() {
     let source = TempDatabase::new_empty();
-    let source_conn = source.connect_limbo();
+    let source_conn = source.connect_zefirdb();
     source_conn
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY)")
         .unwrap();
     source_conn.execute("INSERT INTO t VALUES (1)").unwrap();
     let target = TempDatabase::new_empty();
-    let writer = target.connect_limbo();
+    let writer = target.connect_zefirdb();
     writer.wal_insert_begin().unwrap();
     copy_frames(&source_conn, &writer, 0);
     writer.wal_insert_end(false).unwrap();
-    let reader = target.connect_limbo();
+    let reader = target.connect_zefirdb();
     assert_eq!(read_x(&reader).unwrap(), vec![1]);
 
     let copied = source_conn.wal_state().unwrap().max_frame;
@@ -1336,8 +1344,8 @@ fn test_wal_transaction_reads_schema_committed_before_it_is_published() {
 #[test]
 fn test_wal_transaction_reprepares_after_other_connection_published_ddl() {
     let db = TempDatabase::new_empty();
-    let conn_a = db.connect_limbo();
-    let conn_b = db.connect_limbo();
+    let conn_a = db.connect_zefirdb();
+    let conn_b = db.connect_zefirdb();
     conn_a
         .execute("CREATE TABLE t(x INTEGER PRIMARY KEY)")
         .unwrap();
@@ -1364,8 +1372,8 @@ fn test_wal_transaction_reprepares_after_other_connection_published_ddl() {
 #[test]
 fn test_wal_transaction_reprepares_when_shared_schema_is_newer_than_snapshot() {
     let db = TempDatabase::new_empty();
-    let conn_a = db.connect_limbo();
-    let conn_b = db.connect_limbo();
+    let conn_a = db.connect_zefirdb();
+    let conn_b = db.connect_zefirdb();
     conn_a
         .execute("CREATE TABLE t0(x INTEGER PRIMARY KEY)")
         .unwrap();

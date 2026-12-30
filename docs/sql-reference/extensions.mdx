@@ -6,7 +6,7 @@ sidebarTitle: Extensions
 
 # Extensions
 
-Turso provides several built-in extensions that add specialized SQL functions and virtual tables. Extensions can be loaded at runtime using the `load_extension()` function.
+ZefirDB provides several built-in extensions that add specialized SQL functions and virtual tables. Extensions can be loaded at runtime using the `load_extension()` function.
 
 ## Loading Extensions
 
@@ -14,7 +14,7 @@ Turso provides several built-in extensions that add specialized SQL functions an
 SELECT load_extension('extension_name');
 ```
 
-Turso supports loading Turso-native extensions. SQLite `.so`/`.dll` loadable extensions are not supported.
+ZefirDB supports loading ZefirDB-native extensions. SQLite `.so`/`.dll` loadable extensions are not supported.
 
 ## UUID Extension
 
@@ -103,7 +103,7 @@ SELECT regexp_replace('Hello World', '[aeiou]', '*');
 ## Vector Extension
 
 <Info>
-**Turso Extension**: Native vector search for similarity search and semantic search applications.
+**ZefirDB Extension**: Native vector search for similarity search and semantic search applications.
 </Info>
 
 The vector extension provides functions for creating, storing, and searching vector embeddings. Vectors are stored as BLOBs.
@@ -232,10 +232,10 @@ SELECT time_since(time_date(2025, 1, 1, 0, 0, 0)) / dur_h();
 ## Full-Text Search (FTS)
 
 <Info>
-**Turso Extension**: Full-text search powered by Tantivy, replacing SQLite's FTS3/FTS4/FTS5.
+**ZefirDB Extension**: Full-text search powered by Tantivy, replacing SQLite's FTS3/FTS4/FTS5.
 </Info>
 
-Turso provides full-text search through the FTS index method. For the complete reference including query syntax, tokenizers, and scoring, see [FTS Functions](/docs/sql-reference/functions/fts).
+ZefirDB provides full-text search through the FTS index method. For the complete reference including query syntax, tokenizers, and scoring, see [FTS Functions](/docs/sql-reference/functions/fts).
 
 ### Quick Reference
 

@@ -1,6 +1,6 @@
 #[cfg(not(feature = "codspeed"))]
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(feature = "codspeed")]
 use codspeed_criterion_compat::{
@@ -9,7 +9,7 @@ use codspeed_criterion_compat::{
 
 use std::sync::Arc;
 use tempfile::TempDir;
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole, StepResult};
 
 #[cfg(not(target_family = "wasm"))]
 #[global_allocator]
@@ -33,9 +33,9 @@ macro_rules! iter_custom_or_iter {
 }
 
 fn run_to_completion(
-    stmt: &mut turso_core::Statement,
+    stmt: &mut zefirdb_core::Statement,
     db: &Arc<Database>,
-) -> turso_core::Result<()> {
+) -> zefirdb_core::Result<()> {
     loop {
         match stmt.step()? {
             StepResult::IO | StepResult::Yield | StepResult::Sleep { .. } => {
@@ -51,7 +51,7 @@ fn run_to_completion(
     Ok(())
 }
 
-fn setup_limbo(temp_dir: &TempDir, stmts: &[&str]) -> Arc<Database> {
+fn setup_zefirdb(temp_dir: &TempDir, stmts: &[&str]) -> Arc<Database> {
     let db_path = temp_dir.path().join("bench.db");
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
@@ -83,7 +83,7 @@ fn setup_rusqlite(temp_dir: &TempDir, schema: &str) -> rusqlite::Connection {
 }
 
 /// Multi-row INSERT with AFTER INSERT trigger (tests statement caching + step_subprogram)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_multirow_insert_with_trigger(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -112,15 +112,15 @@ fn bench_multirow_insert_with_trigger(criterion: &mut Criterion) {
             values.push_str(&format!("({i}, 'val_{i}', {i})"));
         }
 
-        // Limbo
+        // ZefirDB
         let temp_dir = tempfile::tempdir().unwrap();
-        let db = setup_limbo(&temp_dir, stmts);
+        let db = setup_zefirdb(&temp_dir, stmts);
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
         group.bench_function(
-            BenchmarkId::new("limbo", format!("{row_count}_rows")),
+            BenchmarkId::new("zefirdb", format!("{row_count}_rows")),
             |b| {
                 let mut insert_stmt = conn.prepare(&values).unwrap();
                 let mut del_src = conn.query("DELETE FROM src").unwrap().unwrap();
@@ -172,7 +172,7 @@ fn bench_multirow_insert_with_trigger(criterion: &mut Criterion) {
 }
 
 /// Wide table where trigger references only a few columns (tests sparse parameter allocation)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_wide_table_sparse_trigger(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -214,15 +214,15 @@ fn bench_wide_table_sparse_trigger(criterion: &mut Criterion) {
             values.push_str(&format!("({})", col_vals.join(",")));
         }
 
-        // Limbo
+        // ZefirDB
         let temp_dir = tempfile::tempdir().unwrap();
-        let db = setup_limbo(&temp_dir, &stmts);
+        let db = setup_zefirdb(&temp_dir, &stmts);
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
         group.bench_function(
-            BenchmarkId::new("limbo", format!("{col_count}_cols")),
+            BenchmarkId::new("zefirdb", format!("{col_count}_cols")),
             |b| {
                 let mut insert_stmt = conn.prepare(&values).unwrap();
                 let mut del1 = conn.query("DELETE FROM wide").unwrap().unwrap();
@@ -274,7 +274,7 @@ fn bench_wide_table_sparse_trigger(criterion: &mut Criterion) {
 }
 
 /// Multiple triggers on the same table (tests pre-trigger affinity emission)
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_multiple_triggers(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -344,15 +344,15 @@ fn bench_multiple_triggers(criterion: &mut Criterion) {
             .collect::<Vec<_>>()
             .join("; ");
 
-        // Limbo
+        // ZefirDB
         let temp_dir = tempfile::tempdir().unwrap();
-        let db = setup_limbo(&temp_dir, &stmts);
+        let db = setup_zefirdb(&temp_dir, &stmts);
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
         group.bench_function(
-            BenchmarkId::new("limbo", format!("{trigger_count}_triggers")),
+            BenchmarkId::new("zefirdb", format!("{trigger_count}_triggers")),
             |b| {
                 let mut insert_stmt = conn.prepare(&values).unwrap();
                 let mut del_stmts: Vec<_> = delete_tables
@@ -404,7 +404,7 @@ fn bench_multiple_triggers(criterion: &mut Criterion) {
 }
 
 /// Baseline: INSERT with vs without triggers to isolate trigger overhead
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_trigger_overhead(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -438,14 +438,14 @@ fn bench_trigger_overhead(criterion: &mut Criterion) {
         ("no_trigger", stmts_no_trigger, batch_no_trigger, false),
         ("with_trigger", stmts_with_trigger, batch_with_trigger, true),
     ] {
-        // Limbo
+        // ZefirDB
         let temp_dir = tempfile::tempdir().unwrap();
-        let db = setup_limbo(&temp_dir, stmts);
+        let db = setup_zefirdb(&temp_dir, stmts);
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
-        group.bench_function(BenchmarkId::new("limbo", label), |b| {
+        group.bench_function(BenchmarkId::new("zefirdb", label), |b| {
             let mut insert_stmt = conn.prepare(&values).unwrap();
             let mut del_src = conn.query("DELETE FROM src").unwrap().unwrap();
             let mut del_audit = if has_audit {
@@ -501,7 +501,7 @@ fn bench_trigger_overhead(criterion: &mut Criterion) {
 }
 
 /// BEFORE INSERT trigger that modifies NEW values
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_before_trigger(criterion: &mut Criterion) {
     let enable_rusqlite =
         std::env::var("DISABLE_RUSQLITE_BENCHMARK").is_err() && !cfg!(feature = "codspeed");
@@ -528,15 +528,15 @@ fn bench_before_trigger(criterion: &mut Criterion) {
             values.push_str(&format!("({i}, 'val_{i}', 'active')"));
         }
 
-        // Limbo
+        // ZefirDB
         let temp_dir = tempfile::tempdir().unwrap();
-        let db = setup_limbo(&temp_dir, stmts);
+        let db = setup_zefirdb(&temp_dir, stmts);
         let conn = db
             .connect(ConnectOpts::new(SessionRole::Superuser))
             .unwrap();
 
         group.bench_function(
-            BenchmarkId::new("limbo", format!("{row_count}_rows")),
+            BenchmarkId::new("zefirdb", format!("{row_count}_rows")),
             |b| {
                 let mut insert_stmt = conn.prepare(&values).unwrap();
                 let mut del = conn.query("DELETE FROM src").unwrap().unwrap();

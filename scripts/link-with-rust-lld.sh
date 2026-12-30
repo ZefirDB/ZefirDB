@@ -2,7 +2,7 @@
 # link-with-rust-lld.sh - The linker for x86_64-unknown-linux-gnu (see .cargo/config.toml)
 #
 # Runs `cc` with the LLD linker that ships with the Rust toolchain. On a
-# machine with 4 cores, LLD links a debug build of tursodb in 1.4 seconds, and
+# machine with 4 cores, LLD links a debug build of zefirdb in 1.4 seconds, and
 # GNU ld in 10 seconds. Rust 1.90 and later use this linker by default on this
 # target. When rust-toolchain.toml moves to 1.90 or later, remove this script,
 # but keep GNU ld for the crates in the `case` below.
@@ -15,7 +15,7 @@
 # default linker, because -fuse-ld=lld skips the Nix linker wrapper, which
 # adds the path of the Nix dynamic linker to each binary.
 #
-# The test binaries of the Node.js bindings (turso_node)
+# The test binaries of the Node.js bindings (zefirdb_node)
 # refer to Node-API symbols that only the node process defines. GNU ld with
 # --warn-unresolved-symbols (see .cargo/config.toml) resolves these symbols
 # to 0. LLD puts them into the dynamic symbol table, and because the binaries
@@ -29,7 +29,7 @@
 # keeps these sections, and this option makes LLD keep them too.
 
 case "$CARGO_PKG_NAME" in
-  turso_node) exec cc "$@" ;;
+  zefirdb_node) exec cc "$@" ;;
 esac
 
 if [ -z "$NIX_CC" ] && lld=$(command -v rust-lld) && [ -x "${lld%/*}/gcc-ld/ld.lld" ]; then

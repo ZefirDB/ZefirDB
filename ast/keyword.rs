@@ -1,16 +1,16 @@
 //! The keywords that a name is quoted for when the AST is printed.
 
-use turso_macros::match_ignore_ascii_case;
+use zefirdb_macros::match_ignore_ascii_case;
 
 /// Defines `QUOTED_KEYWORDS` and `is_quotable_keyword` from one list.
 macro_rules! quoted_keywords {
     ($($keyword:tt,)*) => {
         /// The keywords of the SQLite grammar that a name is quoted for.
         ///
-        /// These are the keywords of the lexer of turso_parser, which this
-        /// crate cannot use because turso_parser depends on it. `LATERAL` and
+        /// These are the keywords of the lexer of zefirdb_parser, which this
+        /// crate cannot use because zefirdb_parser depends on it. `LATERAL` and
         /// `TYPE` are keywords of that lexer too, but a name that spells one
-        /// of them is printed without quotes. A test in turso_parser checks
+        /// of them is printed without quotes. A test in zefirdb_parser checks
         /// that this list and the lexer agree.
         pub const QUOTED_KEYWORDS: &[&[u8]] = &[$($keyword),*];
 

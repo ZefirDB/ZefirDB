@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet};
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
-use turso_core::io::{MemoryIO, PlatformIO, IO};
-use turso_core::mvcc::cursor::CursorYieldPoint;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::mvcc::yield_points::{YieldInjector, YieldPoint};
-use turso_core::security::roles::SessionRole;
-use turso_core::sync::{Arc, Mutex};
+use zefirdb_core::io::{MemoryIO, PlatformIO, IO};
+use zefirdb_core::mvcc::cursor::CursorYieldPoint;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::mvcc::yield_points::{YieldInjector, YieldPoint};
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::sync::{Arc, Mutex};
 #[cfg(any(feature = "fts", feature = "io_memory_yield"))]
-use turso_core::StepResult;
-use turso_core::{
-    ConnectOpts, Connection, Database, DatabaseOpts, LimboError, OpenFlags, Result, Value,
+use zefirdb_core::StepResult;
+use zefirdb_core::{
+    ConnectOpts, Connection, Database, DatabaseOpts, OpenFlags, Result, Value, ZefirError,
 };
 
 #[derive(Debug)]
@@ -27,12 +27,12 @@ struct FailingPrepareCursor {
     dirty: bool,
 }
 
-impl turso_core::index_method::IndexMethod for FailingPrepareIndexMethod {
+impl zefirdb_core::index_method::IndexMethod for FailingPrepareIndexMethod {
     fn attach(
         &self,
-        _dialect: &dyn turso_core::Dialect,
-        configuration: &turso_core::index_method::IndexMethodConfiguration,
-    ) -> Result<Arc<dyn turso_core::index_method::IndexMethodAttachment>> {
+        _dialect: &dyn zefirdb_core::Dialect,
+        configuration: &zefirdb_core::index_method::IndexMethodConfiguration,
+    ) -> Result<Arc<dyn zefirdb_core::index_method::IndexMethodAttachment>> {
         Ok(Arc::new(FailingPrepareAttachment {
             table_name: configuration.table_name.clone(),
             index_name: configuration.index_name.clone(),
@@ -40,103 +40,103 @@ impl turso_core::index_method::IndexMethod for FailingPrepareIndexMethod {
     }
 }
 
-impl turso_core::index_method::IndexMethodAttachment for FailingPrepareAttachment {
-    fn definition<'a>(&'a self) -> turso_core::index_method::IndexMethodDefinition<'a> {
-        turso_core::index_method::IndexMethodDefinition {
+impl zefirdb_core::index_method::IndexMethodAttachment for FailingPrepareAttachment {
+    fn definition<'a>(&'a self) -> zefirdb_core::index_method::IndexMethodDefinition<'a> {
+        zefirdb_core::index_method::IndexMethodDefinition {
             method_name: "failing_prepare",
             table_name: &self.table_name,
             index_name: &self.index_name,
             patterns: &[],
             backing_btree: false,
             results_materialized: true,
-            mvcc_support: turso_core::index_method::IndexMethodMvccSupport::ExternalTransactional,
+            mvcc_support: zefirdb_core::index_method::IndexMethodMvccSupport::ExternalTransactional,
         }
     }
 
-    fn init(&self) -> Result<Box<dyn turso_core::index_method::IndexMethodCursor>> {
+    fn init(&self) -> Result<Box<dyn zefirdb_core::index_method::IndexMethodCursor>> {
         Ok(Box::new(FailingPrepareCursor::default()))
     }
 
-    fn backing_schema(&self) -> turso_core::index_method::BackingSchema {
-        turso_core::index_method::BackingSchema::default()
+    fn backing_schema(&self) -> zefirdb_core::index_method::BackingSchema {
+        zefirdb_core::index_method::BackingSchema::default()
     }
 }
 
-impl turso_core::index_method::IndexMethodCursor for FailingPrepareCursor {
+impl zefirdb_core::index_method::IndexMethodCursor for FailingPrepareCursor {
     fn create(
         &mut self,
-        _context: &turso_core::index_method::IndexMethodContext,
-    ) -> turso_core::types::IOResultOr<()> {
-        Ok(turso_core::IOResult::Done(()))
+        _context: &zefirdb_core::index_method::IndexMethodContext,
+    ) -> zefirdb_core::types::IOResultOr<()> {
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn destroy(
         &mut self,
-        _context: &turso_core::index_method::IndexMethodContext,
-    ) -> turso_core::types::IOResultOr<()> {
-        Ok(turso_core::IOResult::Done(()))
+        _context: &zefirdb_core::index_method::IndexMethodContext,
+    ) -> zefirdb_core::types::IOResultOr<()> {
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn open_read(
         &mut self,
-        _context: &turso_core::index_method::IndexMethodContext,
-    ) -> turso_core::types::IOResultOr<()> {
-        Ok(turso_core::IOResult::Done(()))
+        _context: &zefirdb_core::index_method::IndexMethodContext,
+    ) -> zefirdb_core::types::IOResultOr<()> {
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn open_write(
         &mut self,
-        _context: &turso_core::index_method::IndexMethodContext,
-    ) -> turso_core::types::IOResultOr<()> {
-        Ok(turso_core::IOResult::Done(()))
+        _context: &zefirdb_core::index_method::IndexMethodContext,
+    ) -> zefirdb_core::types::IOResultOr<()> {
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn insert(
         &mut self,
-        _values: &[turso_core::vdbe::Register],
-    ) -> turso_core::types::IOResultOr<()> {
+        _values: &[zefirdb_core::vdbe::Register],
+    ) -> zefirdb_core::types::IOResultOr<()> {
         self.dirty = true;
-        Ok(turso_core::IOResult::Done(()))
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn delete(
         &mut self,
-        _values: &[turso_core::vdbe::Register],
-    ) -> turso_core::types::IOResultOr<()> {
+        _values: &[zefirdb_core::vdbe::Register],
+    ) -> zefirdb_core::types::IOResultOr<()> {
         self.dirty = true;
-        Ok(turso_core::IOResult::Done(()))
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 
     fn query_start(
         &mut self,
-        _values: &[turso_core::vdbe::Register],
-    ) -> turso_core::types::IOResultOr<bool> {
-        Ok(turso_core::IOResult::Done(false))
+        _values: &[zefirdb_core::vdbe::Register],
+    ) -> zefirdb_core::types::IOResultOr<bool> {
+        Ok(zefirdb_core::IOResult::Done(false))
     }
 
-    fn query_next(&mut self) -> turso_core::types::IOResultOr<bool> {
-        Ok(turso_core::IOResult::Done(false))
+    fn query_next(&mut self) -> zefirdb_core::types::IOResultOr<bool> {
+        Ok(zefirdb_core::IOResult::Done(false))
     }
 
-    fn query_column(&mut self, _idx: usize) -> turso_core::types::IOResultOr<Value> {
-        Err(LimboError::InternalError("failing_prepare has no query rows".to_string()).into())
+    fn query_column(&mut self, _idx: usize) -> zefirdb_core::types::IOResultOr<Value> {
+        Err(ZefirError::InternalError("failing_prepare has no query rows".to_string()).into())
     }
 
-    fn query_rowid(&mut self) -> turso_core::types::IOResultOr<Option<i64>> {
-        Ok(turso_core::IOResult::Done(None))
+    fn query_rowid(&mut self) -> zefirdb_core::types::IOResultOr<Option<i64>> {
+        Ok(zefirdb_core::IOResult::Done(None))
     }
 
     fn stage_statement_commit(
         &mut self,
-        _context: &turso_core::index_method::IndexMethodContext,
-    ) -> turso_core::types::IOResultOr<()> {
+        _context: &zefirdb_core::index_method::IndexMethodContext,
+    ) -> zefirdb_core::types::IOResultOr<()> {
         if self.dirty {
-            return Err(LimboError::InternalError(
+            return Err(ZefirError::InternalError(
                 "forced index-method preparation failure".to_string(),
             )
             .into());
         }
-        Ok(turso_core::IOResult::Done(()))
+        Ok(zefirdb_core::IOResult::Done(()))
     }
 }
 
@@ -160,11 +160,11 @@ impl YieldInjector for FixedYieldInjector {
 }
 
 fn drive_attach(conn: &Arc<Connection>, path: &str, alias: &str) {
-    let mut state = turso_core::attach::AttachDatabaseState::default();
+    let mut state = zefirdb_core::attach::AttachDatabaseState::default();
     loop {
         match conn.attach_database(path, alias, &mut state).unwrap() {
-            turso_core::IOResult::Done(()) => return,
-            turso_core::IOResult::IO(io) => io.wait(conn.db.io.as_ref()).unwrap(),
+            zefirdb_core::IOResult::Done(()) => return,
+            zefirdb_core::IOResult::IO(io) => io.wait(conn.db.io.as_ref()).unwrap(),
         }
     }
 }
@@ -268,9 +268,9 @@ fn trigger_program_reads_new_after_a_yield_inside_it() {
     let mut yields = 0;
     loop {
         match stmt.step().unwrap() {
-            turso_core::StepResult::IO => io.step().unwrap(),
-            turso_core::StepResult::Yield => yields += 1,
-            turso_core::StepResult::Done => break,
+            zefirdb_core::StepResult::IO => io.step().unwrap(),
+            zefirdb_core::StepResult::Yield => yields += 1,
+            zefirdb_core::StepResult::Done => break,
             other => panic!("unexpected step result: {other:?}"),
         }
     }
@@ -321,7 +321,7 @@ fn trigger_program_reads_new_after_a_yield_inside_it() {
 /// pumping I/O synchronously instead of yielding it to the caller.
 #[cfg(any(feature = "fts", feature = "io_memory_yield"))]
 struct NoPumpInsideStepIo {
-    inner: Arc<dyn turso_core::IO>,
+    inner: Arc<dyn zefirdb_core::IO>,
     inside_step: std::sync::atomic::AtomicBool,
     pumps_inside_step: std::sync::atomic::AtomicUsize,
 }
@@ -337,7 +337,7 @@ impl std::fmt::Debug for NoPumpInsideStepIo {
 
 #[cfg(any(feature = "fts", feature = "io_memory_yield"))]
 impl NoPumpInsideStepIo {
-    fn new(inner: Arc<dyn turso_core::IO>) -> Self {
+    fn new(inner: Arc<dyn zefirdb_core::IO>) -> Self {
         Self {
             inner,
             inside_step: std::sync::atomic::AtomicBool::new(false),
@@ -394,39 +394,42 @@ impl NoPumpInsideStepIo {
 }
 
 #[cfg(any(feature = "fts", feature = "io_memory_yield"))]
-#[turso_macros::delegate(to = *self.inner)]
-impl turso_core::Clock for NoPumpInsideStepIo {}
+#[zefirdb_macros::delegate(to = *self.inner)]
+impl zefirdb_core::Clock for NoPumpInsideStepIo {}
 
 #[cfg(any(feature = "fts", feature = "io_memory_yield"))]
-impl turso_core::IO for NoPumpInsideStepIo {
+impl zefirdb_core::IO for NoPumpInsideStepIo {
     fn open_file(
         &self,
         path: &str,
         flags: OpenFlags,
         direct: bool,
-    ) -> turso_core::Result<Arc<dyn turso_core::File>> {
+    ) -> zefirdb_core::Result<Arc<dyn zefirdb_core::File>> {
         self.inner.open_file(path, flags, direct)
     }
 
-    fn remove_file(&self, path: &str) -> turso_core::Result<()> {
+    fn remove_file(&self, path: &str) -> zefirdb_core::Result<()> {
         self.inner.remove_file(path)
     }
 
-    fn step(&self) -> turso_core::Result<()> {
+    fn step(&self) -> zefirdb_core::Result<()> {
         self.note_pump();
         self.inner.step()
     }
 
-    fn wait_for_completion(&self, c: turso_core::Completion) -> turso_core::Result<()> {
+    fn wait_for_completion(&self, c: zefirdb_core::Completion) -> zefirdb_core::Result<()> {
         self.note_pump();
         self.inner.wait_for_completion(c)
     }
 
-    fn cancel(&self, c: &[turso_core::Completion]) -> turso_core::Result<()> {
+    fn cancel(&self, c: &[zefirdb_core::Completion]) -> zefirdb_core::Result<()> {
         self.inner.cancel(c)
     }
 
-    fn drain_completions(&self, completions: &[turso_core::Completion]) -> turso_core::Result<()> {
+    fn drain_completions(
+        &self,
+        completions: &[zefirdb_core::Completion],
+    ) -> zefirdb_core::Result<()> {
         self.inner.drain_completions(completions)
     }
 
@@ -629,7 +632,7 @@ fn fts_auto_merge_resumes_and_rolls_back_at_each_merge_phase() {
 
 #[cfg(all(feature = "fts", feature = "io_memory_yield", feature = "test_helper"))]
 fn fts_merge_resumes_and_rolls_back_at_each_phase(auto_merge: bool) {
-    use turso_core::index_method::{fts::FtsBackingRowDumper, IndexMethodYieldPoint};
+    use zefirdb_core::index_method::{fts::FtsBackingRowDumper, IndexMethodYieldPoint};
 
     let points = if auto_merge {
         [
@@ -646,7 +649,7 @@ fn fts_merge_resumes_and_rolls_back_at_each_phase(auto_merge: bool) {
     };
     for mvcc in [false, true] {
         for abandon_after in [None, Some(1), Some(2), Some(3)] {
-            let io = Arc::new(turso_core::MemoryYieldIO::new());
+            let io = Arc::new(zefirdb_core::MemoryYieldIO::new());
             let db = Database::open_file_with_flags(
                 io.clone(),
                 &format!("fts-merge-phases-{auto_merge}-{mvcc}-{abandon_after:?}.db"),
@@ -718,11 +721,11 @@ fn fts_merge_resumes_and_rolls_back_at_each_phase(auto_merge: bool) {
                 "mvcc={mvcc}, abandon_after={abandon_after:?}"
             );
             let mut dumper =
-                FtsBackingRowDumper::new(&conn, turso_core::MAIN_DB_ID, "docs_fts").unwrap();
+                FtsBackingRowDumper::new(&conn, zefirdb_core::MAIN_DB_ID, "docs_fts").unwrap();
             loop {
                 match dumper.step().unwrap() {
-                    turso_core::IOResult::Done(()) => break,
-                    turso_core::IOResult::IO(completion) => completion.wait(io.as_ref()).unwrap(),
+                    zefirdb_core::IOResult::Done(()) => break,
+                    zefirdb_core::IOResult::IO(completion) => completion.wait(io.as_ref()).unwrap(),
                 }
             }
             assert_eq!(
@@ -759,7 +762,7 @@ fn fts_merge_resumes_and_rolls_back_at_each_phase(auto_merge: bool) {
 fn fts_backing_store_ddl_yields_real_io_on_a_deferred_backend() {
     for mvcc in [false, true] {
         let io = Arc::new(NoPumpInsideStepIo::new(Arc::new(
-            turso_core::MemoryYieldIO::new(),
+            zefirdb_core::MemoryYieldIO::new(),
         )));
         let db = Database::open_file_with_flags(
             io.clone(),
@@ -833,7 +836,7 @@ fn fts_backing_store_ddl_yields_real_io_on_a_deferred_backend() {
 fn toy_index_backing_store_ddl_yields_real_io_on_a_deferred_backend() {
     for mvcc in [false, true] {
         let io = Arc::new(NoPumpInsideStepIo::new(Arc::new(
-            turso_core::MemoryYieldIO::new(),
+            zefirdb_core::MemoryYieldIO::new(),
         )));
         let db = Database::open_file_with_flags(
             io.clone(),
@@ -911,7 +914,7 @@ fn toy_index_backing_store_ddl_yields_real_io_on_a_deferred_backend() {
 fn fail_commit_yields_real_io_on_a_deferred_backend() {
     for mvcc in [false, true] {
         let io = Arc::new(NoPumpInsideStepIo::new(Arc::new(
-            turso_core::MemoryYieldIO::new(),
+            zefirdb_core::MemoryYieldIO::new(),
         )));
         let db = Database::open_file_with_flags(
             io.clone(),
@@ -982,7 +985,7 @@ fn fail_commit_yields_real_io_on_a_deferred_backend() {
 #[cfg(feature = "fts")]
 #[test]
 fn abandoning_after_index_method_prepare_rolls_back_without_drop_io() {
-    use turso_core::index_method::IndexMethodYieldPoint;
+    use zefirdb_core::index_method::IndexMethodYieldPoint;
 
     let io = Arc::new(MemoryIO::new());
     let db = Database::open_file_with_flags(
@@ -1161,16 +1164,20 @@ fn ids_from_query(conn: &Arc<Connection>, sql: &str) -> Vec<i64> {
         .collect()
 }
 
-fn prepare_insert_returning(conn: &Arc<Connection>, id: i64, value: &str) -> turso_core::Statement {
+fn prepare_insert_returning(
+    conn: &Arc<Connection>,
+    id: i64,
+    value: &str,
+) -> zefirdb_core::Statement {
     conn.prepare(format!(
         "INSERT INTO rows VALUES ({id}, '{value}') RETURNING id"
     ))
     .unwrap()
 }
 
-fn step_returning_id(stmt: &mut turso_core::Statement) -> i64 {
+fn step_returning_id(stmt: &mut zefirdb_core::Statement) -> i64 {
     match stmt.step().unwrap() {
-        turso_core::StepResult::Row => stmt.row().unwrap().get::<i64>(0).unwrap(),
+        zefirdb_core::StepResult::Row => stmt.row().unwrap().get::<i64>(0).unwrap(),
         other => panic!("expected RETURNING row, got {other:?}"),
     }
 }
@@ -1179,9 +1186,9 @@ fn step_returning_id(stmt: &mut turso_core::Statement) -> i64 {
 /// BUSY-class error that aborts the statement instead of the retryable
 /// `StepResult::Busy`, mirroring SQLite's "SQL statements in progress"
 /// rejections (error-class SQLITE_BUSY that never invokes the busy handler).
-fn expect_step_busy(stmt: &mut turso_core::Statement, context: &str) {
+fn expect_step_busy(stmt: &mut zefirdb_core::Statement, context: &str) {
     match stmt.step() {
-        Err(LimboError::StatementsInProgress(_)) => {}
+        Err(ZefirError::StatementsInProgress(_)) => {}
         Ok(result) => panic!("expected StatementsInProgress for {context}, got {result:?}"),
         Err(err) => panic!("expected StatementsInProgress for {context}, got {err:?}"),
     }
@@ -1190,7 +1197,7 @@ fn expect_step_busy(stmt: &mut turso_core::Statement, context: &str) {
 fn expect_busy(result: Result<()>, context: &str) {
     let err = result.expect_err(context);
     assert!(
-        matches!(err, LimboError::StatementsInProgress(_)),
+        matches!(err, ZefirError::StatementsInProgress(_)),
         "expected StatementsInProgress for {context}, got {err:?}"
     );
 }
@@ -1198,7 +1205,7 @@ fn expect_busy(result: Result<()>, context: &str) {
 fn expect_unfinished_write_commit_error(result: Result<()>) {
     let err = result.expect_err("COMMIT should reject an abandoned unfinished write");
     assert!(
-        matches!(&err, LimboError::TxError(message) if message.contains("unfinished write statement was abandoned")),
+        matches!(&err, ZefirError::TxError(message) if message.contains("unfinished write statement was abandoned")),
         "expected unfinished-write TxError, got {err:?}"
     );
 }
@@ -1207,47 +1214,49 @@ fn expect_unfinished_write_commit_error(result: Result<()>) {
 /// driving any genuine I/O encountered before the injection point. Injected
 /// yields surface as `StepResult::Yield` (explicit yields are not stored as
 /// pending I/O), so the statement stays parked at the same PC afterwards.
-fn expect_injected_yield(stmt: &mut turso_core::Statement, context: &str) {
+fn expect_injected_yield(stmt: &mut zefirdb_core::Statement, context: &str) {
     loop {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Yield => return,
-            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Yield => return,
+            zefirdb_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
             other => panic!("expected injected yield during {context}, got {other:?}"),
         }
     }
 }
 
-fn finish_without_rows(stmt: &mut turso_core::Statement) {
+fn finish_without_rows(stmt: &mut zefirdb_core::Statement) {
     loop {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Done => return,
-            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
-            turso_core::StepResult::Row => panic!("expected statement to finish without more rows"),
+            zefirdb_core::StepResult::Done => return,
+            zefirdb_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Row => {
+                panic!("expected statement to finish without more rows")
+            }
             other => panic!("expected statement to finish, got {other:?}"),
         }
     }
 }
 
-fn drain_returning_ids(stmt: &mut turso_core::Statement) -> Vec<i64> {
+fn drain_returning_ids(stmt: &mut zefirdb_core::Statement) -> Vec<i64> {
     let mut ids = Vec::new();
     loop {
         match stmt.step().unwrap() {
-            turso_core::StepResult::Done => return ids,
-            turso_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
-            turso_core::StepResult::Row => ids.push(stmt.row().unwrap().get::<i64>(0).unwrap()),
+            zefirdb_core::StepResult::Done => return ids,
+            zefirdb_core::StepResult::IO => stmt.get_pager().io.step().unwrap(),
+            zefirdb_core::StepResult::Row => ids.push(stmt.row().unwrap().get::<i64>(0).unwrap()),
             other => panic!("expected RETURNING rows or Done, got {other:?}"),
         }
     }
 }
 
-fn prepare_yielding_insert_select(env: &SameConnectionMvcc) -> turso_core::Statement {
+fn prepare_yielding_insert_select(env: &SameConnectionMvcc) -> zefirdb_core::Statement {
     prepare_yielding_insert_select_sql(env, "INSERT INTO rows SELECT id, v FROM src")
 }
 
 fn prepare_yielding_insert_select_sql(
     env: &SameConnectionMvcc,
     sql: &str,
-) -> turso_core::Statement {
+) -> zefirdb_core::Statement {
     prepare_yielding_statement(&env.conn, sql, CursorYieldPoint::NextStart, "INSERT SELECT")
 }
 
@@ -1258,7 +1267,7 @@ fn prepare_yielding_statement(
     sql: impl AsRef<str>,
     yield_point: CursorYieldPoint,
     context: &str,
-) -> turso_core::Statement {
+) -> zefirdb_core::Statement {
     conn.set_yield_injector(Some(FixedYieldInjector::new([yield_point.point()])));
     let mut stmt = conn.prepare(sql).unwrap();
     expect_injected_yield(&mut stmt, context);
@@ -1266,7 +1275,10 @@ fn prepare_yielding_statement(
     stmt
 }
 
-fn prepare_yielding_update_all_rows(conn: &Arc<Connection>, value: &str) -> turso_core::Statement {
+fn prepare_yielding_update_all_rows(
+    conn: &Arc<Connection>,
+    value: &str,
+) -> zefirdb_core::Statement {
     prepare_yielding_statement(
         conn,
         format!("UPDATE rows SET v = '{value}'"),
@@ -1278,7 +1290,7 @@ fn prepare_yielding_update_all_rows(conn: &Arc<Connection>, value: &str) -> turs
 fn prepare_wal_update_yielding_on_table_read(
     env: &SameConnectionWal,
     value: &str,
-) -> turso_core::Statement {
+) -> zefirdb_core::Statement {
     let root_page = scalar_i64(
         &env.conn,
         "SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'rows'",
@@ -1334,7 +1346,7 @@ fn test_returning_owner_drop_does_not_commit_interrupted_drop_table() {
         .prepare("INSERT INTO other VALUES (1) RETURNING id")
         .unwrap();
     match returning_owner.step().unwrap() {
-        turso_core::StepResult::Row => {
+        zefirdb_core::StepResult::Row => {
             let row = returning_owner.row().unwrap();
             assert_eq!(row.get::<i64>(0).unwrap(), 1);
         }
@@ -1387,7 +1399,7 @@ fn test_interrupt_between_steps_rolls_back_returning_insert() {
     assert_eq!(step_returning_id(&mut stmt), 1);
     stmt.interrupt();
     match stmt.step().unwrap() {
-        turso_core::StepResult::Interrupt => {}
+        zefirdb_core::StepResult::Interrupt => {}
         other => panic!("expected the interrupted statement to stop; got {other:?}"),
     }
     drop(stmt);
@@ -1664,7 +1676,7 @@ fn test_suspended_read_does_not_finish_sibling_read_transaction() {
     assert_eq!(env.conn.get_mv_tx(), None);
     assert_eq!(
         env.conn.get_tx_state(),
-        turso_core::connection::TransactionState::None
+        zefirdb_core::connection::TransactionState::None
     );
 }
 
@@ -1800,7 +1812,7 @@ fn test_wal_dropping_one_attached_reader_keeps_sibling_reader_locked() {
         .execute("DETACH aux")
         .expect_err("the sibling reader must keep the attached database locked");
     assert!(
-        matches!(detach_err, LimboError::InvalidArgument(ref message) if message == "database aux is locked"),
+        matches!(detach_err, ZefirError::InvalidArgument(ref message) if message == "database aux is locked"),
         "expected attached database lock error, got {detach_err:?}"
     );
     assert_eq!(
@@ -1989,7 +2001,7 @@ fn test_first_writer_without_statement_savepoint_error_rolls_back_joined_writer(
         .step()
         .expect_err("resumed INSERT SELECT should hit duplicate primary key");
     assert!(
-        matches!(err, LimboError::Constraint(_)),
+        matches!(err, ZefirError::Constraint(_)),
         "expected duplicate-key constraint error, got {err:?}"
     );
     drop(insert_select);
@@ -2313,7 +2325,7 @@ fn test_insert_is_busy_while_delete_returning_writer_is_active() {
 
 /// SQLite rejects SAVEPOINT and RELEASE with SQLITE_BUSY while write
 /// statements are in progress (vdbe.c, OP_Savepoint), and aborts in-progress
-/// statements on ROLLBACK TO. Turso cannot abort a suspended statement, so all
+/// statements on ROLLBACK TO. ZefirDB cannot abort a suspended statement, so all
 /// three savepoint operations are rejected while a writer is suspended; the
 /// writer can then resume and the savepoint stack stays usable.
 #[test]
@@ -2430,7 +2442,7 @@ fn test_second_writer_busy_does_not_invoke_busy_handler() {
 // transaction open defers its commit to the last sibling, so any path that
 // ends that transaction in a rollback silently discards changes whose caller
 // already observed success. The durable fix is committing at the writer's own
-// halt; see the FIXME in `halt` (core/vdbe/execute.rs).
+// halt; see the FIXME in `halt` (crates/zefirdb-core/vdbe/execute.rs).
 
 #[test]
 fn test_mvcc_completed_writer_changes_lost_when_last_reader_abandoned() {
@@ -2489,7 +2501,7 @@ fn test_mvcc_completed_writer_changes_lost_when_joining_writer_errors() {
         .execute("INSERT INTO rows SELECT id, v FROM src")
         .expect_err("second insert should hit duplicate primary key");
     assert!(
-        matches!(err, LimboError::Constraint(_)),
+        matches!(err, ZefirError::Constraint(_)),
         "expected duplicate-key constraint error, got {err:?}"
     );
 
@@ -2610,7 +2622,7 @@ fn dropping_connection_mid_transaction_releases_its_fts_writes() {
 #[cfg(feature = "fts")]
 #[test]
 fn interrupt_during_fail_staging_keeps_fail_outcome() {
-    use turso_core::index_method::IndexMethodYieldPoint;
+    use zefirdb_core::index_method::IndexMethodYieldPoint;
 
     let io = Arc::new(MemoryIO::new());
     let db = Database::open_file_with_flags(
@@ -2651,7 +2663,7 @@ fn interrupt_during_fail_staging_keeps_fail_outcome() {
         }
     };
     assert!(
-        matches!(err, LimboError::Constraint(_)),
+        matches!(err, ZefirError::Constraint(_)),
         "expected the parked constraint error, got {err:?}"
     );
     drop(insert);
@@ -2675,23 +2687,23 @@ unsafe extern "C" fn keepalive_destroy_context(_context: usize) {
     KEEPALIVE_CONTEXT_DESTROYED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-unsafe extern "C" fn keepalive_init(_context: usize) -> *mut turso_ext::AggCtx {
+unsafe extern "C" fn keepalive_init(_context: usize) -> *mut zefirdb_ext::AggCtx {
     unreachable!("the test never steps the statement")
 }
 
 unsafe extern "C" fn keepalive_step(
     _context: usize,
-    _ctx: *mut turso_ext::AggCtx,
+    _ctx: *mut zefirdb_ext::AggCtx,
     _argc: i32,
-    _argv: *const turso_ext::Value,
-) -> turso_ext::Value {
+    _argv: *const zefirdb_ext::Value,
+) -> zefirdb_ext::Value {
     unreachable!("the test never steps the statement")
 }
 
 unsafe extern "C" fn keepalive_finalize(
     _context: usize,
-    _ctx: *mut turso_ext::AggCtx,
-) -> turso_ext::Value {
+    _ctx: *mut zefirdb_ext::AggCtx,
+) -> zefirdb_ext::Value {
     unreachable!("the test never steps the statement")
 }
 
@@ -2699,7 +2711,7 @@ fn register_keepalive_aggregate(conn: &Arc<Connection>) {
     std::sync::Arc::make_mut(&mut conn.syms.write().functions).insert(
         "keepalive_agg".to_string(),
         Arc::new(
-            turso_core::function::ExternalFunc::new_aggregate(
+            zefirdb_core::function::ExternalFunc::new_aggregate(
                 "keepalive_agg".to_string(),
                 1,
                 0,

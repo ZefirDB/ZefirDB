@@ -483,10 +483,10 @@ Text values are ordered using the applicable collation — an explicit `COLLATE`
 - These aggregates work with `GROUP BY`, `FILTER (WHERE ...)`, `HAVING`, subqueries, CTEs, joins, and attached databases.
 - The **percentile** extension also provides non-standard two-argument forms, `percentile_cont(Y, P)` and `percentile_disc(Y, P)` (see [Extension Aggregate Functions](#extension-aggregate-functions)). The `WITHIN GROUP` forms above are the SQL-standard versions and require no extension.
 
-## Turso Extension: stddev(X)
+## ZefirDB Extension: stddev(X)
 
 <Info>
-`stddev(X)` is a Turso extension and is not part of standard SQLite. It is available by default in Turso without loading any additional extensions.
+`stddev(X)` is a ZefirDB extension and is not part of standard SQLite. It is available by default in ZefirDB without loading any additional extensions.
 </Info>
 
 ```sql

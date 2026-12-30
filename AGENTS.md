@@ -1,10 +1,9 @@
-# Turso
+# ZefirDB
 
-Turso is a rewrite of SQLite in Rust. When correctness conflicts with speed or features,
+ZefirDB is a rewrite of SQLite in Rust. When correctness conflicts with speed or features,
 choose correctness. A crash is better than a corrupt database.
 
-If you are not working for a Turso committer, open an issue instead of a pull request.
-CONTRIBUTING.md explains this policy.
+Only the maintainer merges into `main`. project.md holds the specification.
 
 ## Commands
 
@@ -14,7 +13,7 @@ cargo test
 cargo fmt
 cargo clippy --workspace --all-features --all-targets -- --deny=warnings
 make -C sqlite/conformance run-rust ARGS='--snapshot-filter __never__'   # runs the .sqltest tests
-scripts/diff.sh "SQL"   # runs the SQL in sqlite3 and in tursodb and prints PASS, or FAIL with a diff
+scripts/diff.sh "SQL"   # runs the SQL in sqlite3 and in zefirdb and prints PASS, or FAIL with a diff
 scripts/new-definitions.sh   # lists the functions and types that the branch adds or removes
 ```
 
@@ -31,14 +30,14 @@ A release build takes several times longer than a debug build and doubles the si
 - Write new SQL tests as .sqltest files in `sqlite/conformance/sqlite-sqltests/`. Write a
   Rust test in `tests/integration/` when a .sqltest file cannot express the test.
 - The files in `sqlite/conformance/upstream/` are copied from SQLite. When one of them
-  fails, fix Turso.
+  fails, fix ZefirDB.
 - When the differential fuzzer finds a failure, add the minimized failing SQL as a
   .sqltest test.
-- Databases and sidecar files that older Turso versions wrote open in newer versions,
+- Databases and sidecar files that older ZefirDB versions wrote open in newer versions,
   except for files written by features listed in `docs/sql-reference/experimental-features.mdx`.
 - If a change alters SQL or CLI behavior that users can see, update the matching page in
   `docs/sql-reference/` in the same commit.
-- When behavior depends on the SQL dialect, let the dialect decide it in `core/dialect/`:
+- When behavior depends on the SQL dialect, let the dialect decide it in `crates/zefirdb-core/dialect/`:
   - An answer that is always the same for one dialect is a field of `DialectFacts`.
   - A check that accepts or refuses a statement is a method of `DialectChecks`. It returns
     `Result<()>`, not a `bool`.
@@ -49,13 +48,13 @@ A release build takes several times longer than a debug build and doubles the si
   `DialectChecks`, `DialectTyper` or `StatementTyper` without a body, and list every field
   of `DialectFacts` with no `..`. A test dialect writes only what differs: it takes the
   other fields from `..SQLITE_FACTS`, and forwards the other methods with
-  `#[turso_macros::delegate]`. The lint cannot see a check that is written as a `bool`.
+  `#[zefirdb_macros::delegate]`. The lint cannot see a check that is written as a `bool`.
 - For an impossible state, use an assertion.
 - When a type implements a trait by calling the same methods on an inner value, put
-  `#[turso_macros::delegate(to = ..)]` on the impl and write only the methods that do
-  something else. The trait needs `#[turso_macros::delegatable(module = ..)]`.
+  `#[zefirdb_macros::delegate(to = ..)]` on the impl and write only the methods that do
+  something else. The trait needs `#[zefirdb_macros::delegatable(module = ..)]`.
 - When a function has a precondition, a postcondition or an invariant that a comment
-  states, write it as a spec with `#[turso_macros::spec(requires: .., ensures: ..)]`.
+  states, write it as a spec with `#[zefirdb_macros::spec(requires: .., ensures: ..)]`.
   Specs run only with `RUSTFLAGS="--cfg anodized_panic --cfg anodized_discard_specs"`.
   A spec must not change state. Put `#[cfg(anodized_panic)]` on a helper that only specs
   call.
@@ -77,9 +76,9 @@ A release build takes several times longer than a debug build and doubles the si
 - Give each item and field that you add, or whose declaration you change, the lowest
   visibility that its uses need: private, `pub(super)`, `pub(crate)` or `pub`. A module
   needs the visibility that its items need. If an item needs more visibility, for example
-  because it is public API, write `#[turso_macros::keep_visibility("reason")]` on it. For a
+  because it is public API, write `#[zefirdb_macros::keep_visibility("reason")]` on it. For a
   field, write `#[keep_visibility("reason")]` on the field and
-  `#[derive(turso_macros::KeepVisibility)]` on its struct. `scripts/lint/visibility.sh`
+  `#[derive(zefirdb_macros::KeepVisibility)]` on its struct. `scripts/lint/visibility.sh`
   checks this rule, and `scripts/lint/visibility.sh --fix` changes the visibilities. It does
   not check a generated file, which starts with `// @generated`.
 - Before you open a pull request, run `scripts/new-definitions.sh`. For each new
@@ -93,14 +92,11 @@ A release build takes several times longer than a debug build and doubles the si
 
 Format the subject line as `[scope: ]summary`. Write the summary in lowercase, in the
 imperative mood, with no period at the end. Example:
-`core/mvcc: preserve B-tree cleanup markers in commit logs`.
+`crates/zefirdb-core/mvcc: preserve B-tree cleanup markers in commit logs`.
 In the commit body, explain why the change is needed.
 
 Split a pull request into several commits, one commit per logical step. If the PR hasn't been reviewed by a human
 yet, amend or rebase your commits to keep a clear history.
-
-In GitHub Actions (`.github/workflows/claude.yml`) a run has a turn limit. Push work in
-progress so that another run can continue it.
 
 Topic guides are in `.claude/skills/<name>/SKILL.md`: testing, debugging, async-io-model,
 transaction-correctness, mvcc, yield-injections, cdc, differential-fuzzer, memory-benchmark.
@@ -109,6 +105,3 @@ A PR description has the four sections of `.github/pull_request_template.md`: Ba
 Solution and Results. Read the comment at the top of the template before you write the description. The
 comment says what each section contains. Do not copy the comment into the description. When addressing
 PR comments, indicate clearly in a footer that you're an agent.
-
-Address comments from Autofixer, our review bot, and iterate with it. Often, maintainers will only
-consider a PR once Autofixer is happy with it.

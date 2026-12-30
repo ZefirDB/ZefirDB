@@ -3,7 +3,7 @@
 # SQLite's CREATE INDEX errors: a missing target table is reported with the
 # database qualifier (`no such table: main.nosuch`) because an index always
 # lives in its table's database, and indexing a view or virtual table gets a
-# dedicated message. Turso used its own spellings ("Error: table 'nosuch'
+# dedicated message. ZefirDB used its own spellings ("Error: table 'nosuch'
 # does not exist.", "Error: table 'v' is not a b-tree table.").
 
 test create-index-missing-table-reports-qualified-name {

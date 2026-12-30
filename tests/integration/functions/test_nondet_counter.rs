@@ -1,9 +1,9 @@
 use crate::common::{ExecRows, TempDatabase};
 
-#[turso_macros::test()]
+#[zefirdb_macros::test()]
 fn test_nondet_counter_is_per_connection(tmp_db: TempDatabase) {
-    let conn1 = tmp_db.connect_limbo();
-    let conn2 = tmp_db.connect_limbo();
+    let conn1 = tmp_db.connect_zefirdb();
+    let conn2 = tmp_db.connect_zefirdb();
 
     let first: Vec<(i64,)> = conn1.exec_rows("SELECT test_nondet_counter()");
     let other: Vec<(i64,)> = conn2.exec_rows("SELECT test_nondet_counter()");

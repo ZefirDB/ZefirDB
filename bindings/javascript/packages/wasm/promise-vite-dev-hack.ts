@@ -1,5 +1,5 @@
-import { DatabasePromise, DatabaseOpts, SqliteError, Transaction } from "@tursodatabase/database-common"
-import { registerFileAtWorker, unregisterFileAtWorker, ioNotifier } from "@tursodatabase/database-wasm-common";
+import { DatabasePromise, DatabaseOpts, SqliteError, Transaction } from "@zefirdb/common"
+import { registerFileAtWorker, unregisterFileAtWorker, ioNotifier } from "@zefirdb/wasm-common";
 import { initThreadPool, MainWorker, Database as NativeDatabase } from "./index-vite-dev-hack.js";
 
 async function init(): Promise<Worker> {

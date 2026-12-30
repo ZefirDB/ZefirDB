@@ -357,7 +357,7 @@ enum SkipKind {
 #[derive(Debug, Clone)]
 enum TclItem {
     Test(TclTest),
-    /// Multiple tests extracted from a conditional block (e.g., if {![is_turso_mvcc]})
+    /// Multiple tests extracted from a conditional block (e.g., if {![is_zefirdb_mvcc]})
     ConditionalTests(Vec<TclTest>, TclSkipCondition),
     Comment(String),
     Skip(SkipKind, SimpleSpan), // kind and preview of content
@@ -424,14 +424,14 @@ fn extract_tests_from_block(content: &str) -> Vec<TclTest> {
     tests
 }
 
-/// Parser for if {![is_turso_mvcc]} blocks - extracts tests with skip condition
+/// Parser for if {![is_zefirdb_mvcc]} blocks - extracts tests with skip condition
 fn mvcc_conditional_block<'a>() -> text_parser!('a, TclItem) {
     use crate::tcl_converter::utils::braced;
 
-    // Match: if {![is_turso_mvcc]} { ... }
+    // Match: if {![is_zefirdb_mvcc]} { ... }
     just("if")
         .then(hspace())
-        .then(just("{![is_turso_mvcc]}").or(just("{ ![is_turso_mvcc] }")))
+        .then(just("{![is_zefirdb_mvcc]}").or(just("{ ![is_zefirdb_mvcc] }")))
         .then(hspace())
         .ignore_then(braced())
         .map(|block_content: String| {

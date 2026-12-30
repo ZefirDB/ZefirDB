@@ -2,14 +2,14 @@ use super::checkpoint::{get_rows, FixedYieldInjector};
 use super::database::MvccTestDb;
 use crate::mvcc::test_db::MvccTestDbNoConn;
 use std::sync::Arc;
-use turso_core::mvcc::clock::MvccClock;
-use turso_core::mvcc::database::*;
-use turso_core::mvcc::yield_hooks::YieldPointMarker;
-use turso_core::types::IOResult;
-use turso_core::types::ImmutableRecord;
-use turso_core::Connection;
-use turso_core::Result;
-use turso_core::{ConnectOpts, LimboError};
+use zefirdb_core::mvcc::clock::MvccClock;
+use zefirdb_core::mvcc::database::*;
+use zefirdb_core::mvcc::yield_hooks::YieldPointMarker;
+use zefirdb_core::types::IOResult;
+use zefirdb_core::types::ImmutableRecord;
+use zefirdb_core::Connection;
+use zefirdb_core::Result;
+use zefirdb_core::{ConnectOpts, ZefirError};
 
 pub(super) fn generate_simple_string_row(table_id: MVTableId, id: i64, data: &str) -> Row {
     let record =
@@ -68,7 +68,7 @@ fn test_empty_log_recovery_loads_checkpoint_watermark() {
         );
         let meta = get_rows(
             &conn,
-            "SELECT v FROM __turso_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
+            "SELECT v FROM __zefirdb_internal_mvcc_meta WHERE k = 'persistent_tx_ts_max'",
         );
         assert_eq!(meta.len(), 1);
         meta[0][0].as_int().unwrap() as u64
@@ -307,7 +307,7 @@ fn test_rollback() {
         .unwrap();
     assert_eq!(row3, row4);
     db.mvcc_store
-        .rollback_tx(tx1, db.conn.get_pager(), &db.conn, turso_core::MAIN_DB_ID);
+        .rollback_tx(tx1, db.conn.get_pager(), &db.conn, zefirdb_core::MAIN_DB_ID);
     let tx2 = db.mvcc_store.begin_tx(db.conn.get_pager()).unwrap();
     let row5 = db
         .mvcc_store
@@ -518,7 +518,7 @@ fn test_fuzzy_read() {
     // so T2 trying to write would violate snapshot isolation if it succeeded.
     let tx2_newrow = generate_simple_string_row((-2).into(), 1, "Third");
     let update_result = db.mvcc_store.update(tx2, tx2_newrow);
-    assert!(matches!(update_result, Err(LimboError::WriteWriteConflict)));
+    assert!(matches!(update_result, Err(ZefirError::WriteWriteConflict)));
 }
 
 /// What this test checks: MVCC transaction visibility and conflict handling follow the intended isolation behavior.
@@ -563,16 +563,16 @@ fn test_lost_update() {
     let tx3_row = generate_simple_string_row((-2).into(), 1, "Hello, world!");
     assert!(matches!(
         db.mvcc_store.update(tx3, tx3_row),
-        Err(LimboError::WriteWriteConflict)
+        Err(ZefirError::WriteWriteConflict)
     ));
-    // hack: in the actual tursodb database we rollback the mvcc tx ourselves, so manually roll it back here
+    // hack: in the actual zefirdb database we rollback the mvcc tx ourselves, so manually roll it back here
     db.mvcc_store
-        .rollback_tx(tx3, conn3.get_pager(), &conn3, turso_core::MAIN_DB_ID);
+        .rollback_tx(tx3, conn3.get_pager(), &conn3, zefirdb_core::MAIN_DB_ID);
 
     commit_tx(db.mvcc_store.clone(), &conn2, tx2).unwrap();
     assert!(matches!(
         commit_tx(db.mvcc_store.clone(), &conn3, tx3),
-        Err(LimboError::TxTerminated)
+        Err(ZefirError::TxTerminated)
     ));
 
     let conn4 = db
@@ -690,25 +690,28 @@ fn test_future_row() {
     assert_eq!(row, None);
 }
 
-use turso_core::mvcc::database::{MvStore, Row, RowID};
+use zefirdb_core::mvcc::database::{MvStore, Row, RowID};
 
-use turso_core::security::roles::SessionRole;
+use zefirdb_core::security::roles::SessionRole;
 
-use turso_core::types::Text;
+use zefirdb_core::types::Text;
 
-use turso_core::Value;
+use zefirdb_core::Value;
 
-use turso_core::ValueRef;
+use zefirdb_core::ValueRef;
 
 pub(super) fn commit_tx(
     mv_store: Arc<
-        turso_core::mvcc::MvStore<turso_core::mvcc::MvccClock, turso_core::alloc::DynAllocator>,
+        zefirdb_core::mvcc::MvStore<
+            zefirdb_core::mvcc::MvccClock,
+            zefirdb_core::alloc::DynAllocator,
+        >,
     >,
     conn: &Arc<Connection>,
     tx_id: u64,
 ) -> Result<()> {
     let mut sm = mv_store
-        .commit_tx(tx_id, conn, turso_core::MAIN_DB_ID)
+        .commit_tx(tx_id, conn, zefirdb_core::MAIN_DB_ID)
         .unwrap();
     // TODO: sync IO hack
     loop {
@@ -732,41 +735,41 @@ fn test_sequence_watermark_tracks_lowest_active_allocation() {
     let pager = conn.get_pager();
 
     mv_store.set_sequence_watermark(
-        turso_core::schema::ident::SqliteIdentRules::get(),
-        "turso_cdc_pk_autoincrement",
+        zefirdb_core::schema::ident::SqliteIdentRules::get(),
+        "zefirdb_cdc_pk_autoincrement",
         13,
     );
     let tx1 = mv_store.begin_tx(pager.clone()).unwrap();
     let tx2 = mv_store.begin_tx(pager.clone()).unwrap();
     mv_store
         .register_sequence_allocation(
-            turso_core::schema::ident::SqliteIdentRules::get(),
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
             tx1,
-            "turso_cdc_pk_autoincrement",
+            "zefirdb_cdc_pk_autoincrement",
             10,
         )
         .unwrap();
     mv_store
         .register_sequence_allocation(
-            turso_core::schema::ident::SqliteIdentRules::get(),
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
             tx2,
-            "turso_cdc_pk_autoincrement",
+            "zefirdb_cdc_pk_autoincrement",
             12,
         )
         .unwrap();
     mv_store
         .register_sequence_allocation(
-            turso_core::schema::ident::SqliteIdentRules::get(),
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
             tx1,
-            "turso_cdc_pk_autoincrement",
+            "zefirdb_cdc_pk_autoincrement",
             11,
         )
         .unwrap();
 
     assert_eq!(
         mv_store.sequence_watermark(
-            turso_core::schema::ident::SqliteIdentRules::get(),
-            "turso_cdc_pk_autoincrement"
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
+            "zefirdb_cdc_pk_autoincrement"
         ),
         Some(10)
     );
@@ -774,17 +777,17 @@ fn test_sequence_watermark_tracks_lowest_active_allocation() {
     commit_tx(mv_store.clone(), &conn, tx1).unwrap();
     assert_eq!(
         mv_store.sequence_watermark(
-            turso_core::schema::ident::SqliteIdentRules::get(),
-            "turso_cdc_pk_autoincrement"
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
+            "zefirdb_cdc_pk_autoincrement"
         ),
         Some(12)
     );
 
-    mv_store.rollback_tx(tx2, pager, conn.as_ref(), turso_core::MAIN_DB_ID);
+    mv_store.rollback_tx(tx2, pager, conn.as_ref(), zefirdb_core::MAIN_DB_ID);
     assert_eq!(
         mv_store.sequence_watermark(
-            turso_core::schema::ident::SqliteIdentRules::get(),
-            "turso_cdc_pk_autoincrement"
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
+            "zefirdb_cdc_pk_autoincrement"
         ),
         Some(13)
     );
@@ -798,7 +801,11 @@ fn test_sequence_watermark_function_returns_current_watermark_without_active_all
     let pager = conn.get_pager();
 
     conn.execute("CREATE SEQUENCE s").unwrap();
-    mv_store.set_sequence_watermark(turso_core::schema::ident::SqliteIdentRules::get(), "s", 42);
+    mv_store.set_sequence_watermark(
+        zefirdb_core::schema::ident::SqliteIdentRules::get(),
+        "s",
+        42,
+    );
     let rows = get_rows(&conn, "SELECT sequence_watermark_experimental('s')");
 
     assert_eq!(rows.len(), 1);
@@ -807,7 +814,7 @@ fn test_sequence_watermark_function_returns_current_watermark_without_active_all
     let tx_id = mv_store.begin_tx(pager.clone()).unwrap();
     mv_store
         .register_sequence_allocation(
-            turso_core::schema::ident::SqliteIdentRules::get(),
+            zefirdb_core::schema::ident::SqliteIdentRules::get(),
             tx_id,
             "s",
             10,
@@ -817,7 +824,7 @@ fn test_sequence_watermark_function_returns_current_watermark_without_active_all
 
     assert_eq!(rows[0][0].as_int().unwrap(), 10);
 
-    mv_store.rollback_tx(tx_id, pager, conn.as_ref(), turso_core::MAIN_DB_ID);
+    mv_store.rollback_tx(tx_id, pager, conn.as_ref(), zefirdb_core::MAIN_DB_ID);
     let rows = get_rows(&conn, "SELECT sequence_watermark_experimental('s')");
 
     assert_eq!(rows[0][0].as_int().unwrap(), 42);
@@ -939,7 +946,7 @@ fn test_auto_checkpoint_busy_is_ignored() {
 
     // Cleanup: release the read lock held by tx2.
     db.mvcc_store
-        .rollback_tx(tx2, db.conn.get_pager(), &db.conn, turso_core::MAIN_DB_ID);
+        .rollback_tx(tx2, db.conn.get_pager(), &db.conn, zefirdb_core::MAIN_DB_ID);
 }
 
 /// Garbage collection removes only versions that are provably unreachable and keeps versions still required for visibility and safety.
@@ -976,7 +983,7 @@ fn transaction_rollback_removes_created_versions_immediately() {
         let row = generate_simple_string_row((-2).into(), 1, "will_rollback");
         db.mvcc_store.insert(tx, row).unwrap();
         db.mvcc_store
-            .rollback_tx(tx, db.conn.get_pager(), &db.conn, turso_core::MAIN_DB_ID);
+            .rollback_tx(tx, db.conn.get_pager(), &db.conn, zefirdb_core::MAIN_DB_ID);
     }
 
     let entry = db.mvcc_store.rows.get(&row_id);
@@ -1021,7 +1028,7 @@ fn test_gc_with_slot_removal_drops_empty_skipmap_entries() {
     let row = generate_simple_string_row((-2).into(), 1, "will_rollback");
     db.mvcc_store.insert(tx1, row).unwrap();
     db.mvcc_store
-        .rollback_tx(tx1, db.conn.get_pager(), &db.conn, turso_core::MAIN_DB_ID);
+        .rollback_tx(tx1, db.conn.get_pager(), &db.conn, zefirdb_core::MAIN_DB_ID);
 
     let row_id = RowID::new((-2).into(), RowKey::Int(1));
     let entry = db.mvcc_store.rows.get(&row_id).unwrap();
@@ -1469,7 +1476,7 @@ fn test_gc_incremental_lazy_leaves_empty_slots() {
     mvcc_store
         .insert(tx, generate_simple_string_row(table_id, 1, "rollback"))
         .unwrap();
-    mvcc_store.rollback_tx(tx, conn.get_pager(), &conn, turso_core::MAIN_DB_ID);
+    mvcc_store.rollback_tx(tx, conn.get_pager(), &conn, zefirdb_core::MAIN_DB_ID);
 
     let row_id = RowID::new(table_id, RowKey::Int(1));
     let entry = mvcc_store.rows.get(&row_id).unwrap();
@@ -1633,7 +1640,7 @@ fn test_speculative_delete_hides_committed_version() {
     // T2: commit → must fail with WriteWriteConflict.
     let result = commit_tx(db.mvcc_store, &conn2, tx2);
     assert!(
-        matches!(&result, Err(LimboError::WriteWriteConflict)),
+        matches!(&result, Err(ZefirError::WriteWriteConflict)),
         "Expected WriteWriteConflict, got: {result:?}. \
          T3's speculative delete (end=TxID) on T1's version must not hide it from conflict checks."
     );
@@ -1692,7 +1699,7 @@ fn test_committed_delete_tombstone_conflict() {
     // T2: commit → must detect conflict with Td.
     let result = commit_tx(db.mvcc_store, &conn2, tx2);
     assert!(
-        matches!(&result, Err(LimboError::WriteWriteConflict)),
+        matches!(&result, Err(ZefirError::WriteWriteConflict)),
         "Expected WriteWriteConflict, got: {result:?}. \
          Td's committed delete (tombstone) must be detected as a conflict."
     );
@@ -1749,7 +1756,7 @@ fn test_committed_update_version_conflict() {
     // T2: commit → must detect conflict with Td.
     let result = commit_tx(db.mvcc_store, &conn2, tx2);
     assert!(
-        matches!(&result, Err(LimboError::WriteWriteConflict)),
+        matches!(&result, Err(ZefirError::WriteWriteConflict)),
         "Expected WriteWriteConflict, got: {result:?}. \
          Td's committed update must be detected via Td's new version."
     );
@@ -1855,12 +1862,12 @@ fn test_commit_dependency_aborted_statement_rolls_back_txn() {
         writer_tx_id,
         writer_conn.get_pager(),
         &writer_conn,
-        turso_core::MAIN_DB_ID,
+        zefirdb_core::MAIN_DB_ID,
     );
 
     let result = updater_conn.execute("UPDATE hot SET n = n + 1 WHERE id = 1");
     assert!(
-        matches!(result, Err(LimboError::CommitDependencyAborted)),
+        matches!(result, Err(ZefirError::CommitDependencyAborted)),
         "expected CommitDependencyAborted, got {result:?}"
     );
     assert!(
@@ -1891,7 +1898,7 @@ fn insert_after_preparing_delete_commits_when_delete_commits() {
 fn insert_after_preparing_delete_aborts_when_delete_aborts() {
     let (b_result, rows) = commit_insert_after_preparing_delete(false, PreparingDeleteEnd::Abort);
     assert!(
-        matches!(b_result, Err(LimboError::CommitDependencyAborted)),
+        matches!(b_result, Err(ZefirError::CommitDependencyAborted)),
         "expected CommitDependencyAborted, got: {b_result:?}"
     );
     assert_eq!(
@@ -1916,7 +1923,7 @@ fn insert_after_preparing_btree_delete_commits_when_delete_commits() {
 fn insert_after_preparing_btree_delete_aborts_when_delete_aborts() {
     let (b_result, rows) = commit_insert_after_preparing_delete(true, PreparingDeleteEnd::Abort);
     assert!(
-        matches!(b_result, Err(LimboError::CommitDependencyAborted)),
+        matches!(b_result, Err(ZefirError::CommitDependencyAborted)),
         "expected CommitDependencyAborted, got: {b_result:?}"
     );
     assert_eq!(
@@ -1938,7 +1945,7 @@ fn unique_insert_after_preparing_delete_commits_when_delete_commits() {
 fn unique_insert_after_preparing_delete_aborts_when_delete_aborts() {
     let (b_result, rows) = commit_unique_insert_after_preparing_delete(PreparingDeleteEnd::Abort);
     assert!(
-        matches!(b_result, Err(LimboError::CommitDependencyAborted)),
+        matches!(b_result, Err(ZefirError::CommitDependencyAborted)),
         "expected CommitDependencyAborted, got: {b_result:?}"
     );
     assert_eq!(rows, vec![vec![Value::from_i64(1), Value::build_text("u")]]);
@@ -1986,8 +1993,8 @@ fn insert_after_committed_btree_delete_with_txid_end_commits() {
             break;
         }
         match commit_a.step().unwrap() {
-            turso_core::StepResult::IO => commit_a._io().step().unwrap(),
-            turso_core::StepResult::Done => panic!("A finished its COMMIT without a pause"),
+            zefirdb_core::StepResult::IO => commit_a._io().step().unwrap(),
+            zefirdb_core::StepResult::Done => panic!("A finished its COMMIT without a pause"),
             _ => {}
         }
     }
@@ -2011,7 +2018,7 @@ fn insert_after_committed_btree_delete_with_txid_end_commits() {
     let mut commit_b = conn_b.prepare("COMMIT").unwrap();
     let b_result = commit_b.step();
     assert!(
-        matches!(b_result, Ok(turso_core::StepResult::IO)),
+        matches!(b_result, Ok(zefirdb_core::StepResult::IO)),
         "B's COMMIT failed: {b_result:?}"
     );
     step_until_done(&mut commit_a).unwrap();
@@ -2094,7 +2101,7 @@ fn commit_write_after_preparing_delete(
     let mut commit_a = conn_a.prepare("COMMIT").unwrap();
     assert!(matches!(
         commit_a.step().unwrap(),
-        turso_core::StepResult::Yield
+        zefirdb_core::StepResult::Yield
     ));
 
     let mvcc_store = db.get_mvcc_store();
@@ -2110,7 +2117,7 @@ fn commit_write_after_preparing_delete(
     // B's conflict check passes and B waits for A.
     assert!(matches!(
         commit_b.step().unwrap(),
-        turso_core::StepResult::Yield
+        zefirdb_core::StepResult::Yield
     ));
     assert_eq!(mvcc_store.tx_snapshot(tx_b).unwrap().commit_dep_count, 1);
 
@@ -2136,11 +2143,11 @@ fn commit_write_after_preparing_delete(
     (b_result, rows)
 }
 
-fn step_until_done(stmt: &mut turso_core::Statement) -> Result<()> {
+fn step_until_done(stmt: &mut zefirdb_core::Statement) -> Result<()> {
     loop {
         match stmt.step()? {
-            turso_core::StepResult::Done => return Ok(()),
-            turso_core::StepResult::IO => stmt._io().step()?,
+            zefirdb_core::StepResult::Done => return Ok(()),
+            zefirdb_core::StepResult::IO => stmt._io().step()?,
             _ => {}
         }
     }

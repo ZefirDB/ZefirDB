@@ -1,15 +1,15 @@
-use crate::common::limbo_exec_rows;
+use crate::common::zefirdb_exec_rows;
 use rusqlite::types::Value;
 use std::ptr::NonNull;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc as StdArc;
-use turso_core::alloc::{AllocError, ApiAllocator, DynAllocator, Global, Layout};
-use turso_core::security::roles::SessionRole;
-use turso_core::DatabaseAllocators;
-use turso_core::{ConnectOpts, Connection, Database, LimboError};
-use turso_sqlite::SqliteDialect;
+use zefirdb_core::alloc::{AllocError, ApiAllocator, DynAllocator, Global, Layout};
+use zefirdb_core::security::roles::SessionRole;
+use zefirdb_core::DatabaseAllocators;
+use zefirdb_core::{ConnectOpts, Connection, Database, ZefirError};
+use zefirdb_sqlite::SqliteDialect;
 
 #[derive(Clone)]
 struct CountingAlloc {
@@ -40,19 +40,19 @@ fn database_open_with_allocator_uses_allocator_for_mvstore_skiplist() {
         allocations: allocations.clone(),
         deallocations,
     });
-    let io = StdArc::new(turso_core::MemoryIO::new());
-    let file = turso_core::IO::open_file(
+    let io = StdArc::new(zefirdb_core::MemoryIO::new());
+    let file = zefirdb_core::IO::open_file(
         io.as_ref(),
         "open-with-allocator.db",
-        turso_core::OpenFlags::Create,
+        zefirdb_core::OpenFlags::Create,
         true,
     )
     .unwrap();
-    let db_file = StdArc::new(turso_core::storage::database::DatabaseFile::new(file));
-    let db = turso_core::Database::open(
+    let db_file = StdArc::new(zefirdb_core::storage::database::DatabaseFile::new(file));
+    let db = zefirdb_core::Database::open(
         io,
         "open-with-allocator.db",
-        turso_core::OpenOptions::new(StdArc::new(SqliteDialect))
+        zefirdb_core::OpenOptions::new(StdArc::new(SqliteDialect))
             .storage(db_file)
             .allocators(DatabaseAllocators {
                 mv_store: alloc,
@@ -129,14 +129,14 @@ fn statement_allocator_failure_stops_only_the_statement() {
     let Err(err) = conn.prepare("INSERT INTO t VALUES (1)") else {
         panic!("the compilation of the statement must fail");
     };
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
 
     // The trigger program compiles, but the statement that executes it fails.
     fail.store(false, Relaxed);
     let mut stmt = conn.prepare("INSERT INTO t VALUES (2)").unwrap();
     fail.store(true, Relaxed);
     let err = stmt.run_ignore_rows().unwrap_err();
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     drop(stmt);
 
     // The statement that executes a foreign key action program fails too.
@@ -144,7 +144,7 @@ fn statement_allocator_failure_stops_only_the_statement() {
     let mut stmt = conn.prepare("DELETE FROM parent").unwrap();
     fail.store(true, Relaxed);
     let err = stmt.run_ignore_rows().unwrap_err();
-    assert!(matches!(err, LimboError::OutOfMemory), "{err}");
+    assert!(matches!(err, ZefirError::OutOfMemory), "{err}");
     drop(stmt);
 
     // The failed statements changed nothing, and the connection continues to
@@ -158,7 +158,7 @@ fn statement_allocator_failure_stops_only_the_statement() {
         ("SELECT pid FROM child", 1),
     ] {
         assert_eq!(
-            limbo_exec_rows(&conn, sql),
+            zefirdb_exec_rows(&conn, sql),
             vec![vec![Value::Integer(expected)]],
             "{sql}"
         );
@@ -171,9 +171,9 @@ fn open_with_statement_allocator(
     statement: DynAllocator,
 ) -> (StdArc<Database>, StdArc<Connection>) {
     let db = Database::open(
-        StdArc::new(turso_core::MemoryIO::new()),
+        StdArc::new(zefirdb_core::MemoryIO::new()),
         ":memory:",
-        turso_core::OpenOptions::new(StdArc::new(SqliteDialect)).allocators(DatabaseAllocators {
+        zefirdb_core::OpenOptions::new(StdArc::new(SqliteDialect)).allocators(DatabaseAllocators {
             statement,
             ..Default::default()
         }),

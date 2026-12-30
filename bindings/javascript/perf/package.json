@@ -1,11 +1,11 @@
 {
-  "name": "turso-perf",
+  "name": "zefirdb-perf",
   "type": "module",
   "private": true,
   "type": "module",
   "dependencies": {
     "better-sqlite3": "12.9.0",
-    "@tursodatabase/database": "../packages/native",
+    "zefirdb": "../packages/native",
     "mitata": "^0.1.11"
   }
 }

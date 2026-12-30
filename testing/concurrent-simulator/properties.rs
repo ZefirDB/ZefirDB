@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, hash_map};
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail};
-use turso_core::{LimboError, Value};
+use zefirdb_core::{Value, ZefirError};
 
 use crate::elle::{ElleEventType, ElleOp};
 use crate::operations::{OpResult, Operation, TxMode};
@@ -240,13 +240,13 @@ fn validate_integrity_check_result(
             // retry-able, not a real correctness violation.
             if matches!(
                 error,
-                LimboError::Busy
-                    | LimboError::BusySnapshot
-                    | LimboError::WriteWriteConflict
-                    | LimboError::CommitDependencyAborted
-                    | LimboError::SchemaUpdated
-                    | LimboError::SchemaConflict
-                    | LimboError::OutOfMemory
+                ZefirError::Busy
+                    | ZefirError::BusySnapshot
+                    | ZefirError::WriteWriteConflict
+                    | ZefirError::CommitDependencyAborted
+                    | ZefirError::SchemaUpdated
+                    | ZefirError::SchemaConflict
+                    | ZefirError::OutOfMemory
             ) || crate::io::is_injected_io_error(error)
             {
                 return Ok(());
@@ -332,7 +332,7 @@ impl Property for FtsResultComparisonProperty {
                 if err.is_parse_error()
                     || matches!(
                         err,
-                        LimboError::InvalidArgument(_) | LimboError::UndefinedDatabase { .. }
+                        ZefirError::InvalidArgument(_) | ZefirError::UndefinedDatabase { .. }
                     ) =>
             {
                 bail!("step {step} fiber {fiber_id}: the FTS comparison query was rejected: {err}")
@@ -392,7 +392,7 @@ impl Property for ScanConsistencyProperty {
                 if err.is_parse_error()
                     || matches!(
                         err,
-                        LimboError::InvalidArgument(_) | LimboError::UndefinedDatabase { .. }
+                        ZefirError::InvalidArgument(_) | ZefirError::UndefinedDatabase { .. }
                     ) =>
             {
                 bail!("step {step} fiber {fiber_id}: the scan_sim query was rejected: {err}")
@@ -977,7 +977,7 @@ pub struct SequenceCorrectnessProperty {
     /// transient state at emission time would misreport an engine-
     /// expected race condition as a correctness bug.
     ///
-    /// Turso does NOT promise postgres-style "burnt value across
+    /// ZefirDB does NOT promise postgres-style "burnt value across
     /// rollback" semantics either way: under an exclusive outer
     /// (autocommit Write, BEGIN, BEGIN IMMEDIATE, BEGIN DEFERRED), the
     /// inline backing-table write is reverted with the outer and the
@@ -1012,7 +1012,7 @@ pub struct SequenceCorrectnessProperty {
     /// Rolled-back nextval/setval values are deliberately NOT included,
     /// except nextval values from BEGIN CONCURRENT (see `concurrent_txns`).
     /// The engine bundles the sequence backing-table write with the user's
-    /// tx (see core/schema.rs Sequence design block for the rationale), so
+    /// tx (see crates/zefirdb-core/schema.rs Sequence design block for the rationale), so
     /// a rolled-back op is reverted from disk and may legitimately be
     /// re-emitted after restart. That re-emission is the engine's
     /// documented behavior, not a bug.
@@ -1021,7 +1021,7 @@ pub struct SequenceCorrectnessProperty {
     params: HashMap<String, SequenceParams>,
     /// Values returned by nextval inside an explicit transaction that has
     /// not yet committed. On Commit: promoted into `committed_watermark`.
-    /// On Rollback / abort / restart: removed from `all_values` (Turso does
+    /// On Rollback / abort / restart: removed from `all_values` (ZefirDB does
     /// not promise burnt-value-across-rollback — see `all_values` doc).
     /// `(seq_name, value, baseline_at_emit)` — `baseline_at_emit` is
     /// the `committed_watermark` for `seq_name` *at the moment this
@@ -1296,7 +1296,7 @@ impl Property for SequenceCorrectnessProperty {
                 // ever lets the fiber state drift between generate and
                 // execute we want a clean ignore rather than a spurious
                 // failure.
-                if matches!(e, LimboError::OutOfMemory)
+                if matches!(e, ZefirError::OutOfMemory)
                     || err_msg.contains("Database is busy")
                     || err_msg.contains("Database schema changed")
                     || err_msg.contains("Database snapshot is stale")
@@ -1369,7 +1369,7 @@ impl Property for SequenceCorrectnessProperty {
                     let _ = value;
                 }
                 Err(e) => {
-                    if matches!(e, LimboError::OutOfMemory) {
+                    if matches!(e, ZefirError::OutOfMemory) {
                         return Ok(());
                     }
                     let err_msg = e.to_string();
@@ -2093,7 +2093,7 @@ impl Property for SequenceCorrectnessProperty {
         self.in_flight_setvals.clear();
 
         // Reset all_values across restart. Per the engine's bundled-rollback
-        // contract (see core/schema.rs Sequence design block) the in-memory
+        // contract (see crates/zefirdb-core/schema.rs Sequence design block) the in-memory
         // atomic isn't rolled back when a tx rolls back, but the disk write
         // IS. On restart the atomic is re-seeded from disk, so an integer
         // emitted by a rolled-back nextval pre-restart may legitimately be
@@ -2257,7 +2257,7 @@ mod tests {
 
     fn test_output_path(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "turso-whopper-{label}-{}-{}.edn",
+            "zefirdb-whopper-{label}-{}-{}.edn",
             std::process::id(),
             std::thread::current().name().unwrap_or("test")
         ))
@@ -2407,8 +2407,8 @@ mod tests {
     }
 
     fn injected_write_error() -> OpResult {
-        Err(LimboError::CompletionError(
-            turso_core::CompletionError::IOError(
+        Err(ZefirError::CompletionError(
+            zefirdb_core::CompletionError::IOError(
                 std::io::ErrorKind::Other,
                 crate::io::INJECTED_WRITE_ERROR,
             ),
@@ -2618,7 +2618,7 @@ mod tests {
     #[test]
     fn keys_of_a_failed_commit_count_as_committed() {
         assert_keys_of_unknown_commit_count_as_committed(|tester| {
-            let failed = Err(LimboError::CheckpointFailed("I/O error".to_string()));
+            let failed = Err(ZefirError::CheckpointFailed("I/O error".to_string()));
             tester.end_commit(1, 2, failed)
         });
     }
@@ -2860,7 +2860,7 @@ pub struct AutoincWatermarkMonotonicity {
     /// Highest rowid that has been observed *and committed* on `t_autoinc`.
     /// In-tx INSERT / UPDATE rowids stay in `pending_per_tx` until the
     /// surrounding tx commits — on rollback they're dropped. This avoids
-    /// flagging Turso's MVCC-mode behavior of re-emitting rowids consumed
+    /// flagging ZefirDB's MVCC-mode behavior of re-emitting rowids consumed
     /// by rolled-back txs, which is intentional (per `bundled-sequences-
     /// rollback-contract` memory note). The check fires only for the
     /// committed-state invariant: no INSERT NULL may ever return an id
@@ -2993,7 +2993,7 @@ impl Property for AutoincWatermarkMonotonicity {
             }
             Operation::AutoincUpdateRowid { .. } => {
                 // UPDATE-set rowids do NOT advance the AUTOINCREMENT
-                // watermark in SQLite (or Turso). Only AutoincInsert
+                // watermark in SQLite (or ZefirDB). Only AutoincInsert
                 // emissions advance `committed_max`. If we recorded the
                 // UPDATE'd rowid here, the next AutoincInsert that
                 // legitimately picked `MAX(rowid)+1` (where the
@@ -3034,7 +3034,7 @@ impl Property for AutoincWatermarkMonotonicity {
     ) -> anyhow::Result<()> {
         // Cross-reopen check: read the persisted high-water mark for
         // `t_autoinc` from its backing-table-derived state (the
-        // simulator queries it from `_turso_internal_seq__autoincrement_<table>`
+        // simulator queries it from `_zefirdb_internal_seq__autoincrement_<table>`
         // via `query_persisted_sequence_states` in lib.rs). After a
         // reopen the engine derives the next rowid from this
         // watermark, so the post-reopen INSERT NULL must return an id
@@ -3047,7 +3047,7 @@ impl Property for AutoincWatermarkMonotonicity {
         // Falls back to 0 if the autoincrement sequence isn't yet in
         // persisted state — happens on the very first run before any
         // INSERT NULL has materialized the row.
-        let autoinc_seq_name = format!("__turso_internal_autoincrement_{AUTOINC_TABLE_NAME}");
+        let autoinc_seq_name = format!("__zefirdb_internal_autoincrement_{AUTOINC_TABLE_NAME}");
         self.committed_max = persisted_sequences
             .get(&autoinc_seq_name)
             .map(|s| s.watermark)
@@ -3265,7 +3265,7 @@ impl Property for RolledBackInsertsNotVisible {
         let Ok(_) = result else {
             // A COMMIT can fail after the commit is durable: an I/O error in
             // the auto-checkpoint fails the statement with CheckpointFailed
-            // (see `finish_pending_io` in core/vdbe/mod.rs). This property
+            // (see `finish_pending_io` in crates/zefirdb-core/vdbe/mod.rs). This property
             // does not decode errors, so the keys of a failed COMMIT count as
             // committed. This removes checks for these keys, but it cannot
             // cause a false report.

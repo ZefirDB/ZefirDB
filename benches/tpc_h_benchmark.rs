@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use turso_sqlite::SqliteDialect;
+use zefirdb_sqlite::SqliteDialect;
 
 #[cfg(not(feature = "codspeed"))]
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode};
@@ -9,7 +9,7 @@ use codspeed_criterion_compat::{
     black_box, criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode,
 };
 
-use turso_core::{ConnectOpts, Database, PlatformIO, SessionRole};
+use zefirdb_core::{ConnectOpts, Database, PlatformIO, SessionRole};
 
 const TPC_H_PATH: &str = "../perf/tpc-h/TPC-H.db";
 
@@ -30,7 +30,7 @@ fn rusqlite_open_tpc_h() -> rusqlite::Connection {
     sqlite_conn
 }
 
-#[turso_macros::codspeed_criterion_benchmark]
+#[zefirdb_macros::codspeed_criterion_benchmark]
 fn bench_tpc_h_queries(criterion: &mut Criterion) {
     // https://github.com/tursodatabase/turso/issues/174
     // The rusqlite benchmark crashes on Mac M1 when using the flamegraph features
@@ -39,7 +39,7 @@ fn bench_tpc_h_queries(criterion: &mut Criterion) {
     #[allow(clippy::arc_with_non_send_sync)]
     let io = Arc::new(PlatformIO::new().unwrap());
     let db = Database::open_file(io, TPC_H_PATH, Arc::new(SqliteDialect)).unwrap();
-    let limbo_conn = db
+    let zefirdb_conn = db
         .connect(ConnectOpts::new(SessionRole::Superuser))
         .unwrap();
 
@@ -47,7 +47,7 @@ fn bench_tpc_h_queries(criterion: &mut Criterion) {
         tpc_query!(1),
         // tpc_query!(2), // Skipped as subquery in bind_column references is todo!
         tpc_query!(3),
-        // thread 'main' panicked at core/translate/planner.rs:256:28:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:256:28:
         // not yet implemented
         // tpc_query!(4),
         tpc_query!(5),
@@ -58,7 +58,7 @@ fn bench_tpc_h_queries(criterion: &mut Criterion) {
         tpc_query!(10),
         // tpc_query!(11), // Skipped not implemented
         tpc_query!(12),
-        // thread 'main' panicked at core/storage/btree.rs:3233:26:
+        // thread 'main' panicked at crates/zefirdb-core/storage/btree.rs:3233:26:
         // overflow cell with divider cell was not found
         // tpc_query!(13),
         tpc_query!(14),
@@ -66,26 +66,26 @@ fn bench_tpc_h_queries(criterion: &mut Criterion) {
         // called `Result::unwrap()` on an `Err` value: ParseError("CREATE VIEW not supported yet")
         // tpc_query!(15),
 
-        // thread 'main' panicked at core/translate/planner.rs:267:34:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:267:34:
         // not yet implemented
         // tpc_query!(16),
 
-        // thread 'main' panicked at core/translate/planner.rs:291:30:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:291:30:
         // not yet implemented
         // tpc_query!(17),
 
-        // thread 'main' panicked at core/translate/planner.rs:267:34:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:267:34:
         // not yet implemented
         // tpc_query!(18),
         tpc_query!(19),
-        // thread 'main' panicked at core/translate/planner.rs:267:34:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:267:34:
         // not yet implemented
         // tpc_query!(20),
 
-        // thread 'main' panicked at core/translate/planner.rs:256:28:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:256:28:
         // not yet implemented
         // tpc_query!(21),
-        // thread 'main' panicked at core/translate/planner.rs:291:30:
+        // thread 'main' panicked at crates/zefirdb-core/translate/planner.rs:291:30:
         // not yet implemented
         // tpc_query!(22),
     ];
@@ -96,25 +96,26 @@ fn bench_tpc_h_queries(criterion: &mut Criterion) {
         group.sample_size(10);
 
         group.bench_with_input(
-            BenchmarkId::new("limbo_tpc_h_query", idx),
+            BenchmarkId::new("zefirdb_tpc_h_query", idx),
             query,
             |b, query| {
                 b.iter(|| {
-                    let mut stmt = limbo_conn.prepare(query).unwrap();
+                    let mut stmt = zefirdb_conn.prepare(query).unwrap();
                     loop {
                         match stmt.step().unwrap() {
-                            turso_core::StepResult::Row => {
+                            zefirdb_core::StepResult::Row => {
                                 black_box(stmt.row());
                             }
-                            turso_core::StepResult::IO
-                            | turso_core::StepResult::Yield
-                            | turso_core::StepResult::Sleep { .. } => {
+                            zefirdb_core::StepResult::IO
+                            | zefirdb_core::StepResult::Yield
+                            | zefirdb_core::StepResult::Sleep { .. } => {
                                 db.io.step().unwrap();
                             }
-                            turso_core::StepResult::Done => {
+                            zefirdb_core::StepResult::Done => {
                                 break;
                             }
-                            turso_core::StepResult::Interrupt | turso_core::StepResult::Busy => {
+                            zefirdb_core::StepResult::Interrupt
+                            | zefirdb_core::StepResult::Busy => {
                                 unreachable!();
                             }
                         }

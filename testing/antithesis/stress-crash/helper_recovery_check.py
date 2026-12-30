@@ -3,15 +3,15 @@
 import sqlite3
 import sys
 
-import turso
+import zefirdb
 from antithesis.assertions import always
 
 db_path = sys.argv[1]
 
 
-def turso_integrity_check():
-    # Opening the database makes Turso recover it from the WAL or the MVCC log.
-    con = turso.connect(db_path)
+def zefirdb_integrity_check():
+    # Opening the database makes ZefirDB recover it from the WAL or the MVCC log.
+    con = zefirdb.connect(db_path)
     cur = con.cursor()
     rows = [row[0] for row in cur.execute("PRAGMA integrity_check").fetchall()]
     # SQLite cannot read MVCC databases. Switching to WAL moves the MVCC log
@@ -28,7 +28,7 @@ def sqlite_integrity_check():
 
 
 ok = True
-for engine, check in (("turso", turso_integrity_check), ("sqlite", sqlite_integrity_check)):
+for engine, check in (("zefirdb", zefirdb_integrity_check), ("sqlite", sqlite_integrity_check)):
     try:
         rows = check()
     except Exception as e:
