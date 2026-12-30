@@ -1,7 +1,7 @@
 name: "Shared Rust cache"
 description: "Restores a Rust build cache that several jobs share"
 
-# Blacksmith deletes old cache entries when a repository has more than 25 GB.
+# GitHub deletes old cache entries when a repository has more than 10 GB.
 # If each job had its own entry, the entries would not fit, and many jobs would
 # build all dependencies again. Thus jobs that build the same dependencies use
 # one entry. One job on main saves it, and that job builds what all the other

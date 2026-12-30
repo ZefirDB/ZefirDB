@@ -2,7 +2,7 @@ name: Nightly cfg
 
 # Checks that core still compiles with `--cfg nightly`, where the
 # crate::alloc aliases become real allocator-parametric collections
-# (Vec<T, TursoAllocator>) instead of std type aliases. Stable builds
+# (Vec<T, ZefirAllocator>) instead of std type aliases. Stable builds
 # cannot catch mixups between std and allocator collections because the
 # types are identical there.
 
@@ -11,6 +11,9 @@ on:
   push:
     branches: ["main"]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -23,7 +26,7 @@ env:
 
 jobs:
   nightly-cfg-check:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -32,15 +35,12 @@ jobs:
           # Pinned so upstream nightly regressions can't break this job
           # independently of our changes; bump deliberately when needed.
           toolchain: nightly-2025-12-17
-      - name: Setup mold linker
-        uses: "./.github/shared/setup-mold"
       # No Rust cache: the job takes ~1 min uncached, and the cache space is
       # worth more to the jobs with long builds.
       - name: Check core with the nightly allocator cfg
         env:
           RUSTFLAGS: "--cfg nightly"
         # The explicit toolchain bypasses the rust-toolchain.toml stable pin.
-        # --all-targets so cfg(test) code is covered too. turso_sqlite and
-        # turso_pg have allocation-failure tests that only build with --cfg
-        # nightly.
-        run: cargo +nightly-2025-12-17 check -p turso_core -p turso_sqlite -p turso_pg -p turso_pg_server --all-targets --locked
+        # --all-targets so cfg(test) code is covered too. zefirdb_sqlite has
+        # allocation-failure tests that only build with --cfg nightly.
+        run: cargo +nightly-2025-12-17 check -p zefirdb-core -p zefirdb_sqlite --all-targets --locked

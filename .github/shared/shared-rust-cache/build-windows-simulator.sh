@@ -4,9 +4,9 @@
 set -euo pipefail
 
 # simulator
-cargo test --no-run -p turso_whopper
+cargo test --no-run -p zefirdb_whopper
 # cli
-cargo test --no-run -p turso_cli
+cargo test --no-run -p zefirdb-cli
 # core
-cargo test --no-run -p turso_core --features "fs experimental_win_iocp"
+cargo test --no-run -p zefirdb-core --features "fs experimental_win_iocp"
 cargo test --no-run -p core_tester --test integration_tests --features win_iocp

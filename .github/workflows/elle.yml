@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
   workflow_dispatch:
     inputs:
       max_steps:
@@ -18,6 +17,9 @@ on:
   schedule:
     # Run nightly at 3am UTC
     - cron: "0 3 * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -35,7 +37,7 @@ env:
 jobs:
   elle-check:
     name: Elle ${{ matrix.elle_model }} (${{ matrix.mode }})
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -71,17 +73,17 @@ jobs:
           key: elle-cli-${{ runner.os }}-${{ env.ELLE_CLI_REV }}
 
       - name: Build simulator
-        run: cargo build -p turso_whopper
+        run: cargo build -p zefirdb_whopper
 
       - name: Run simulation with Elle
         env:
           SEED: ${{ github.event.inputs.seed }}
+          MAX_STEPS: ${{ github.event.inputs.max_steps }}
         run: |
           SEED_ARG=""
           if [ -n "$SEED" ]; then
             export SEED="$SEED"
           fi
-          MAX_STEPS="${{ github.event.inputs.max_steps }}"
           MAX_STEPS="${MAX_STEPS:-100000}"
           MVCC_FLAG=""
           if [ "${{ matrix.mode }}" != "default" ]; then
@@ -92,7 +94,7 @@ jobs:
             # threshold so passive checkpoints actually fire during the run.
             MVCC_FLAG="$MVCC_FLAG --enable-experimental-mvcc-passive-checkpoint --mvcc-checkpoint-threshold 1024"
           fi
-          ./target/debug/turso_whopper \
+          ./target/debug/zefirdb_whopper \
             --elle ${{ matrix.elle_model }} \
             --elle-output elle-history.edn \
             --max-steps "$MAX_STEPS" \

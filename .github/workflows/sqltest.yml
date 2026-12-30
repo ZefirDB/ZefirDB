@@ -6,13 +6,16 @@ on:
     branches: ["main"]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
-  # With CI set, the Makefiles build tursodb, tursopg and the test runner
+  # With CI set, the Makefiles build zefirdb and the test runner
   # with --release, which uses thin LTO. These are test tools, not shipped
   # binaries: they stay optimized without LTO and build faster. Set for the
   # whole workflow so the later `cargo run --release` reuses the same build.
@@ -29,7 +32,7 @@ jobs:
   # changed; at other times the entry exists and the job ends after the lookup.
   sqltest-cache:
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +47,8 @@ jobs:
 
   sqltest-check:
     name: Check .sqltest syntax
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       # The runner only parses the test files.
       SQLTEST_RUNNER_DEBUG: "1"
@@ -58,15 +61,13 @@ jobs:
         run: make -C sqlite/conformance build-runner
       - name: Check test syntax
         run: make -C sqlite/conformance check
-      - name: Check pg test syntax
-        run: make -C postgres/conformance check
 
   sqltest-cli:
     name: Run SQL tests (CLI backend)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
-      # The runner only starts tursodb and compares the output.
+      # The runner only starts zefirdb and compares the output.
       SQLTEST_RUNNER_DEBUG: "1"
     steps:
       - uses: actions/checkout@v4
@@ -75,8 +76,8 @@ jobs:
           name: sqltest
       - uses: "./.github/shared/install_sqlite"
       # The two builds use different profiles, so they can run at the same time.
-      - name: Build tursodb and the test runner
-        run: make -C sqlite/conformance -j2 build-tursodb build-runner
+      - name: Build zefirdb and the test runner
+        run: make -C sqlite/conformance -j2 build-zefirdb build-runner
       - name: Run tests
         run: make -C sqlite/conformance run-cli CROSS_CHECK_BINARY=sqlite3 PREBUILT=1
       - name: Run tests (MVCC)
@@ -84,8 +85,8 @@ jobs:
 
   sqltest-rust:
     name: Run SQL tests (Rust backend)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: "./.github/shared/shared-rust-cache"
@@ -100,8 +101,8 @@ jobs:
 
   sqltest-js:
     name: Run SQL tests (JS backend, ${{ matrix.mode }})
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     # The normal and MVCC passes run on separate machines at the same time.
     strategy:
       fail-fast: false
@@ -127,7 +128,7 @@ jobs:
           name: sqltest-js
           save: ${{ github.ref == 'refs/heads/main' && matrix.mode == 'default' }}
       - name: Setup node
-        uses: useblacksmith/setup-node@v5
+        uses: actions/setup-node@v5
         with:
           node-version: 24
       # `make run-js` installs the JS dependencies and builds the common
@@ -146,104 +147,10 @@ jobs:
         working-directory: sqlite/conformance
         run: make run-js MVCC=1 PREBUILT=1
 
-  sqltest-tursopg:
-    name: Run SQL tests (tursopg backend)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The gap-removal check compares the checkout with its first parent,
-          # which for a pull request is the target branch (the checkout is the
-          # merge commit).
-          fetch-depth: 2
-      - uses: "./.github/shared/shared-rust-cache"
-        with:
-          name: sqltest
-      - name: Build tursopg and the test runner
-        run: make -C postgres/conformance build
-      - name: Run tests
-        run: make -C postgres/conformance run PREBUILT=1
-      - name: Run tests (turso_pg embedded, without the pgwire server)
-        run: make -C postgres/conformance run-embedded PREBUILT=1
-      - name: Write gap-test counts to the job summary
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: make -s --no-print-directory -C postgres/conformance gaps PREBUILT=1 >> "$GITHUB_STEP_SUMMARY"
-      - name: Check that no gap test was removed
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/gap-base" HEAD^1
-          make -C postgres/conformance check-gap-removals BASE="$RUNNER_TEMP/gap-base" PREBUILT=1
-
-  sqltest-postgres:
-    name: Run SQL tests (PostgreSQL)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 30
-    env:
-      # The runner only sends the statements to PostgreSQL and compares the
-      # answers.
-      SQLTEST_RUNNER_DEBUG: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: "./.github/shared/shared-rust-cache"
-        with:
-          name: sqltest
-      - name: Build test runner
-        run: make -C postgres/conformance build-runner
-      - name: Run tests against PostgreSQL
-        run: make -C postgres/conformance run-postgres
-      # The SQLSTATE differential fuzzer still reports divergences that need
-      # expression types the engine does not track — operator and function
-      # overload resolution, unknown-literal typing, int4 arithmetic
-      # overflow — so it runs manually, not in CI:
-      #   make -C postgres/conformance run-sqlstate-fuzzer
-      # - name: Run SQLSTATE differential fuzzer
-      #   run: make -C postgres/conformance run-sqlstate-fuzzer
-
-  pg-dump-fuzzer:
-    name: PostgreSQL dump differential fuzzer
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88
-      - uses: "./.github/shared/shared-rust-cache"
-        with:
-          name: sqltest
-      - name: Install PostgreSQL clients
-        run: |
-          # The apt repository has one client package for each major version.
-          pg_version=$(cut -d. -f1 postgres/version)
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl --fail --silent --show-error --location \
-            https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-          echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update
-          sudo apt-get install -y "postgresql-client-$pg_version"
-          echo "/usr/lib/postgresql/$pg_version/bin" >> "$GITHUB_PATH"
-      # The two builds use different profiles, so they can run at the same time.
-      - name: Build tursopg and the fuzzer
-        run: make -C postgres/conformance -j2 build-tursopg build-dump-fuzzer
-      - name: Check fuzzer and comparison logic
-        run: cargo test --locked --profile pg-dump-fuzzer -p turso_pg_dump_fuzzer
-      - name: Run pg_dump against Turso and restore the dumps into PostgreSQL
-        run: make -C postgres/conformance test-pgdump-integration
-      - name: Compare generated PostgreSQL and Turso dumps
-        run: make -C postgres/conformance fuzz-pgdump FUZZ_ARGS='--cases 100 --fail-fast'
-      - name: Upload generation report and failure artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pg-dump-fuzzer-results
-          path: postgres/conformance/pgdump/results/
-          if-no-files-found: ignore
-          retention-days: 1
-
   sqltest-sqlite:
     name: Run SQL tests (SQLite)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
       # The runner only starts sqlite3 and compares the output.
       SQLTEST_RUNNER_DEBUG: "1"
