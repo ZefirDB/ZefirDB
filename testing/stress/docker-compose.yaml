@@ -1,0 +1,22 @@
+services:
+  zefirdb:
+    image: us-central1-docker.pkg.dev/molten-verve-216720/zefirdb-repository/zefirdb-workload:antithesis-latest
+    environment:
+      SANDBOX: "composed"
+      # zefirdb_stress and `mktemp --tmpdir` create the databases in TMPDIR.
+      TMPDIR: /data
+    # The test templates that open a database by a relative path create it here.
+    working_dir: /data
+    # The disk crash fault kills the container. The restart lets the next test
+    # commands open the databases and recover them.
+    restart: always
+    volumes:
+      - zefirdb-data:/data
+    command: ["sleep", "infinity"]
+
+volumes:
+  # Antithesis puts a volume with this driver on Amnesia, a FUSE filesystem that
+  # injects disk faults. The run parameters custom.disk_fault_crash,
+  # custom.disk_fault_eio and custom.disk_fault_fsyncgate turn on each fault.
+  zefirdb-data:
+    driver: disk_fault

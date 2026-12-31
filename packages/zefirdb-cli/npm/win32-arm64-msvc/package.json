@@ -1,0 +1,19 @@
+{
+  "name": "@zefirdb/cli-win32-arm64-msvc",
+  "version": "0.1.0",
+  "description": "ZefirDB CLI binary for Windows ARM64",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "zefirdb.exe"
+  ],
+  "license": "Apache-2.0 AND MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZefirDB/ZefirDB"
+  }
+}

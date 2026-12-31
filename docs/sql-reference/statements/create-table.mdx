@@ -1,0 +1,507 @@
+---
+title: CREATE TABLE
+description: Create a new table in the database with column definitions, constraints, and table options
+sidebarTitle: CREATE TABLE
+---
+
+# CREATE TABLE
+
+Create a new table in the database with column definitions, data types, and constraints.
+
+## Syntax
+
+```sql
+CREATE TABLE [IF NOT EXISTS] [schema-name.]table-name (
+    column-def [, column-def ...] [, table-constraint [, table-constraint ...]]
+) [STRICT];
+```
+
+### Column Definition
+
+```sql
+column-name [type-name] [column-constraint ...]
+```
+
+### Column Constraints
+
+```sql
+PRIMARY KEY [ASC | DESC] [AUTOINCREMENT]
+NOT NULL
+UNIQUE
+DEFAULT expression
+CHECK (expression)
+REFERENCES foreign-table [(column-name)] [foreign-key-actions]
+COLLATE collation-name
+[GENERATED ALWAYS] AS (expression) [VIRTUAL]
+```
+
+### Table Constraints
+
+```sql
+PRIMARY KEY (column-name [ASC | DESC] [NULLS FIRST | NULLS LAST] [, ...])
+UNIQUE (column-name [ASC | DESC] [NULLS FIRST | NULLS LAST] [, ...])
+CHECK (expression)
+FOREIGN KEY (column-name [, column-name ...]) REFERENCES foreign-table [(column-name [, column-name ...])] [foreign-key-actions]
+```
+
+## Description
+
+`CREATE TABLE` defines a new table in the database. The table name must be unique within the database schema. Each table consists of one or more column definitions and optional table-level constraints.
+
+### Parameters
+
+| Parameter | Description |
+|-----------|-------------|
+| `IF NOT EXISTS` | Prevents an error if a table with the same name already exists. The statement is a no-op when the table is present. |
+| `schema-name` | The name of an attached database. Defaults to the main database if omitted. |
+| `table-name` | The name of the table to create. |
+| `STRICT` | Enables strict type checking on the table. See [STRICT Tables](#strict-tables). |
+
+When several table options are given (for example `STRICT, WITHOUT ROWID`), they are separated by commas, and a comma must be followed by another option.
+
+## Column Definitions
+
+Each column definition specifies a column name, an optional type, and zero or more column constraints.
+
+When no type is specified, the column accepts any storage class. When a type name is provided, it determines the column's [type affinity](/docs/sql-reference/data-types#type-affinity), which influences how inserted values are stored.
+
+```sql
+CREATE TABLE measurements (
+    id INTEGER PRIMARY KEY,
+    sensor_name TEXT NOT NULL,
+    reading REAL,
+    raw_data BLOB,
+    notes                    -- no type: accepts any storage class
+);
+```
+
+## Column Constraints
+
+### PRIMARY KEY
+
+Designates a column as the table's primary key. A table can have at most one primary key.
+
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY
+);
+```
+
+When a column is declared as `INTEGER PRIMARY KEY`, it becomes an alias for the internal `rowid`, and inserted integer values are used as the row identifier directly. This is the most efficient primary key form.
+
+#### AUTOINCREMENT
+
+The `AUTOINCREMENT` keyword can only be used with `INTEGER PRIMARY KEY`. It prevents the reuse of rowid values from previously deleted rows by maintaining a counter in the `sqlite_sequence` system table. The `name` column of `sqlite_sequence` has the table name with the case that `CREATE TABLE` gave it.
+
+```sql
+CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    description TEXT
+);
+```
+
+Without `AUTOINCREMENT`, ZefirDB may reuse rowid values after rows are deleted. With `AUTOINCREMENT`, automatically generated rowids are greater than any rowid that has ever existed in a committed row for the table, even if rows have been deleted.
+
+<Info>
+`AUTOINCREMENT` adds minor overhead because it maintains a committed high-water mark. Rolled-back inserts do not have to permanently burn their generated rowids, but gaps are still possible when concurrent transactions commit later generated values.
+</Info>
+
+<Warning>
+**AUTOINCREMENT under MVCC (`journal_mode=mvcc`)**: `sqlite_sequence` is updated lazily — only when the WAL is checkpointed. Between checkpoints it may lag the actual high-water mark or be empty for a freshly-created AUTOINCREMENT table. Do **not** rely on `sqlite_sequence` to recover the current value in MVCC mode. Instead, query the internal sequence backing table directly:
+
+```sql
+SELECT MAX(value) FROM "__zefirdb_internal_seq___zefirdb_internal_autoincrement_<table_name>";
+```
+
+This row is updated immediately by every committed (and durably-burnt) `nextval`. After `PRAGMA wal_checkpoint(TRUNCATE)`, `sqlite_sequence` is coalesced to a single row per AUTOINCREMENT table and is then safe to read with normal SQLite-compatible queries.
+
+Note also that MVCC autoincrement does **not** un-burn rolled-back rowids — a `ROLLBACK` after `INSERT` leaves a gap rather than recycling the rowid. SQLite WAL mode and ZefirDB's WAL mode both un-burn on rollback; only MVCC mode keeps them burnt.
+</Warning>
+
+### NOT NULL
+
+Prevents the column from containing NULL values. Any INSERT or UPDATE that would set the column to NULL raises a constraint error.
+
+```sql
+CREATE TABLE products (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    price REAL NOT NULL
+);
+```
+
+### UNIQUE
+
+Ensures that all values in the column are distinct. NULL values are considered distinct from each other (multiple NULL values are allowed in a UNIQUE column).
+
+```sql
+CREATE TABLE accounts (
+    id INTEGER PRIMARY KEY,
+    email TEXT UNIQUE
+);
+```
+
+### DEFAULT
+
+Specifies a default value for the column when an INSERT statement does not provide one.
+
+```sql
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    quantity INTEGER DEFAULT 1
+);
+```
+
+The default expression can be:
+
+| Expression | Example |
+|------------|---------|
+| A literal value | `DEFAULT 42`, `DEFAULT 'active'` |
+| NULL | `DEFAULT NULL` |
+| `CURRENT_TIME` | Current time as `HH:MM:SS` |
+| `CURRENT_DATE` | Current date as `YYYY-MM-DD` |
+| `CURRENT_TIMESTAMP` | Current datetime as `YYYY-MM-DD HH:MM:SS` |
+| A parenthesized expression | `DEFAULT (1 + 1)` |
+
+### CHECK
+
+Defines a boolean expression that must evaluate to true (or NULL) for every row in the table. The expression can reference any column in the same row.
+
+```sql
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    age INTEGER CHECK (age >= 18),
+    salary REAL CHECK (salary > 0)
+);
+```
+
+### REFERENCES (Foreign Key)
+
+Establishes a foreign key relationship between a column and a column in another table. See [Foreign Key Constraints](#foreign-key-constraints) for the full syntax.
+
+```sql
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers(id)
+);
+```
+
+### COLLATE
+
+Specifies the collation sequence used for text comparisons and sorting on the column.
+
+| Collation | Description |
+|-----------|-------------|
+| `BINARY` | Compares text using the raw byte values (default) |
+| `NOCASE` | Case-insensitive comparison for ASCII characters |
+| `RTRIM` | Like `BINARY`, but ignores trailing spaces |
+
+ZefirDB also resolves locale-aware collations and custom collations registered on the connection. An unknown collation name now raises a `no such collation sequence` error rather than being silently ignored.
+
+```sql
+CREATE TABLE contacts (
+    id INTEGER PRIMARY KEY,
+    name TEXT COLLATE NOCASE,
+    code TEXT COLLATE RTRIM
+);
+```
+
+### GENERATED ALWAYS AS
+
+A generated column gets its value from an expression over the other columns of the same row. A `VIRTUAL` generated column is calculated each time a query reads the column, so its value is not stored in the row. A `STORED` generated column is calculated each time a row is inserted or updated, and its value is stored in the row.
+
+```sql
+CREATE TABLE order_lines (
+    price REAL,
+    qty INTEGER,
+    total REAL GENERATED ALWAYS AS (price * qty) VIRTUAL
+);
+```
+
+The `GENERATED ALWAYS` and `VIRTUAL` keywords are optional, so `total REAL AS (price * qty)` defines the same column. Write `STORED` after the expression to store the value:
+
+```sql
+CREATE TABLE order_lines (
+    price REAL,
+    qty INTEGER,
+    total REAL GENERATED ALWAYS AS (price * qty) STORED
+);
+```
+
+`INSERT` and `UPDATE` cannot write a generated column. A generated column can read other generated columns, virtual or stored, as long as no column depends on itself. You can create an index on a generated column. A generated column cannot be part of the `PRIMARY KEY`. `PRAGMA table_info` does not show generated columns, but `PRAGMA table_xinfo` does, with `hidden` set to 2 for a virtual column and 3 for a stored column.
+
+## Table Constraints
+
+Table constraints apply to one or more columns and are specified after all column definitions.
+
+### Composite PRIMARY KEY
+
+Defines a primary key spanning multiple columns. Each combination of values across the key columns must be unique.
+
+```sql
+CREATE TABLE enrollment (
+    student_id INTEGER,
+    course_id INTEGER,
+    semester TEXT,
+    grade REAL,
+    PRIMARY KEY (student_id, course_id, semester)
+);
+```
+
+### Composite UNIQUE
+
+Ensures that each combination of values across the specified columns is unique.
+
+```sql
+CREATE TABLE assignments (
+    employee_id INTEGER,
+    project_id INTEGER,
+    role TEXT,
+    UNIQUE (employee_id, project_id)
+);
+```
+
+### Sort Order and NULL Placement in Table Constraints
+
+<Info>
+**ZefirDB Extension**: SQLite rejects `NULLS FIRST` and `NULLS LAST` in `PRIMARY KEY` and `UNIQUE` definitions. ZefirDB supports them fully.
+</Info>
+
+Each column in a table-level `PRIMARY KEY` or `UNIQUE` constraint may declare a sort direction and a NULL placement for the automatic index that enforces the constraint. These work exactly like they do in [CREATE INDEX](/docs/sql-reference/statements/create-index#nulls-first-last): the placement decides where NULLs are stored in the index, and an `ORDER BY` that asks for the same ordering can read from the index without a sort step.
+
+```sql
+CREATE TABLE tasks (
+    project TEXT,
+    due_date TEXT,
+    title TEXT,
+    UNIQUE (project, due_date ASC NULLS LAST)
+);
+
+-- Served by the automatic index with no sort step:
+SELECT * FROM tasks WHERE project = 'launch' ORDER BY due_date ASC NULLS LAST;
+```
+
+NULL placement never changes what the constraint allows: a `UNIQUE` constraint still treats NULLs as distinct from each other, and a `PRIMARY KEY` still follows the usual NULL rules for its table type.
+
+The clause is accepted but has no effect where the key can never hold a NULL:
+
+- `PRIMARY KEY (id)` where `id` is an `INTEGER` column still makes the column a rowid alias, exactly as without the clause. The rowid is never NULL and no index is created.
+- The `PRIMARY KEY` of a `WITHOUT ROWID` table enforces `NOT NULL` on its columns.
+
+On an ordinary rowid table, a non-`INTEGER` `PRIMARY KEY` does allow NULLs (a long-standing SQLite quirk), so the declared placement is visible there.
+
+<Warning>
+A database whose schema uses `NULLS FIRST` or `NULLS LAST` cannot be opened by stock SQLite, because SQLite fails to parse the stored schema. Use this feature only for databases that stay on ZefirDB.
+</Warning>
+
+### Table-Level CHECK
+
+A CHECK constraint at the table level can reference multiple columns.
+
+```sql
+CREATE TABLE reservations (
+    id INTEGER PRIMARY KEY,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    CHECK (end_date > start_date)
+);
+```
+
+### Foreign Key Constraints
+
+Foreign key constraints enforce referential integrity between tables. They ensure that values in the child table correspond to existing values in the parent table.
+
+<Info>
+Foreign key enforcement is off by default. Enable it with `PRAGMA foreign_keys = ON;` before performing operations that should be checked.
+</Info>
+
+#### Syntax
+
+```sql
+-- Column constraint form (single column)
+column-name type REFERENCES parent-table(parent-column)
+    [ON DELETE action] [ON UPDATE action]
+    [DEFERRABLE INITIALLY DEFERRED]
+
+-- Table constraint form (single or multiple columns)
+FOREIGN KEY (column-name [, column-name ...])
+    REFERENCES parent-table(parent-column [, parent-column ...])
+    [ON DELETE action] [ON UPDATE action]
+    [DEFERRABLE INITIALLY DEFERRED]
+```
+
+The columns in `FOREIGN KEY (...)` must be columns of the table. Otherwise `CREATE TABLE` fails with `unknown column "name" in foreign key definition`, as in SQLite.
+
+#### Foreign Key Actions
+
+The `ON DELETE` and `ON UPDATE` clauses specify what happens to child rows when a referenced parent row is deleted or updated.
+
+| Action | Description |
+|--------|-------------|
+| `NO ACTION` | Raises an error if the foreign key constraint is violated (default) |
+| `RESTRICT` | Same as `NO ACTION`, but checked immediately rather than at statement end |
+| `CASCADE` | Deletes or updates all child rows that reference the parent row |
+| `SET NULL` | Sets the foreign key columns in child rows to NULL |
+| `SET DEFAULT` | Sets the foreign key columns in child rows to their default values |
+
+When several foreign keys reference a row that a statement deletes, they apply to the row one after the other, in the same order as in SQLite: the keys of the table that was created last come first, and within a table the key that was declared last comes first. `ON DELETE RESTRICT` is one step in this order. It fails the statement only if a child row still references the deleted row when its turn comes, so an `ON DELETE CASCADE` or `ON DELETE SET NULL` of a key that comes before it can remove the reference first.
+
+The `ON UPDATE` actions run in the same order when a statement changes the parent key, and `ON UPDATE RESTRICT` is one step in it: it fails the statement only if a child row still references the old key when its turn comes.
+
+`RESTRICT` and the other actions find the child rows of the old parent key as a SQLite trigger finds them with `OLD.parent_column = child_column`. The old key has no affinity, except INTEGER for a rowid parent key. So this comparison applies NUMERIC affinity when the parent key is a rowid or when the child column has a numeric affinity (INTEGER, REAL or NUMERIC). Otherwise it applies the affinity of the child column: TEXT affinity when the child column has TEXT affinity, and no affinity when it has BLOB affinity. The end of the statement checks the count of violations, and `COMMIT` checks it for a deferred key. As in SQLite, this count compares `parent_column = child_column` with the affinities of the two columns: NUMERIC affinity when one of the two columns has a numeric affinity, and no affinity otherwise. When the two comparisons apply different affinities, they can find different child rows. For example, with the `INTEGER UNIQUE` parent key `2` and the TEXT child value `' 2'`, the count finds the child row, but `RESTRICT` does not. With the parent key `2` in a column without a type and the TEXT child value `'2'`, `RESTRICT` finds the child row, but the count does not. For a rowid parent key, the two comparisons both apply NUMERIC affinity.
+
+Within a table, the keys of `REFERENCES` clauses come in the order of their columns, and the `FOREIGN KEY` table constraints come after them. A column that `ALTER TABLE ... ADD COLUMN` adds with a `REFERENCES` clause is the last column, so its key comes after the keys of the other columns and before the table constraints.
+
+```sql
+CREATE TABLE departments (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    dept_id INTEGER,
+    manager_id INTEGER,
+    FOREIGN KEY (dept_id) REFERENCES departments(id) ON DELETE CASCADE,
+    FOREIGN KEY (manager_id) REFERENCES employees(id) ON DELETE SET NULL
+);
+```
+
+## STRICT Tables
+
+STRICT tables enforce type checking at the storage layer. Every value inserted into a STRICT column must match the declared column type or be losslessly convertible to that type.
+
+```sql
+CREATE TABLE sensor_data (
+    id INTEGER PRIMARY KEY,
+    reading REAL NOT NULL,
+    label TEXT,
+    payload BLOB
+) STRICT;
+```
+
+### Allowed Column Types
+
+STRICT tables only allow these base column types:
+
+| Type | Description |
+|------|-------------|
+| `INTEGER` | Signed integer |
+| `REAL` | Floating-point number |
+| `TEXT` | UTF-8 string |
+| `BLOB` | Raw binary data |
+| `ANY` | Any storage class (disables type checking for this column) |
+
+Every column in a STRICT table must have an explicit type declaration.
+
+```sql
+-- This fails: STRICT tables require explicit types on every column
+CREATE TABLE bad (
+    id INTEGER PRIMARY KEY,
+    data  -- error: missing type
+) STRICT;
+```
+
+## Unsupported Features
+
+The following CREATE TABLE features are not yet supported:
+
+| Feature | Notes |
+|---------|-------|
+| `CREATE TEMPORARY TABLE` | Temporary tables are not supported |
+| `CREATE TABLE ... AS SELECT` | Creating a table from a query result is not supported |
+| `ON CONFLICT` clause on column constraints | The column-level ON CONFLICT clause (e.g., `NOT NULL ON CONFLICT REPLACE`) is not supported. Use the [INSERT ... ON CONFLICT](/docs/sql-reference/statements/upsert) syntax instead |
+
+### Experimental Features
+
+The following are available behind [experimental feature flags](/docs/sql-reference/experimental-features):
+
+| Feature | Flag | Notes |
+|---------|------|-------|
+| `WITHOUT ROWID` | `--experimental-without-rowid` | WITHOUT ROWID tables have limitations; see the experimental features page |
+
+## Examples
+
+### Basic Table with Constraints
+
+```sql
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT,
+    bio TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### Table with Foreign Keys and CHECK Constraints
+
+```sql
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL,
+    total_amount REAL NOT NULL CHECK (total_amount >= 0),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'shipped', 'delivered', 'cancelled')),
+    order_date TEXT NOT NULL DEFAULT CURRENT_DATE,
+    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
+);
+```
+
+### STRICT Table
+
+```sql
+CREATE TABLE inventory (
+    product_id INTEGER PRIMARY KEY,
+    sku TEXT NOT NULL UNIQUE,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    price REAL NOT NULL CHECK (price > 0),
+    category TEXT NOT NULL
+) STRICT;
+
+-- This succeeds: '42' is losslessly convertible to INTEGER
+INSERT INTO inventory VALUES (1, 'WIDGET-001', '42', 9.99, 'widgets');
+
+-- This fails: 'abc' cannot be converted to INTEGER
+INSERT INTO inventory VALUES (2, 'GADGET-001', 'abc', 19.99, 'gadgets');
+-- Error: cannot store TEXT value in INTEGER column
+```
+
+### Composite Primary Key with Foreign Keys
+
+```sql
+CREATE TABLE course_enrollment (
+    student_id INTEGER NOT NULL,
+    course_id INTEGER NOT NULL,
+    enrolled_date TEXT DEFAULT CURRENT_DATE,
+    grade REAL CHECK (grade >= 0.0 AND grade <= 4.0),
+    PRIMARY KEY (student_id, course_id),
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+);
+```
+
+### IF NOT EXISTS
+
+```sql
+-- Safe to run multiple times
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+```
+
+## See Also
+
+- [ALTER TABLE](/docs/sql-reference/statements/alter-table) for modifying existing tables
+- [DROP TABLE](/docs/sql-reference/statements/drop-table) for removing tables
+- [Data Types](/docs/sql-reference/data-types) for type affinity and STRICT table types
+- [CREATE INDEX](/docs/sql-reference/statements/create-index) for indexing table columns
+- [INSERT](/docs/sql-reference/statements/insert) for adding rows to a table

@@ -1,0 +1,107 @@
+# ZefirDB
+
+ZefirDB is a rewrite of SQLite in Rust. When correctness conflicts with speed or features,
+choose correctness. A crash is better than a corrupt database.
+
+Only the maintainer merges into `main`. project.md holds the specification.
+
+## Commands
+
+```bash
+cargo check
+cargo test
+cargo fmt
+cargo clippy --workspace --all-features --all-targets -- --deny=warnings
+make -C sqlite/conformance run-rust ARGS='--snapshot-filter __never__'   # runs the .sqltest tests
+scripts/diff.sh "SQL"   # runs the SQL in sqlite3 and in zefirdb and prints PASS, or FAIL with a diff
+scripts/new-definitions.sh   # lists the functions and types that the branch adds or removes
+```
+
+`scripts/diff.sh` exits with status 0 when it prints FAIL too. Read its output to see
+the result.
+
+A release build takes several times longer than a debug build and doubles the size of
+`target/`.
+
+## Rules
+
+- A bug fix includes a test that fails without the fix. Run the test once without the
+  fix to see it fail.
+- Write new SQL tests as .sqltest files in `sqlite/conformance/sqlite-sqltests/`. Write a
+  Rust test in `tests/integration/` when a .sqltest file cannot express the test.
+- The files in `sqlite/conformance/upstream/` are copied from SQLite. When one of them
+  fails, fix ZefirDB.
+- When the differential fuzzer finds a failure, add the minimized failing SQL as a
+  .sqltest test.
+- Databases and sidecar files that older ZefirDB versions wrote open in newer versions,
+  except for files written by features listed in `docs/sql-reference/experimental-features.mdx`.
+- If a change alters SQL or CLI behavior that users can see, update the matching page in
+  `docs/sql-reference/` in the same commit.
+- When behavior depends on the SQL dialect, let the dialect decide it in `crates/zefirdb-core/dialect/`:
+  - An answer that is always the same for one dialect is a field of `DialectFacts`.
+  - A check that accepts or refuses a statement is a method of `DialectChecks`. It returns
+    `Result<()>`, not a `bool`.
+  - An answer that needs arguments is a method of `Dialect`.
+
+  Each dialect decides each field and method explicitly. There are no defaults and no
+  fallbacks, and `scripts/lint/run.sh` refuses them: declare a method of `Dialect`,
+  `DialectChecks`, `DialectTyper` or `StatementTyper` without a body, and list every field
+  of `DialectFacts` with no `..`. A test dialect writes only what differs: it takes the
+  other fields from `..SQLITE_FACTS`, and forwards the other methods with
+  `#[zefirdb_macros::delegate]`. The lint cannot see a check that is written as a `bool`.
+- For an impossible state, use an assertion.
+- When a type implements a trait by calling the same methods on an inner value, put
+  `#[zefirdb_macros::delegate(to = ..)]` on the impl and write only the methods that do
+  something else. The trait needs `#[zefirdb_macros::delegatable(module = ..)]`.
+- When a function has a precondition, a postcondition or an invariant that a comment
+  states, write it as a spec with `#[zefirdb_macros::spec(requires: .., ensures: ..)]`.
+  Specs run only with `RUSTFLAGS="--cfg anodized_panic --cfg anodized_discard_specs"`.
+  A spec must not change state. Put `#[cfg(anodized_panic)]` on a helper that only specs
+  call.
+- Index inserts, deletes and conflict resolution happen in the same order as in SQLite.
+  Compare the `EXPLAIN` output of both.
+- A new third-party dependency gets its license file in `licenses/` and an entry in
+  `NOTICE.md`.
+- Benchmark functions use the `codspeed_criterion_benchmark`, `divan_bench` or
+  `divan_bench_single_call` macro from `macros/src/lib.rs`. The doc comments there say
+  which one to use.
+
+## Writing code and text
+
+- In comments, documentation, and PRs, use simple English (ASD-STE100 without the dictionary).
+- If a rule can be checked on the syntax tree, write an ast-grep rule in `scripts/lint/rules/`
+  instead of a rule in this file. Put shared matchers in `scripts/lint/utils/`. Use dylint only
+  when the rule needs type information. Run the rules with `scripts/lint/run.sh`.
+- In a file, place each function below the functions that call it.
+- Give each item and field that you add, or whose declaration you change, the lowest
+  visibility that its uses need: private, `pub(super)`, `pub(crate)` or `pub`. A module
+  needs the visibility that its items need. If an item needs more visibility, for example
+  because it is public API, write `#[zefirdb_macros::keep_visibility("reason")]` on it. For a
+  field, write `#[keep_visibility("reason")]` on the field and
+  `#[derive(zefirdb_macros::KeepVisibility)]` on its struct. `scripts/lint/visibility.sh`
+  checks this rule, and `scripts/lint/visibility.sh --fix` changes the visibilities. It does
+  not check a generated file, which starts with `// @generated`.
+- Before you open a pull request, run `scripts/new-definitions.sh`. For each new
+  definition, search for an existing function or type that does the same job, and use it
+  instead. Inline a new function that has one caller if its name does not make the
+  caller easier to read.
+- A comment explains why the code does something. A comment on a function or field
+  describes that function or field.
+
+## Commits and pull requests
+
+Format the subject line as `[scope: ]summary`. Write the summary in lowercase, in the
+imperative mood, with no period at the end. Example:
+`crates/zefirdb-core/mvcc: preserve B-tree cleanup markers in commit logs`.
+In the commit body, explain why the change is needed.
+
+Split a pull request into several commits, one commit per logical step. If the PR hasn't been reviewed by a human
+yet, amend or rebase your commits to keep a clear history.
+
+Topic guides are in `.claude/skills/<name>/SKILL.md`: testing, debugging, async-io-model,
+transaction-correctness, mvcc, yield-injections, cdc, differential-fuzzer, memory-benchmark.
+
+A PR description has the four sections of `.github/pull_request_template.md`: Background, Problem,
+Solution and Results. Read the comment at the top of the template before you write the description. The
+comment says what each section contains. Do not copy the comment into the description. When addressing
+PR comments, indicate clearly in a footer that you're an agent.

@@ -1,0 +1,30 @@
+[package]
+name = "zefirdb_ast"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The ZefirDB SQL abstract syntax tree"
+
+[lints]
+workspace = true
+
+[lib]
+name = "zefirdb_ast"
+path = "lib.rs"
+
+[features]
+default = []
+serde = ["dep:serde", "bitflags/serde"]
+simulator = []
+
+[dependencies]
+bitflags = { workspace = true }
+compact_str = "0.8.1"
+miette = { workspace = true }
+strum = { workspace = true }
+strum_macros = { workspace = true }
+serde = { workspace = true, optional = true, features = ["derive", "rc"] }
+thiserror = { workspace = true }
+zefirdb_macros = { workspace = true }

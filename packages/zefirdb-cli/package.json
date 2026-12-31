@@ -1,0 +1,24 @@
+{
+  "name": "@zefirdb/cli",
+  "version": "0.1.0",
+  "description": "ZefirDB command-line shell",
+  "license": "Apache-2.0 AND MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZefirDB/ZefirDB"
+  },
+  "bin": {
+    "zefirdb": "src/index.js"
+  },
+  "files": [
+    "src/index.js"
+  ],
+  "optionalDependencies": {
+    "@zefirdb/cli-darwin-arm64": "0.1.0",
+    "@zefirdb/cli-darwin-x64": "0.1.0",
+    "@zefirdb/cli-linux-arm64-gnu": "0.1.0",
+    "@zefirdb/cli-linux-x64-gnu": "0.1.0",
+    "@zefirdb/cli-win32-arm64-msvc": "0.1.0",
+    "@zefirdb/cli-win32-x64-msvc": "0.1.0"
+  }
+}

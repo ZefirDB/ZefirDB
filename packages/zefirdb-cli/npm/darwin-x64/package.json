@@ -1,0 +1,19 @@
+{
+  "name": "@zefirdb/cli-darwin-x64",
+  "version": "0.1.0",
+  "description": "ZefirDB CLI binary for macOS x64",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "zefirdb"
+  ],
+  "license": "Apache-2.0 AND MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZefirDB/ZefirDB"
+  }
+}

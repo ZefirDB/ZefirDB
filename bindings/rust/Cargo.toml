@@ -1,0 +1,49 @@
+# Copyright 2025 the Turso authors. All rights reserved. MIT license.
+
+[package]
+name = "zefirdb"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZefirDB Rust API"
+
+[lints]
+workspace = true
+
+[features]
+default = ["mimalloc", "fts", "simd"]
+mimalloc = ["dep:mimalloc"]
+pure-rust-crypto = ["zefirdb_sdk_kit/pure-rust-crypto"]
+fts = ["zefirdb_sdk_kit/fts"]
+simd = ["zefirdb-core/simd", "zefirdb_sdk_kit/simd"]
+stacker = ["zefirdb-core/stacker"]
+test_helper = ["zefirdb-core/test_helper", "zefirdb_sdk_kit/test_helper"]
+# Test-only: exposes the `memory_yield` VFS for stress/simulator harnesses.
+io_memory_yield = ["zefirdb-core/io_memory_yield"]
+
+[dependencies]
+zefirdb-core = { path = "../../crates/zefirdb-core", version = "0.1.0", default-features = false, features = ["baseline"] }
+zefirdb_sdk_kit = { path = "../../sdk-kit", version = "0.1.0", default-features = false, features = [
+    "encryption",
+    "pure-rust-crypto",
+] }
+thiserror = { workspace = true }
+smallvec = "1.15.1"
+tracing-subscriber.workspace = true
+tracing.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = { workspace = true, optional = true }
+
+[[example]]
+name = "concurrent_writes"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+rand.workspace = true
+rand_chacha = { workspace = true }
+anyhow.workspace = true
+serde_json.workspace = true

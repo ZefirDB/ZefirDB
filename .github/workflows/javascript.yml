@@ -1,0 +1,93 @@
+name: JavaScript
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: 10
+  # The aegis crate prefers clang-cl; force the MSVC compiler instead.
+  CC_x86_64_pc_windows_msvc: cl.exe
+  # napi-build uses the release-official profile (full LTO, one codegen unit)
+  # meant for published packages. These tests only need a working binding.
+  CARGO_PROFILE_RELEASE_OFFICIAL_LTO: "false"
+  CARGO_PROFILE_RELEASE_OFFICIAL_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RELEASE_OFFICIAL_DEBUG: "false"
+
+defaults:
+  run:
+    working-directory: bindings/javascript
+
+jobs:
+  native:
+    name: native (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Setup MSVC
+        if: runner.os == 'Windows'
+        uses: "./.github/shared/setup-msvc"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-rust-napi"
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: yarn install --immutable
+      - run: yarn workspace @zefirdb/common build
+      - run: yarn workspace zefirdb build
+      - run: yarn workspace zefirdb test
+
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      WASI_SDK: wasi-sdk-25.0-x86_64-linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Add the WASI Rust target
+        run: rustup target add wasm32-wasip1-threads
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-rust-wasm"
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install the WASI SDK
+        run: |
+          curl -fsSL --retry 5 "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/$WASI_SDK.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/$WASI_SDK"
+          flags="--target=wasm32-wasi-threads --sysroot=$sdk/share/wasi-sysroot -pthread -mllvm -wasm-enable-sjlj -lsetjmp"
+          {
+            echo "WASI_SDK_PATH=$sdk"
+            echo "TARGET_CFLAGS=$flags"
+            echo "TARGET_CXXFLAGS=$flags"
+          } >> "$GITHUB_ENV"
+      - run: yarn install --immutable
+      - run: yarn workspace @zefirdb/common build
+      - run: yarn workspace @zefirdb/wasm-common build
+      - run: yarn workspace @zefirdb/wasm build
+      - name: Install the browsers
+        run: yarn workspace @zefirdb/wasm exec playwright install --with-deps chromium firefox
+      - run: yarn workspace @zefirdb/wasm test

@@ -1,0 +1,125 @@
+---
+name: 2025-11-26-go-bindings
+---
+
+<Output path="./bindings_db.go">
+
+<Code model="openai/gpt-5" language="go">
+
+Generate Go functions bindings for the ZefirDB - SQLite-compatible embedded database written in Rust.
+You must use C API bridge implemented in Rust which expose ABI compatible functions to interact with the database.
+
+The main goal is to translate C code to Go-friendly bindings which will have no additional logic, but more ergonomic API:
+1. Return (err error) when possible
+2. Manipulate with strings accordingly
+
+# Bindings
+
+You must generate bindings for C interface defined in zefirdb.h file:
+
+<File path="../../sdk-kit/zefirdb.h" />
+
+# Rules
+
+General rules for driver implementation you **MUST** follow and never go against these rules:
+- DO NOT USE cgo, USE purego instead
+- DO NOT introduce any new public methods - export zefirdb.h content as-is
+- DO NOT register library - this will be done externally
+- AVOID unnecessary FFI calls as their cost is non zero
+- AVOID unnecessary strings transformations - replace them with more efficient alternatives if possible
+- DO NOT ever mix `zefirdb_statement_execute` and `zefirdb_statement_step` methods: every statement must be either "stepped" or "executed"
+    * This is because `execute` ignores all rows
+- SQL query can be arbitrary, be very careful writing the code which relies on properties derived from the simple string analysis
+- FOCUS on code readability: if possible extract helper function but make sure that it will be used more than once and that it really contribute to the code readability
+- WATCH OUT for variables scopes and do not use variables which are no longer accessible
+- WATCH OUT for string representations: in some cases library expected zero terminated C-string and in some cases library operates with string/byte slices
+- BE AWARE, that purego marshal only explicit parameters of the function calls. If you have C struct passed by reference - you need to do marshalling by yourself (e.g. convert strings to zero-terminated C strings, etc)
+- STRUCTURE of the implementation 
+    * Declaration order of elements and semantic blocks MUST be exsactly the same
+    * (details and full enumerations omited in the example for brevity but you must generate full code)
+```go
+package zefirdb
+
+// define all package level errors here
+
+// note, that OK, DONE, ROW, IO are statuses - so you don't need to create errors for them
+var (
+    ZefirBusyErr = errors.New("zefirdb: database is busy") // provide short but concise error message
+    ...
+)
+
+// define all necessary constants first
+type ZefirStatusCode int32
+
+// note, that the only real statuses are OK, DONE, ROW, IO - everything else is errors
+const (
+	ZEFIRDB_OK ZefirStatusCode = 0
+    ...
+)
+
+type ZefirType int32
+
+const (
+	ZEFIRDB_TYPE_INTEGER ZefirType = 1
+    ...
+)
+
+// define opaque pointers as-is and accept them as exact arguments (e.g. func zefirdb_database_connect(self ZefirDatabase) ... - DO NOT add extra indirection)
+type ZefirDatabase *zefirdb_database_t
+
+// define all public binding types
+// the public binding types MUST have fields with native safe go types 
+type ZefirConfig struct { ... }
+
+// define all necessary private C structs
+// private C structs MUST have fields with low level types (e.g. uintptr, numbers)
+type zefirdb_config_t struct { ... }
+
+// then, define C extern methods
+var (
+    // always use c_ structs here - never mix them with exported public types
+	c_zefirdb_setup                                 func(config zefirdb_config_t) zefirdb_status_code_t
+    ...
+)
+
+// implement a function to register extern methods from loaded lib
+// DO NOT load lib - as it will be done externally
+func register_zefirdb_db(handle uintptr) error {
+    purego.RegisterLibFunc(&c_zefirdb_setup, handle, "zefirdb_setup")
+    ...
+}
+
+// Go wrappers over imported C bindings
+// always use exported public types here - never mix them with c_ structs
+func zefirdb_setup(config ZefirConig) error { ... }
+```
+
+
+# Implementation
+
+- The package name is "github.com/ZefirDB/ZefirDB/go"
+- Use exactly same names as in zefirdb.h for Go method names and prepend `c_` prefix for C extern functions
+- Separate "public" types from "private" types:
+    * public types MUST be used ONLY in Go bindings methods (`zefirdb_.*`) and have fields with native safe go types (string, slice, etc)
+    * public types MUST NOT use low level types explicitly (e.g. unintptr) - they must be either replaced with wrapper public type or native alternative must be used instead (e.g. int instead of uinptrt if this is size_t)
+    * private types MUST be used ONLY in C wrapper functions (`c_zefirdb_.*`) and have fields with low-level C-compatible go types (uintptr, numbers, etc)
+- Document generated methods with docstrings
+- Replace `zefirdb_status_code_t` and out error parameter with proper native golang `error`
+    * If function returns only OK or error code, do not return status explicitly from the Go binding - just return error (and any value if it was returned as out parameter)
+- Convert C-strings back and forth appropriately
+    * Remember, that Golang strings are not null-terminated - so you will need to convert them to zero-terminated strings by copying data in some cases
+- Support callback in zefirdb_setup with purego.NewCallback
+- Make one exception and implement `zefirdb_statement_row_value_bytes` and `zefirdb_statement_row_value_text` methods which will use `c_zefirdb_statement_row_value_bytes_ptr` and `c_zefirdb_statement_row_value_bytes_count` extern methods under the hood
+    * This MUST be the only non-direct translation of C extern functions
+
+# Purego
+
+Inspect following docstring from the official purego repository in order to understand how marshalling works:
+
+<Link url="https://raw.githubusercontent.com/ebitengine/purego/refs/heads/main/func.go" selector="RegisterFunc#comment" />
+<Link url="https://raw.githubusercontent.com/ebitengine/purego/refs/heads/main/func.go" selector="RegisterLibFunc#comment" />
+<Link url="https://raw.githubusercontent.com/ebitengine/purego/refs/heads/main/syscall_sysv.go" selector="NewCallback#comment" />
+
+</Code>
+
+</Output>

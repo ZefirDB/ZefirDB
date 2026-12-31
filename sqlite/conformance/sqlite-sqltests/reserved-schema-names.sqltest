@@ -1,0 +1,56 @@
+@database :memory:
+
+setup schema {
+    CREATE TABLE t1(a);
+}
+
+@setup schema
+test reserved-trigger-name {
+    CREATE TRIGGER sqlite_trg AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: sqlite_trg
+}
+
+@setup schema
+test reserved-trigger-name-quoted-case-insensitive {
+    CREATE TEMP TRIGGER "SQLITE_TRG" AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: SQLITE_TRG
+}
+
+@setup schema
+test reserved-trigger-name-if-not-exists {
+    CREATE TRIGGER IF NOT EXISTS sqlite_trg AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: sqlite_trg
+}
+
+@setup schema
+@skip-if sqlite "__zefirdb_internal_ is a ZefirDB-specific reserved prefix"
+test reserved-trigger-name-zefirdb-internal {
+    CREATE TRIGGER __zefirdb_internal_trg AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: __zefirdb_internal_trg
+}
+
+@setup schema
+@skip-if sqlite "__zefirdb_internal_ is a ZefirDB-specific reserved prefix"
+test reserved-trigger-name-zefirdb-internal-quoted-case-insensitive {
+    CREATE TEMP TRIGGER "__ZEFIRDB_INTERNAL_TRG" AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: __ZEFIRDB_INTERNAL_TRG
+}
+
+@setup schema
+@skip-if sqlite "__zefirdb_internal_ is a ZefirDB-specific reserved prefix"
+test reserved-trigger-name-zefirdb-internal-if-not-exists {
+    CREATE TRIGGER IF NOT EXISTS __zefirdb_internal_trg AFTER INSERT ON t1 BEGIN SELECT 1; END;
+}
+expect error {
+    object name reserved for internal use: __zefirdb_internal_trg
+}

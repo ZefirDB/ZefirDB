@@ -1,0 +1,25 @@
+[package]
+name = "py-zefirdb"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "_zefirdb"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1.0"
+zefirdb_sdk_kit = { workspace = true, features = ["fts"] }
+pyo3 = { version = "0.29.0", features = ["anyhow", "abi3-py310"] }
+
+[build-dependencies]
+version_check = "0.9.5"
+# used where logic has to be version/distribution specific, e.g. pypy
+pyo3-build-config = { version = "0.29.0" }

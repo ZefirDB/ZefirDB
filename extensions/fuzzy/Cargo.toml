@@ -1,0 +1,20 @@
+[package]
+name = "zefirdb_fuzzy"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZefirDB fuzzy string extension"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+static = ["zefirdb_ext/static"]
+
+[dependencies]
+zefirdb_ext = { workspace = true, features = ["static"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }

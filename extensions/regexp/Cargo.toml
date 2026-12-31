@@ -1,0 +1,23 @@
+[package]
+name = "zefirdb_regexp"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ZefirDB regexp extension"
+
+[features]
+static = ["zefirdb_ext/static"]
+defaults = []
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+
+[dependencies]
+zefirdb_ext = { workspace = true, features = ["static"] }
+regex = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
