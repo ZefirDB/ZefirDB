@@ -1,0 +1,47 @@
+# Copyright 2025 the ZefirDB authors. All rights reserved. MIT license.
+
+[package]
+name = "zefirdb_stress"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The ZefirDB stress tester"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "zefirdb_stress"
+path = "main.rs"
+
+[features]
+default = []
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+hex = { workspace = true }
+indicatif = { workspace = true }
+rand = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tracing-appender = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
+zefirdb = { workspace = true, features = ["io_memory_yield"] }
+zefirdb-core = { workspace = true, features = ["simulator"] }
+zefirdb_macros = { workspace = true }
+rusqlite = { workspace = true }
+sql_generation = { workspace = true }
+
+[target.'cfg(antithesis)'.dependencies]
+antithesis_sdk = { workspace = true, features = ["full", "rand_v0_9"] }
+serde_json = { workspace = true }
+
+[target.'cfg(shuttle)'.dependencies]
+shuttle = { workspace = true }
+

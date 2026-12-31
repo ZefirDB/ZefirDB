@@ -1,0 +1,97 @@
+/target
+/target.noindex
+/target-anodized
+/.idea
+/.vscode
+/.sqlite3
+**/target
+
+*.so
+*.dylib
+*.dSYM/
+*.ipynb
+*.o
+*.sqlite
+# Python
+*.egg-info/
+.hypothesis/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv*/
+__pycache__/
+.coverage
+venv
+env
+.env
+.venv
+dist/
+.tmp/
+
+*.db
+**/*.db-wal
+**/*.db-shm
+**/*-wal
+**/*.db-zshm
+
+# perf
+**/*/Mobibench
+perf/mobibench/plot/results.csv
+perf/mobibench/plot/mobibench.pdf
+perf/mobibench/plot/uv.lock
+
+# OS
+.DS_Store
+
+# Javascript
+**/node_modules/
+
+# .NET build outputs
+
+# testing
+testing/stress/git.diff
+testing/stress/targeted_coverage.json
+testing/zefirdb_output.txt
+**/zefirdb_output.txt
+testing/*.log
+.bugbase
+zefirdbstress.log
+simulator.log
+**/*.txt
+profile.json.gz
+simulator-output/
+tests/*.sql
+stress-go/stress-go
+&1
+bisected.sql
+*.log
+
+*.db-log
+settings.local.json
+.claude/agents/
+.build-hash
+
+# Track empty wals for read only databases
+!sqlite/conformance/database/*
+sqlite/conformance/database/integrity_*.db
+
+
+# For simulator redo
+test.sql
+
+# for elle edn transaction history
+*.edn
+elle-history-results/
+custom-types-fuzzer-output/
+CLAUDE.md
+bindings/python/dev.py
+bindings/python/implementation-test/
+bindings/javascript/wasi-sdk-*
+dhat-heap.json
+
+# pgregress actual output and diffs
+
+# Amp orb runtime files
+.amp/portals/*
+sqlite/conformance/upstream/logs/
+sqlite/conformance/upstream/scratch/

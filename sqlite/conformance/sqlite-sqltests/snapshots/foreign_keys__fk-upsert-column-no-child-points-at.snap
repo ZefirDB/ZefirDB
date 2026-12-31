@@ -1,0 +1,55 @@
+---
+source: foreign_keys.sqltest
+expression: INSERT INTO parent(id, k, v) VALUES (1, 10, 2) ON CONFLICT(id) DO UPDATE SET v = excluded.v;
+info:
+  statement_type: INSERT
+  tables:
+  - conflict
+  - parent
+  setup_blocks:
+  - fk_bytecode_cascade_child
+  database: ':memory:'
+---
+QUERY PLAN
+
+
+BYTECODE
+addr  opcode         p1  p2  p3  p4        p5  comment
+   0  Init            0  36   0             0  Start at 36
+   1  OpenWrite       1   2   0             0  root=2; iDb=0
+   2  OpenWrite       0   3   0             0  root=3; iDb=0
+   3  Integer         1   2   0             0  r[2]=1
+   4  SoftNull        3   0   0             0
+   5  Integer        10   4   0             0  r[4]=10
+   6  Integer         2   5   0             0  r[5]=2
+   7  NotNull         2   9   0             0  r[2]!=NULL -> goto 9
+   8  Goto            0  11   0             0
+   9  MustBeInt       2   0   0             0
+  10  Goto            0  12   0             0
+  11  NewRowid        1   2   0             0  r[2]=rowid
+  12  Affinity        3   3   0             0  r[3..6] = D, D, D
+  13  NotExists       1  16   2             0
+  14  Copy            2   1   0             0  r[1]=r[2]
+  15  Goto            0  25   0             0
+  16  Copy            4   7   0             0  r[7]=r[4]
+  17  Copy            2   8   0             0  r[8]=r[2]
+  18  NoConflict      0  20   7  1          0  key=r[7..7]
+  19  Halt         2067   0   0  parent.k   0  ABORT
+  20  MakeRecord      3   3   6             0  r[6]=mkrec(r[3..5])
+  21  MakeRecord      7   2   9             0  r[9]=mkrec(r[7..8]); for sqlite_autoindex_parent_1
+  22  IdxInsert       0   9   7             2  key=r[9]
+  23  Insert          1   6   2  parent     8  intkey=r[2] data=r[6]
+  24  Goto            0  34   0             0
+  25  RowId           1  10   0             0  r[10]=parent.rowid
+  26  ColumnRange     1   1  11  2          0  r[11..12]=parent.k..v
+  27  Copy           10  13   2             0  r[13]=r[10]
+  28  Copy            5  15   0             0  r[15]=r[5]
+  29  Affinity       13   3   0             0  r[13..16] = D, D, D
+  30  Null            0  13   0             0  r[13]=NULL
+  31  MakeRecord     13   3  16             0  r[16]=mkrec(r[13..15])
+  32  Insert          1  16   1  parent     0  intkey=r[1] data=r[16]
+  33  Goto            0  34   0             0
+  34  Goto            0  35   0             0
+  35  Halt            0   0   0             0
+  36  Transaction     0   2   2             0  iDb=0 tx_mode=Write
+  37  Goto            0   1   0             0

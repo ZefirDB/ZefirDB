@@ -1,0 +1,57 @@
+{
+  "name": "@zefirdb/wasm",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZefirDB/ZefirDB"
+  },
+  "type": "module",
+  "license": "Apache-2.0 AND MIT",
+  "main": "./dist/promise-default.js",
+  "packageManager": "yarn@4.9.2",
+  "files": [
+    "dist/**",
+    "bundle/**",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "default": "./dist/promise-default.js"
+    },
+    "./bundle": {
+      "default": "./bundle/main.es.js"
+    },
+    "./vite": {
+      "development": "./dist/promise-vite-dev-hack.js",
+      "default": "./dist/promise-default.js"
+    },
+    "./turbopack": {
+      "default": "./dist/promise-turbopack-hack.js"
+    }
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.1.5",
+    "@vitest/browser-playwright": "^4.1.12",
+    "playwright": "^1.55.0",
+    "typescript": "^5.9.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "scripts": {
+    "napi-build": "napi build --features browser --profile release-official --platform --target wasm32-wasip1-threads --no-js --manifest-path ../../Cargo.toml --output-dir . && rm index.d.ts zefirdb.wasi* wasi* browser.js",
+    "tsc-build": "tsc && cp zefirdb.wasm32-wasi.wasm ./dist/zefirdb.wasm32-wasi.wasm && WASM_FILE=zefirdb.wasm32-wasi.wasm JS_FILE=./dist/wasm-inline.js node ../../scripts/inline-wasm-base64.js && npm run bundle",
+    "bundle": "vite build",
+    "build": "npm run napi-build && npm run tsc-build",
+    "test": "CI=1 vitest --browser=chromium --run && CI=1 vitest --browser=firefox --run"
+  },
+  "napi": {
+    "binaryName": "zefirdb",
+    "targets": [
+      "wasm32-wasip1-threads"
+    ]
+  },
+  "dependencies": {
+    "@zefirdb/common": "^0.1.0",
+    "@zefirdb/wasm-common": "^0.1.0"
+  }
+}

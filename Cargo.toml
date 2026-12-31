@@ -1,0 +1,255 @@
+# Copyright 2023-2026 the Turso authors. All rights reserved. MIT license.
+
+[workspace]
+resolver = "2"
+members = [
+    "ast",
+    "bindings/java",
+    "bindings/javascript",
+    "bindings/python",
+    "bindings/rust",
+    "crates/zefirdb-cli",
+    "benches",
+    "crates/zefirdb-core",
+    "extensions/completion",
+    "extensions/core",
+    "extensions/crypto",
+    "extensions/csv",
+    "extensions/ipaddr",
+    "extensions/regexp",
+    "extensions/tests",
+    "extensions/fuzzy",
+    "macros",
+    "testing/simulator",
+    "bindings/c",
+    "testing/stress",
+    "testing/sqlite_test_ext",
+    "tests",
+    "sqlite/frontend",
+    "sqlite/parser",
+    "sql_generation",
+    "testing/concurrent-simulator",
+    "perf/throughput",
+    "perf/latency",
+    "perf/tatp",
+    "perf/fts",
+    "perf/join-benchmark",
+    "perf/encryption",
+    "perf/memory",
+    "perf/memory/codspeed",
+    "perf/query-batch",
+    "tools/dbhash",
+    "sdk-kit",
+    "sdk-kit-macros",
+    "testing/differential-oracle/sql_gen_prop",
+    "testing/differential-oracle/sql_gen",
+    "testing/differential-oracle/fuzzer",
+    "testing/query-result-oracle",
+    "testing/sqltest",
+    "testing/sqltest-sqlite"
+]
+
+default-members = [
+    "ast",
+    "bindings/java",
+    "bindings/javascript",
+    "bindings/python",
+    "bindings/rust",
+    "crates/zefirdb-cli",
+    "benches",
+    "crates/zefirdb-core",
+    "extensions/completion",
+    "extensions/core",
+    "extensions/crypto",
+    "extensions/csv",
+    "extensions/ipaddr",
+    "extensions/regexp",
+    "extensions/tests",
+    "extensions/fuzzy",
+    "macros",
+    "testing/simulator",
+    "bindings/c",
+    "testing/stress",
+    "testing/sqlite_test_ext",
+    "tests",
+    "sqlite/frontend",
+    "sqlite/parser",
+    "sql_generation",
+    "testing/concurrent-simulator",
+    "perf/throughput",
+    "perf/encryption",
+    "tools/dbhash",
+    "sdk-kit",
+    "sdk-kit-macros",
+    "testing/differential-oracle/sql_gen_prop",
+    "testing/differential-oracle/sql_gen",
+    "testing/differential-oracle/fuzzer",
+    "testing/query-result-oracle",
+    "testing/sqltest",
+    "testing/sqltest-sqlite"
+]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["iikno (Grupo iikno) and ZefirDB Contributors"]
+edition = "2021"
+license = "Apache-2.0 AND MIT"
+repository = "https://github.com/ZefirDB/ZefirDB"
+homepage = "https://zefirdb.org"
+
+[workspace.dependencies]
+chumsky = { version = "0.13", default-features = false, features = ["std"] }
+zefirdb = { path = "bindings/rust", version = "0.1.0" }
+zefirdb_node = { path = "bindings/javascript", version = "0.1.0" }
+zefirdb_sdk_kit = { path = "sdk-kit", version = "0.1.0" }
+zefirdb_sdk_kit_macros = { path = "sdk-kit-macros", version = "0.1.0" }
+zefirdb_completion = { path = "extensions/completion", version = "0.1.0" }
+zefirdb_csv = { path = "extensions/csv", version = "0.1.0" }
+zefirdb_ast = { path = "ast", version = "0.1.0" }
+zefirdb-core = { path = "crates/zefirdb-core", version = "0.1.0" }
+zefirdb_ext = { path = "extensions/core", version = "0.1.0" }
+zefirdb_macros = { path = "macros", version = "0.1.0" }
+zefirdb_parser = { path = "sqlite/parser", version = "0.1.0" }
+zefirdb_sqlite = { path = "sqlite/frontend", version = "0.1.0" }
+sql_generation = { path = "sql_generation" }
+zefirdb-dbhash = { path = "tools/dbhash" }
+strum = { version = "0.26", features = ["derive"] }
+strum_macros = "0.26"
+serde = "1.0"
+serde_json = "1.0"
+anyhow = "1.0.98"
+mimalloc = { version = "0.1.47", default-features = false }
+rusqlite = { version = "0.37.0", features = ["bundled"] }
+itertools = "0.14.0"
+rand = "0.9.2"
+rand_chacha = "0.9.0"
+tracing = "0.1.41"
+schemars = "1.0.4"
+garde = "0.22"
+parking_lot = "0.12.4"
+tokio = { version = "1.0", default-features = false }
+tracing-subscriber = "0.3.20"
+futures = "0.3"
+clap = "4.5.47"
+thiserror = "2.0.16"
+tempfile = "3.20.0"
+indexmap = "2.11.1"
+indicatif = "0.17"
+miette = "7.6.0"
+bitflags = "2.9.4"
+fallible-iterator = "0.3.0"
+allocator-api2 = "0.4"
+getrandom = "0.4.2"
+
+criterion = "0.5.0"
+codspeed-criterion-compat = "4.2.1"
+pprof = "0.15.0"
+divan = { package = "codspeed-divan-compat", version = "4.2.1" }
+
+chrono = { version = "0.4.42", default-features = false }
+hex = "0.4"
+antithesis_sdk = { version = "0.3.0", default-features = false }
+cfg-if = "1.0.0"
+tracing-appender = "0.2.3"
+env_logger = { version = "0.11.6", default-features = false }
+regex = "1.11.1"
+regex-syntax = { version = "0.8.5", default-features = false }
+similar = { version = "2.7.0" }
+similar-asserts = { version = "1.7.0" }
+asserting = "0.16"
+bitmaps = { version = "3.2.1", default-features = false }
+console-subscriber = { version = "0.4.1" }
+either = { version = "1.15" }
+windows-sys = "0.61.2"
+
+# Multi threading testing
+loom = { version = "0.7" }
+shuttle = { version = "0.8.1" }
+
+# Proc macros run inside rustc each time that a crate that uses them compiles.
+# For example, #[zefirdb_macros::test] runs on more than 800 functions in each
+# rebuild of tests/integration. Proc macros spend most of their time in syn,
+# proc-macro2 and quote, so these crates and zefirdb_macros are optimized.
+[profile.dev.package.zefirdb_macros]
+opt-level = 3
+
+[profile.dev.package.syn]
+opt-level = 3
+
+[profile.dev.package.proc-macro2]
+opt-level = 3
+
+[profile.dev.package.quote]
+opt-level = 3
+
+[profile.dev.package.similar]
+opt-level = 3
+
+# CI runs the simulator built with this profile. A simulation runs about ten
+# times faster than with the dev profile, and a rebuild after a change to
+# zefirdb_core takes about twice as long. opt-level 2 runs no faster than 1.
+# Debug assertions and overflow checks stay on, as in dev.
+[profile.simulator]
+inherits = "dev"
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+debug = "line-tables-only"
+codegen-units = 4
+panic = "abort"
+lto = "thin"
+
+# Official release profile - maximum optimization for published binaries
+# Use for CLI releases, PyPI, npm, Maven, etc.
+[profile.release-official]
+inherits = "release"
+codegen-units = 1
+lto = true
+
+# override settings for sdk-kit release profiles in order to reduce size of produced binaries
+# otherwise, some platforms will have enormous libs (150MB+)
+[profile.lib-release]
+inherits = "release"
+debug = false
+codegen-units = 16
+lto = false
+
+[profile.fuzzing]
+inherits = "dev"
+opt-level = 3
+debug = "line-tables-only"
+panic = "abort"
+
+[profile.antithesis]
+inherits = "release"
+debug = true
+codegen-units = 1
+panic = "abort"
+lto = false
+
+[profile.bench-profile]
+inherits = "release"
+debug = true
+lto = false               # LTO hides function boundaries
+codegen-units = 16        # Less cross-unit inlining
+
+[profile.dist]
+inherits = "release-official"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(shuttle)', 'cfg(antithesis)', 'cfg(nightly)', 'cfg(anodized_panic)', 'cfg(anodized_print)', 'cfg(anodized_discard_specs)'] }
+# For now allow this for the allocator api migration
+unstable_name_collisions = "allow"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+or_fun_call = "deny"
+clear_with_drain = "deny"
+collection_is_never_read = "deny"
+naive_bytecount = "deny"
+stable_sort_primitive = "deny"
+large_stack_frames = "deny"
+large_types_passed_by_value = "deny"
+redundant_clone = "deny"
+assigning_clones = "deny"

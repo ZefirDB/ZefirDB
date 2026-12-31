@@ -1,0 +1,12 @@
+#!/bin/bash
+
+set -e
+
+if [[ -n "$@" ]]; then
+    cargo run -p zefirdb_sim -- "$@"
+else
+    echo "Running zefirdb_sim in infinite loop..."
+    while true; do
+        cargo run -p zefirdb_sim
+    done
+fi

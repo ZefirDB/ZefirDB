@@ -1,0 +1,26 @@
+{
+  "name": "@zefirdb/common",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZefirDB/ZefirDB"
+  },
+  "type": "module",
+  "license": "Apache-2.0 AND MIT",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "packageManager": "yarn@4.9.2",
+  "files": [
+    "dist/**",
+    "README.md"
+  ],
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "vitest": "^4.1.12"
+  },
+  "scripts": {
+    "tsc-build": "tsc",
+    "build": "npm run tsc-build",
+    "test": "vitest --run"
+  }
+}

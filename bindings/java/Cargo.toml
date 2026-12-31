@@ -1,0 +1,24 @@
+[package]
+name = "zefirdb-java"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+tracing_release = ["zefirdb-core/tracing_release"]
+[lib]
+name = "_zefirdb_java"
+crate-type = ["cdylib"]
+path = "rs_src/lib.rs"
+
+[dependencies]
+zefirdb_sqlite = { workspace = true }
+zefirdb-core = { workspace = true, features = ["io_uring"] }
+jni = "0.21.1"
+thiserror = { workspace = true }

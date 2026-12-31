@@ -1,0 +1,14 @@
+{
+  "name": "concurrent-writes",
+  "version": "1.0.0",
+  "description": "Concurrent writes with MVCC using BEGIN CONCURRENT",
+  "main": "index.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "zefirdb": "../../../bindings/javascript/packages/native"
+  }
+}

@@ -1,0 +1,106 @@
+name: Python
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  working-directory: bindings/python
+  PIP_DISABLE_PIP_VERSION_CHECK: "true"
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: 10
+  # The aegis crate prefers clang-cl; force the MSVC compiler instead.
+  CC_x86_64_pc_windows_msvc: cl.exe
+
+jobs:
+  test:
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        os:
+          - ubuntu-24.04
+          - macos-15
+          - windows-2025
+        python-version: ["3.10", "3.14"]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup MSVC
+        if: runner.os == 'Windows'
+        uses: "./.github/shared/setup-msvc"
+
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-rust"
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      # `uv sync` builds the extension with maturin, which defaults to an
+      # optimized release build with LTO. On pull requests, build it in debug
+      # mode instead, which is much faster. main keeps testing the release
+      # build, which has code paths debug builds don't (e.g. panic=abort,
+      # release-only branches).
+      - name: Build the extension in debug mode on pull requests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: echo "MATURIN_PEP517_ARGS=--profile dev" >> "$GITHUB_ENV"
+
+      - name: Install the project
+        working-directory: ${{ env.working-directory }}
+        run: uv sync --all-extras --dev --all-packages
+
+      - name: Run Pytest
+        working-directory: ${{ env.working-directory }}
+        run: uv run pytest tests/test_database.py
+
+      - name: Run Pytest (async driver)
+        working-directory: ${{ env.working-directory }}
+        run: uv run pytest tests/test_database_aio.py
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Ruff lint
+        run: uvx ruff@0.5.4 check
+
