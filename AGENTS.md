@@ -34,7 +34,8 @@ A release build takes several times longer than a debug build and doubles the si
 - When the differential fuzzer finds a failure, add the minimized failing SQL as a
   .sqltest test.
 - Databases and sidecar files that older ZefirDB versions wrote open in newer versions,
-  except for files written by features listed in `docs/sql-reference/experimental-features.mdx`.
+  except for files written by features listed in `docs/sql-reference/experimental-features.mdx`
+  and `.zfdb` files with a `0.x` format version.
 - If a change alters SQL or CLI behavior that users can see, update the matching page in
   `docs/sql-reference/` in the same commit.
 - When behavior depends on the SQL dialect, let the dialect decide it in `crates/zefirdb-core/dialect/`:
