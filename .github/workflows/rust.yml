@@ -417,6 +417,13 @@ jobs:
         # Only a pull request has a base to compare with.
         if: matrix.suite == 'other checks' && github.event_name == 'pull_request'
         run: |
+          # A base without a source tree makes every file count as changed.
+          git rev-parse --verify 'HEAD^1^{commit}'
+          base_manifest="$(git ls-tree --name-only HEAD^1 -- Cargo.toml)"
+          if [[ -z "$base_manifest" ]]; then
+            echo "::notice::Visibility check skipped: the base commit has no root Cargo.toml, so there is no source tree to compare with."
+            exit 0
+          fi
           ZEFIRDB_VISIBILITY_BIN="$HOME/.cache/zefirdb-visibility/zefirdb-visibility" scripts/lint/visibility.sh --base HEAD^1
 
   simulator:
