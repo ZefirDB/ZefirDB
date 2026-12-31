@@ -40,7 +40,6 @@ import numpy as np
 ENGINES = {
     "sqlite": {"name": "SQLite", "color": "#E69F00"},
     "zefirdb": {"name": "ZefirDB", "color": "#0072B2"},
-    "zefirdb": {"name": "ZefirDB", "color": "#0072B2"},
 }
 FALLBACK_COLORS = ["#009E73", "#D55E00", "#CC79A7"]
 

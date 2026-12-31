@@ -8,7 +8,6 @@ This module provides SQLAlchemy dialects:
 from __future__ import annotations
 
 import logging
-import warnings
 from typing import TYPE_CHECKING, Any, Dict, List
 
 from sqlalchemy import pool

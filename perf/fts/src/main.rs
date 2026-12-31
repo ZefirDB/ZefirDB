@@ -294,7 +294,9 @@ fn percentile(latencies: &mut [f64], percent: usize) -> String {
 #[derive(Clone, Copy, ValueEnum)]
 enum Target {
     SqliteWal,
+    #[value(name = "zefirdb-wal")]
     ZefirWal,
+    #[value(name = "zefirdb-mvcc")]
     ZefirMvcc,
 }
 

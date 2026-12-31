@@ -63,8 +63,8 @@ public final class ZefirResultSet {
    * When a call to the <code>next</code> method returns <code>false</code>, the cursor is
    * positioned after the last row.
    *
-   * <p>Note that zefirdb only supports <code>ResultSet.TYPE_FORWARD_ONLY</code>, which means that the
-   * cursor can only move forward.
+   * <p>Note that zefirdb only supports <code>ResultSet.TYPE_FORWARD_ONLY</code>, which means that
+   * the cursor can only move forward.
    *
    * @return true if the new current row is valid; false if there are no more rows
    * @throws SQLException if a database access error occurs

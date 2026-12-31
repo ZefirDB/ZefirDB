@@ -24,7 +24,7 @@
     "typescript": "^5.9.2"
   },
   "scripts": {
-    "tsc-build": "npm exec tsc",
+    "tsc-build": "tsc",
     "build": "npm run tsc-build",
     "test": "echo 'no tests'"
   },

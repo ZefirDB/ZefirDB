@@ -143,7 +143,10 @@ diff --git a/crates/zefirdb-core/new.rs b/crates/zefirdb-core/new.rs
 ";
         let changed = Changed::parse(diff);
         let expected = BTreeMap::from([
-            ("crates/zefirdb-core/a.rs".to_string(), vec![(3, 3), (11, 13), (23, 24)]),
+            (
+                "crates/zefirdb-core/a.rs".to_string(),
+                vec![(3, 3), (11, 13), (23, 24)],
+            ),
             ("crates/zefirdb-core/new.rs".to_string(), vec![(1, 7)]),
         ]);
         assert_eq!(changed.files, expected);

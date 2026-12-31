@@ -24,6 +24,7 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Engine {
     Sqlite,
+    #[value(name = "zefirdb")]
     ZefirDB,
 }
 

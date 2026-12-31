@@ -6,7 +6,8 @@ call) and writes the changed new-side line ranges in the JSONL shape Antithesis
 uses to focus the fuzzer on a slice of the code (a single compact JSON object on
 one line, since the consumer expects JSONL rather than pretty-printed JSON):
 
-    {"antithesis_targeted_coverage":{"locations":[{"file":"crates/zefirdb-core/foo.rs","begin_line":10,"end_line":13}, ...]}}
+    {"antithesis_targeted_coverage":{"locations":[
+        {"file":"crates/zefirdb-core/foo.rs","begin_line":10,"end_line":13}, ...]}}
 
 Only Rust sources are emitted: the coverage-instrumented binary baked into the
 workload (zefirdb_stress) is pure Rust, so line ranges in lockfiles, snapshots,

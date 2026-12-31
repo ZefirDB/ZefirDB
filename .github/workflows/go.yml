@@ -25,6 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         os:
           - ubuntu-24.04
@@ -58,7 +59,7 @@ jobs:
           cache-dependency-path: bindings/go/go.sum
 
       - name: Build the native library
-        run: cargo build --locked -p zefirdb_sdk_kit
+        run: cargo build --locked -p zefirdb_sdk_kit --features fts
 
       - name: Run Go tests
         working-directory: bindings/go

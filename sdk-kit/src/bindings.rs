@@ -46,26 +46,29 @@ pub enum zefirdb_type_t {
     ZEFIRDB_TYPE_BLOB = 4,
     ZEFIRDB_TYPE_NULL = 5,
 }
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_NULL: zefirdb_extension_value_type_t = 0;
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_INTEGER: zefirdb_extension_value_type_t =
-    1;
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_FLOAT: zefirdb_extension_value_type_t =
-    2;
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_TEXT: zefirdb_extension_value_type_t = 3;
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_BLOB: zefirdb_extension_value_type_t = 4;
-pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_ERROR: zefirdb_extension_value_type_t =
-    5;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_NULL:
+    zefirdb_extension_value_type_t = 0;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_INTEGER:
+    zefirdb_extension_value_type_t = 1;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_FLOAT:
+    zefirdb_extension_value_type_t = 2;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_TEXT:
+    zefirdb_extension_value_type_t = 3;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_BLOB:
+    zefirdb_extension_value_type_t = 4;
+pub const zefirdb_extension_value_type_t_ZEFIRDB_EXTENSION_VALUE_ERROR:
+    zefirdb_extension_value_type_t = 5;
 pub type zefirdb_extension_value_type_t = ::std::os::raw::c_uint;
-pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_OK: zefirdb_extension_result_code_t =
-    0;
+pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_OK:
+    zefirdb_extension_result_code_t = 0;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_ERROR:
     zefirdb_extension_result_code_t = 1;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_INVALID_ARGS:
     zefirdb_extension_result_code_t = 2;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_UNKNOWN:
     zefirdb_extension_result_code_t = 3;
-pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_OOM: zefirdb_extension_result_code_t =
-    4;
+pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_OOM:
+    zefirdb_extension_result_code_t = 4;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_CORRUPT:
     zefirdb_extension_result_code_t = 5;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_NOT_FOUND:
@@ -86,25 +89,25 @@ pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_UNAVAILABLE:
     zefirdb_extension_result_code_t = 13;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_CUSTOM_ERROR:
     zefirdb_extension_result_code_t = 14;
-pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_EOF: zefirdb_extension_result_code_t =
-    15;
+pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_EOF:
+    zefirdb_extension_result_code_t = 15;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_READ_ONLY:
     zefirdb_extension_result_code_t = 16;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_ROWID:
     zefirdb_extension_result_code_t = 17;
-pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_ROW: zefirdb_extension_result_code_t =
-    18;
+pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_ROW:
+    zefirdb_extension_result_code_t = 18;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_INTERRUPT:
     zefirdb_extension_result_code_t = 19;
-pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_BUSY: zefirdb_extension_result_code_t =
-    20;
+pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_BUSY:
+    zefirdb_extension_result_code_t = 20;
 pub const zefirdb_extension_result_code_t_ZEFIRDB_EXTENSION_RESULT_CONSTRAINT_VIOLATION:
     zefirdb_extension_result_code_t = 21;
 pub type zefirdb_extension_result_code_t = ::std::os::raw::c_uint;
-pub const zefirdb_extension_text_subtype_t_ZEFIRDB_EXTENSION_TEXT_TEXT: zefirdb_extension_text_subtype_t =
-    0;
-pub const zefirdb_extension_text_subtype_t_ZEFIRDB_EXTENSION_TEXT_JSON: zefirdb_extension_text_subtype_t =
-    1;
+pub const zefirdb_extension_text_subtype_t_ZEFIRDB_EXTENSION_TEXT_TEXT:
+    zefirdb_extension_text_subtype_t = 0;
+pub const zefirdb_extension_text_subtype_t_ZEFIRDB_EXTENSION_TEXT_JSON:
+    zefirdb_extension_text_subtype_t = 1;
 pub type zefirdb_extension_text_subtype_t = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -228,7 +231,10 @@ pub type zefirdb_aggregate_step_function_t = ::std::option::Option<
 >;
 #[doc = " Aggregate final callback. The aggregate_context is the value returned by the initializer."]
 pub type zefirdb_aggregate_final_function_t = ::std::option::Option<
-    unsafe extern "C" fn(context: usize, aggregate_context: *mut zefirdb_agg_ctx_t) -> zefirdb_value_t,
+    unsafe extern "C" fn(
+        context: usize,
+        aggregate_context: *mut zefirdb_agg_ctx_t,
+    ) -> zefirdb_value_t,
 >;
 #[doc = " Collation callback. Byte ranges are UTF-8 text valid only for the call. Return follows strcmp ordering."]
 pub type zefirdb_collation_function_t = ::std::option::Option<
@@ -311,8 +317,10 @@ impl Default for zefirdb_config_t {
 pub const zefirdb_codec_location_t_ZEFIRDB_CODEC_LOCATION_DATABASE: zefirdb_codec_location_t = 0;
 pub const zefirdb_codec_location_t_ZEFIRDB_CODEC_LOCATION_WAL: zefirdb_codec_location_t = 1;
 pub type zefirdb_codec_location_t = ::std::os::raw::c_uint;
-pub const zefirdb_database_open_flags_t_ZEFIRDB_DATABASE_OPEN_DEFAULT: zefirdb_database_open_flags_t = 0;
-pub const zefirdb_database_open_flags_t_ZEFIRDB_DATABASE_OPEN_READONLY: zefirdb_database_open_flags_t = 1;
+pub const zefirdb_database_open_flags_t_ZEFIRDB_DATABASE_OPEN_DEFAULT:
+    zefirdb_database_open_flags_t = 0;
+pub const zefirdb_database_open_flags_t_ZEFIRDB_DATABASE_OPEN_READONLY:
+    zefirdb_database_open_flags_t = 1;
 pub type zefirdb_database_open_flags_t = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone)]
@@ -428,7 +436,10 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     #[doc = " Set busy timeout for the connection"]
-    pub fn zefirdb_connection_set_busy_timeout_ms(self_: *const zefirdb_connection_t, timeout_ms: i64);
+    pub fn zefirdb_connection_set_busy_timeout_ms(
+        self_: *const zefirdb_connection_t,
+        timeout_ms: i64,
+    );
 }
 unsafe extern "C" {
     #[doc = " Get autocommit state of the connection"]
@@ -618,7 +629,10 @@ unsafe extern "C" {
     pub fn zefirdb_statement_row_value_int(self_: *const zefirdb_statement_t, index: usize) -> i64;
 }
 unsafe extern "C" {
-    pub fn zefirdb_statement_row_value_double(self_: *const zefirdb_statement_t, index: usize) -> f64;
+    pub fn zefirdb_statement_row_value_double(
+        self_: *const zefirdb_statement_t,
+        index: usize,
+    ) -> f64;
 }
 unsafe extern "C" {
     #[doc = " Return named argument position in a statement\nReturn positive integer with 1-indexed position if named parameter was found\nReturn -1 if parameter was not found"]

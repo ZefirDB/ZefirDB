@@ -422,7 +422,9 @@ def test_copy_db_file():
 
     zefirdb.execute_dot(f".open {testpath}")
     zefirdb.run_test_fn(".schema", lambda x: "CREATE TABLE testing" in x, "test-copied-database-has-expected-schema")
-    zefirdb.run_test_fn("SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-copied-database-has-expected-count")
+    zefirdb.run_test_fn(
+        "SELECT COUNT(*) FROM testing;", lambda x: "100" == x, "test-copied-database-has-expected-count"
+    )
     zefirdb.quit()
 
 

@@ -10,7 +10,7 @@ ZefirDB is pre-alpha: not for production. Packages are not published yet; build 
 No prebuilt native libraries are published. Build the library from this repository and point the driver at it:
 
 ```bash
-cargo build --release -p zefirdb_sdk_kit
+cargo build --release -p zefirdb_sdk_kit --features fts
 export ZEFIRDB_GO_LIBRARY="$PWD/target/release/libzefirdb_sdk_kit.so" # .dylib on macOS, zefirdb_sdk_kit.dll on Windows
 ```
 
