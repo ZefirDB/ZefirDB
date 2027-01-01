@@ -314,7 +314,8 @@ fn rejects_files_that_are_not_databases() {
         fs::write(&path, content).unwrap();
         assert!(matches!(Database::open(&path), Err(Error::NotADatabase)));
     }
-    let (_conn, path) = create(&TempDir::new().unwrap(), "CREATE TABLE t(a);");
+    let source = TempDir::new().unwrap();
+    let (_conn, path) = create(&source, "CREATE TABLE t(a);");
     let mut bytes = fs::read(path).unwrap();
     bytes[19] = 3;
     fs::write(dir.path().join("db"), bytes).unwrap();
