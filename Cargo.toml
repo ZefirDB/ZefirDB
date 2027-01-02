@@ -8,6 +8,7 @@ members = [
     "bindings/javascript",
     "bindings/python",
     "bindings/rust",
+    "crates/compat-sqlite-reader",
     "crates/zefirdb-cli",
     "benches",
     "crates/zefirdb-core",
@@ -55,6 +56,7 @@ default-members = [
     "bindings/javascript",
     "bindings/python",
     "bindings/rust",
+    "crates/compat-sqlite-reader",
     "crates/zefirdb-cli",
     "benches",
     "crates/zefirdb-core",
@@ -107,6 +109,7 @@ zefirdb_completion = { path = "extensions/completion", version = "0.1.0" }
 zefirdb_csv = { path = "extensions/csv", version = "0.1.0" }
 zefirdb_ast = { path = "ast", version = "0.1.0" }
 zefirdb-core = { path = "crates/zefirdb-core", version = "0.1.0" }
+zefirdb-compat-sqlite-reader = { path = "crates/compat-sqlite-reader", version = "0.1.0" }
 zefirdb_ext = { path = "extensions/core", version = "0.1.0" }
 zefirdb_macros = { path = "macros", version = "0.1.0" }
 zefirdb_parser = { path = "sqlite/parser", version = "0.1.0" }

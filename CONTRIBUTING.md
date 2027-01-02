@@ -54,7 +54,7 @@ Examples of contributing
 
 ## Developing with AI coding agents
 
-ZefirDB is maintained by iikno. Only the maintainer merges into `main`, with one branch and one pull request per milestone (see [project.md](project.md)).
+ZefirDB is maintained by iikno. Only the maintainer merges into `main`, with one branch and one pull request per milestone or milestone part (see [project.md](project.md)).
 
 When you do send a PR, we expect you to understand the code you submit. The best AI-assisted contributions come from people who treat the agent as a collaborator, not a substitute: you direct the work, review it critically, and own the result. A PR you can explain and defend is far more valuable than a large one you can't.
 
